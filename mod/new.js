@@ -3,7 +3,7 @@
 import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props, shared, theme } from "herdr";
-import { agentName, argv, argvWith, busy, icon, job, press, prs, reviews, startJob, ticketName, ticketUrl, ticketWord, tracker } from "./data.js";
+import { agentName, argv, argvWith, busy, closeX, icon, job, press, prs, reviews, startJob, ticketName, ticketUrl, ticketWord, tracker } from "./data.js";
 import { ask, progress } from "./jobs.js";
 
 /** What the chat starts with: the ticket, whatever else was pasted, and to plan before it changes anything. */
@@ -106,7 +106,8 @@ export class New {
       .on_key_down((e, cx) => { if (busy()) cx.stop_propagation(); else if (e.key === "escape") this.close(); else if (e.key === "enter" && this.branch) this.create(cx); })
       .child(h_flex().flex_none().gap(8).items_center().child(icon("git-branch", 16, t.accent)).child(div().flex_1().text_size(14).font_semibold().child(this.branch ? theirs ? `Review ${pr.author}'s pull request` : "Check out a pull request" : tracker() === "none" ? "New worktree" : "New worktree from a ticket"))
         .children(repos.length > 1 && !this.branch && !working ? repos.map(r => press(div().id(`repo-${r.path}`).flex_none().px(8).py(3).rounded(6).text_size(11.5).bg(this.repo === r.path ? t.selected : t.popover).text_color(this.repo === r.path ? t.foreground : t.dim).child(r.name), (_e, cx) => { this.repo = r.path; this.read(cx); }))
-          : [div().flex_none().text_size(11.5).text_color(t.dim).child((this.repo ?? "").split("/").pop())]))
+          : [div().flex_none().text_size(11.5).text_color(t.dim).child((this.repo ?? "").split("/").pop())])
+        .when(!working, el => el.child(closeX("new-close", 24, "Close", t, () => this.close()))))
       .when(working, el => el.child(progress(t)))
       .when(!this.branch && !working, el => el
         .child(label(ticketWord()))
@@ -123,8 +124,7 @@ export class New {
       .when(Boolean(this.error) && !working, el => el.child(div().flex_none().max_h(54).overflow_hidden().text_size(12).text_color(t.blocked).child(this.error)))
       .child(div().flex_1())
       .when(!working, el => el.child(h_flex().flex_none().gap(8).justify_end()
-        .child(button("new-cancel", "Cancel", false, true, () => this.close()))
-        .when(Boolean(this.made), el => el.child(button("new-open", "Open without pushing", false, true, (_e, cx) => this.open(cx))))
+        .child(this.made ? button("new-open", "Open without pushing", false, true, (_e, cx) => this.open(cx)) : button("new-cancel", "Cancel", false, true, () => this.close()))
         .child(button("new-create", this.made ? "Push again" : this.branch ? "Create worktree" : "Create and push branch", true, this.ready, (_e, cx) => this.create(cx)))));
   }
 }

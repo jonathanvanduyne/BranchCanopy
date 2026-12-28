@@ -102,10 +102,13 @@ class Stack(unittest.TestCase):
             p = self.launch(start="echo > up; exec sleep 60", stop="sleep 0.3; echo > down")
             self.until(Path(self.tree, "up").exists)
             self.assertIn(self.tree, stack.started())
+            alive = lambda: stack.state(self.cfg(), self.dir)["stacks"][self.tree]["alive"]
+            self.assertTrue(alive())
             (os.killpg if everyone else os.kill)(p.pid, sig)
             p.wait(15)
             self.assertTrue(Path(self.tree, "down").exists(), sig)
             self.assertNotIn(self.tree, stack.started())
+            self.assertFalse(alive())
 
     def test_what_goes_to_the_background_is_stopped_from_its_terminal(self):
         p = self.launch(start="echo > up", stop="echo > down")

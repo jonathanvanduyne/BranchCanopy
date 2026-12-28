@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The dev stack of a worktree: `stack.py <mode> <config.json> <state dir> [path]`. Python 3.9 stdlib only.
 
-state          prints {stacks: {path: {main, set, running, taken, url, setup, stop}}} for every worktree. `set`: its repo has commands under
-               "stacks" in canopy.json. `taken`: something answers at its address, but it isn't this worktree's
+state          prints {stacks: {path: {main, set, running, taken, alive, url, setup, stop}}} for every worktree. `set`: its repo has commands under
+               "stacks" in canopy.json. `taken`: something answers at its address, but it isn't this worktree's. `alive`: its `run` is at work in some terminal
 suggest        prints {now, options}: this repo's commands, and the ones its files suggest (see suggest.py)
 set ... <json> writes this repo's commands, {setup, start, stop, url}, to canopy.json
 stop           runs the repo's stop command in this worktree
@@ -109,11 +109,11 @@ def started():
 def state(cfg, state_dir):
     all_ = [(w, r["path"], commands(cfg, r["path"])) for r in local(cfg, count=False)["repos"] for w in r["worktrees"] if os.path.isdir(w["path"])]
     given = ports(state_dir, [w["path"] for w, _, spec in all_ if spec])
-    ready, out, runs, answers = load(memory(state_dir), {}).get("ready", []), {}, None, {}
+    ready, out, runs, answers = load(memory(state_dir), {}).get("ready", []), {}, started() if given else set(), {}
     for w, main, spec in all_:
         path = w["path"]
         if not spec:
-            out[path] = {"main": w["main"], "set": False, "running": False, "taken": False, "url": "", "setup": False, "stop": False}
+            out[path] = {"main": w["main"], "set": False, "running": False, "taken": False, "alive": False, "url": "", "setup": False, "stop": False}
             continue
         at = spec.get("url") or URL
         url = Template(at).safe_substitute(values(path, main, given[path]))
@@ -122,9 +122,8 @@ def state(cfg, state_dir):
         up = answers[url]
         mine = up
         if up and not re.search(r"\$\{?CANOPY_PORT\b", at):  # every worktree has this address: whose app is it?
-            runs = started() if runs is None else runs
             mine = path in runs
-        out[path] = {"main": w["main"], "set": True, "running": mine, "taken": up and not mine, "url": url, "setup": bool(spec.get("setup")) and path not in ready, "stop": bool(spec.get("stop"))}
+        out[path] = {"main": w["main"], "set": True, "running": mine, "taken": up and not mine, "alive": path in runs, "url": url, "setup": bool(spec.get("setup")) and path not in ready, "stop": bool(spec.get("stop"))}
     return {"stacks": out}
 
 
