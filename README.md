@@ -5,7 +5,7 @@ A layout for the [Herdr](https://herdr.dev) desktop app, for working on several 
 | | Works with |
 |---|---|
 | Code host | GitHub, Azure DevOps |
-| Tickets | Jira, GitHub Issues, or none |
+| Tickets | Jira, GitHub Issues, Azure DevOps, or none |
 | AI tool | Claude Code, Codex, Gemini CLI, or any other command |
 
 ## Install
@@ -21,7 +21,7 @@ Canopy opens and asks for what it needs, in four steps:
 1. **Repositories**: choose the folders you cloned them into.
 2. **AI tool**: pick one. If it isn't installed or signed in, a button does that.
 3. **Code host**: found from your repositories. `Sign in` opens your browser.
-4. **Tickets**: pick Jira or GitHub Issues. GitHub Issues uses the sign-in from step 3.
+4. **Tickets**: pick Jira, GitHub Issues or Azure DevOps. GitHub Issues uses the sign-in from step 3. Azure DevOps reads the work items of the repository's own project. If yours are in another one, or your code is on GitHub, paste that project's address.
 
 Sign-ins run in a Terminal window, through each tool's own sign-in. The dialog notices by itself when you are done. The gear at the top right opens it again.
 
@@ -32,7 +32,7 @@ To update: `git pull`, then `./install.sh`. Your settings are kept.
 | | Sign-in | Kept in |
 |---|---|---|
 | GitHub | GitHub CLI (`gh auth login`) | by `gh` |
-| Azure DevOps | Azure CLI (`az login`), or a personal access token with *Code: Read & write* | by `az`, or your macOS keychain |
+| Azure DevOps | Azure CLI (`az login`), or a personal access token with *Code: Read & write* for pull requests and *Work Items: Read* for tickets | by `az`, or your macOS keychain |
 | Jira | An API token from your Atlassian account | your macOS keychain |
 | Claude Code, Codex, Gemini CLI | Their own | by the tool |
 
@@ -42,7 +42,7 @@ Canopy has no server and sends nothing anywhere else.
 
 ## What is where
 
-- **Worktrees**, along the top. One color each, with the branch name, links to its ticket and pull request, and a red dot and outline when something waits for you. Click a card to open it. Dashed cards are your open pull requests without a worktree; a click checks one out.
+- **Worktrees**, along the top. One color each, with the branch name, links to its ticket and pull request, and a badge and outline when something is open on it: in the color and with the number of `To do` or `Unresolved comments` under Updates, or in purple with the two added up when it has both. A red dot without a number means the AI tool asks you something. Click a card to open it. Dashed cards are your open pull requests without a worktree; a click checks one out.
 - **Reviews**, beside `+ Ticket`: teammates' pull requests that wait for your review, those that ask you by name first. A click checks one out. Work that isn't yours is silver with an eye and its author's name, and committing and pushing are off there.
 - **Updates**, top left: where the ticket and the pull request stand. `Details` has the facts, `To do` only what is yours to act on, `Unresolved comments` what still needs an answer. A button on a line hands it to the AI chat, which drafts and posts nothing by itself.
 - **AI chat and terminals**, below it, in the selected worktree.
@@ -54,7 +54,7 @@ Drag the gap between two islands to resize them.
 
 `+ Ticket` takes a link, a key or number, or the ticket's text. It suggests a branch name (`ABC-123-three-telling-words`, or `123-three-telling-words` for an issue), branches from the latest default branch, **pushes the branch**, and opens the worktree with the AI tool reading the ticket and proposing a plan before it changes anything.
 
-A ticket belongs to a worktree by its branch name: the key for Jira, the number at the start for GitHub Issues.
+A ticket belongs to a worktree by its branch name: the key for Jira, the number at the start for GitHub Issues and Azure DevOps, like `123-fix-login`.
 
 ### Removing a worktree
 
@@ -85,7 +85,8 @@ The setup dialog covers the usual ones. All are in `~/.config/herdr-app/canopy.j
 |---|---|
 | `repos` | the repositories whose worktrees are shown |
 | `agent` | the command the chat starts, like `["claude"]` |
-| `tickets` | `"jira"`, `"github"` or `"none"` |
+| `tickets` | `"jira"`, `"github"`, `"azure"` or `"none"` |
+| `azure.project` | `"organization/project"` of your work items, if it isn't the repository's own |
 | `jira.site`, `ticket` | your Jira address, and the pattern that finds its keys in a branch name |
 | `jira.name` | your name in Jira if it differs from `git config user.name` (only without a token) |
 | `stacks` | how to start each repository's app |

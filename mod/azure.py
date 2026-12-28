@@ -62,7 +62,7 @@ def call(auth, path, body=None):
             text = r.read().decode()
     except urllib.error.HTTPError as e:
         if e.code in (301, 302, 401, 403):
-            raise RuntimeError("the sign-in was refused, or may not read this repository")
+            raise RuntimeError("the sign-in was refused, or may not read this")
         try:
             said = json.loads(e.read().decode()).get("message")
         except ValueError:
@@ -218,8 +218,10 @@ def prs_of(sh, slug, branches):
         return me["name"], list(pool.map(full, wanted)), [node(pr, slug, name) for pr in waiting]
 
 
-def open_pr(sh, slug, source, base, title, body, draft):
+def open_pr(sh, slug, source, base, title, body, draft, items=()):
+    """`items`: the numbers of the work items it is for."""
     org, project, repo = split(slug)
     made = call(token(sh, org), f"{quote(org)}/{quote(project)}/_apis/git/repositories/{quote(repo)}/pullrequests?api-version=7.1", {
-        "sourceRefName": f"refs/heads/{source}", "targetRefName": f"refs/heads/{base}", "title": title, "description": body[:4000], "isDraft": draft})
+        "sourceRefName": f"refs/heads/{source}", "targetRefName": f"refs/heads/{base}", "title": title, "description": body[:4000], "isDraft": draft,
+        **({"workItemRefs": [{"id": n} for n in items]} if items else {})})
     return f"https://dev.azure.com/{quote(org)}/{quote(project)}/_git/{quote(repo)}/pullrequest/{made['pullRequestId']}"

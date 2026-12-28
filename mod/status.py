@@ -4,7 +4,8 @@
 local   the worktrees of every configured repo (git only, fast)
 remote  open PRs with what waits on you, tickets, and comments that are new since the last run
 tickets Jira tickets without a saved token, through Claude's Jira connector: slower, so it is asked rarely
-Code hosts: GitHub (through `gh`) and Azure DevOps (azure.py). Tickets: Jira, or GitHub Issues (issues.py). Read-only towards all of them. Python 3.9 stdlib only.
+Code hosts: GitHub (through `gh`) and Azure DevOps (azure.py). Tickets: Jira, GitHub Issues (issues.py) or
+Azure DevOps work items (boards.py). Read-only towards all of them. Python 3.9 stdlib only.
 """
 import base64
 import html
@@ -21,6 +22,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 import azure
+import boards
 import issues
 
 os.environ["PATH"] = os.environ.get("PATH", "") + ":/opt/homebrew/bin:/usr/local/bin:" + os.path.expanduser("~/.local/bin")
@@ -69,9 +71,9 @@ HOSTS = {"github": "GitHub", "azure": "Azure DevOps"}
 
 
 def tracker(cfg):
-    """Where tickets live: "jira", "github" or "none"."""
+    """Where tickets live: "jira", "github", "azure" or "none"."""
     kind = cfg.get("tickets")
-    return kind if kind in ("jira", "github", "none") else "jira" if (cfg.get("jira") or {}).get("site") else "none"
+    return kind if kind in ("jira", "github", "azure", "none") else "jira" if (cfg.get("jira") or {}).get("site") else "none"
 
 
 def tickets_of(branch, cfg, repo=None):
@@ -81,6 +83,8 @@ def tickets_of(branch, cfg, repo=None):
         found = re.findall(cfg["ticket"], branch or "")
     elif kind == "github" and repo and repo.get("host") == "github":
         found = [f"{repo['slug']}#{n}" for n in issues.numbers(branch)]
+    elif kind == "azure" and boards.board_of(cfg, repo):
+        found = [f"{boards.board_of(cfg, repo)}#{n}" for n in boards.numbers(branch)]
     return list(dict.fromkeys(found))
 
 
@@ -479,10 +483,11 @@ def tracked(cfg, keys):
         return "off", {}
     if tracker(cfg) == "jira":
         return jira(cfg, keys)
+    on_azure = tracker(cfg) == "azure"
     try:
-        return "ok", issues.tickets(keys, waiting)
+        return "ok", boards.tickets(sh, keys, waiting) if on_azure else issues.tickets(keys, waiting)
     except Exception as e:
-        return f"GitHub Issues: {e}", {}
+        return f"{'Azure DevOps' if on_azure else 'GitHub Issues'}: {e}", {}
 
 
 def jira(cfg, keys):

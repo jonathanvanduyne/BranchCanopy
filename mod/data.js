@@ -60,11 +60,13 @@ export const prs = () => shared("canopy.remote")?.prs ?? [];
 export const prOf = w => (w?.branch && prs().find(p => p.repo === w.repo && p.branch === w.branch)) || null;
 export const ticketOf = key => shared("canopy.tickets")?.[key] ?? null;
 export const needsOf = (pr, tickets) => (pr?.needs.length ?? 0) + tickets.reduce((n, k) => n + (ticketOf(k)?.needs?.length ?? 0), 0);
-/** Where tickets live: "jira", "github" or "none". A GitHub issue's key is "owner/repo#123". */
-export const tracker = () => { const c = shared("canopy.config"); return ["jira", "github", "none"].includes(c?.tickets) ? c.tickets : c?.jira?.site ? "jira" : "none"; };
-export const trackerName = () => tracker() === "github" ? "GitHub" : "Jira";
+/** Where tickets live. The key of a GitHub issue is "owner/repo#123", of an Azure DevOps work item "organization/project#123". */
+export const tracker = () => { const c = shared("canopy.config"); return ["jira", "github", "azure", "none"].includes(c?.tickets) ? c.tickets : c?.jira?.site ? "jira" : "none"; };
+export const trackerName = () => ({ github: "GitHub", azure: "Azure DevOps" })[tracker()] ?? "Jira";
+/** What it calls a ticket. */
+export const ticketWord = () => ({ github: "GitHub issue", azure: "Azure DevOps work item", none: "Task" })[tracker()] ?? "Jira ticket";
 export const ticketName = key => key.includes("#") ? key.slice(key.indexOf("#")) : key;
-export const ticketUrl = key => key.includes("#") ? `https://github.com/${key.replace("#", "/issues/")}` : `${(shared("canopy.config")?.jira?.site ?? "").replace(/\/$/, "")}/browse/${key}`;
+export const ticketUrl = key => key.includes("#") ? tracker() === "azure" ? `https://dev.azure.com/${key.slice(0, key.lastIndexOf("#")).split("/").map(encodeURIComponent).join("/")}/_workitems/edit/${key.slice(key.lastIndexOf("#") + 1)}` : `https://github.com/${key.replace("#", "/issues/")}` : `${(shared("canopy.config")?.jira?.site ?? "").replace(/\/$/, "")}/browse/${key}`;
 
 /** The code host of a repo, as people call it. */
 export const HOSTS = { github: "GitHub", azure: "Azure DevOps" };

@@ -118,19 +118,23 @@ def draft(cfg, path, titles):
     branch, base = branch_of(path), base_of(path)
     commits = [s for s in git(path, "log", "--no-merges", "--reverse", "--format=%s", f"refs/remotes/origin/{base}..HEAD").split("\n") if s]
     keys, site = status.tickets_of(branch, cfg, status.place_of(path)), ((cfg.get("jira") or {}).get("site") or "").rstrip("/")
-    issue = status.tracker(cfg) == "github"
+    kind, host = status.tracker(cfg), status.place_of(path)["host"]
+    issue = kind in ("github", "azure")
+    word = "Closes #" if kind == "github" else "#" if host == "azure" else "AB#"  # AB# is how a GitHub pull request names a work item
     what = next((titles[k] for k in keys if titles.get(k)), None) or (re.sub(rf"^({cfg['ticket']})[:\s-]*", "", commits[0]) if commits else "")
     body = fill(template(path), "description", [f"- {c}" for c in commits])
-    body = fill(body, "ticket", [f"Closes #{k.rpartition('#')[2]}" if issue else f"[{k}]({site}/browse/{k})" if site else k for k in keys])
+    body = fill(body, "ticket", [f"{word}{k.rpartition('#')[2]}" if issue else f"[{k}]({site}/browse/{k})" if site else k for k in keys])
     return {"title": ": ".join(filter(None, [keys[0] if keys and not issue else "", what])) or branch, "body": body, "base": base, "branch": branch, "commits": len(commits),
             "dirty": len([l for l in git(path, "status", "--porcelain", "--untracked-files=all").split("\n") if l])}
 
 
-def open_pr(path, base, title, body, is_draft):
+def open_pr(cfg, path, base, title, body, is_draft):
     branch = push(path)["branch"]
     place = status.place_of(path)
     if place["host"] == "azure":
-        return {"url": azure.open_pr(status.sh, place["slug"], branch, base, title, body, is_draft)}
+        keys = status.tickets_of(branch, cfg, place) if status.tracker(cfg) == "azure" else []
+        items = [n for slug, _, n in (k.rpartition("#") for k in keys) if slug.split("/")[0] == place["slug"].split("/")[0] and re.search(rf"#{n}\b", body)]  # not one you took out of the text
+        return {"url": azure.open_pr(status.sh, place["slug"], branch, base, title, body, is_draft, items)}
     if place["host"] != "github":
         raise RuntimeError("The branch is pushed. Canopy can only open pull requests on GitHub and Azure DevOps.")
     out = status.sh(["gh", "pr", "create", "--base", base, "--head", branch, "--title", title, "--body", body, *(["--draft"] if is_draft else [])], path, 120)
@@ -148,7 +152,7 @@ def main():
         elif mode == "draft":
             out = draft(cfg, path, json.loads(args[0]) if args else {})
         elif mode == "pr":
-            out = open_pr(path, args[0], args[1], args[2], args[3] == "1")
+            out = open_pr(cfg, path, args[0], args[1], args[2], args[3] == "1")
         else:
             raise SystemExit(f"There is no {mode}")
         print(json.dumps(out))

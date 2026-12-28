@@ -8,6 +8,7 @@ import {
 } from "./data.js";
 import { Jobs } from "./jobs.js";
 import { stackState, stackTab, stackTool } from "./stack.js";
+import { openOn } from "./todo.js";
 
 const LEFT = 84, GAP = 8, CARD = 32, TOP = 8, PLUS = 92, ASKED = 104, GEAR = 30, LEAST = 190, MOST = 440; // LEFT clears the window buttons
 const HEADER = "#15171C"; // darker than anything in the theme: the row that picks the worktree stands above the windows showing it
@@ -205,17 +206,16 @@ export class Strip {
     return this.badge(`pr-${pr.number}`, t[tone], `#${pr.number} ${pr.title}\n${words}${needs ? `, ${needs} waiting on your reply` : ""}`, pr.needs[0]?.url ?? pr.url,
       icon("mods/canopy/pull-request.svg", 11, t[tone]), `#${pr.number}`, words);
   }
-  /** The notification dot on a card's corner, with how many comments wait. Without a number it is only the AI tool that waits. */
-  dot(n, t) {
+  /** The notification dot on a card's corner, with how much is open on it, in the color of the tab under Updates that lists it. Without a number it is only the AI tool that waits. */
+  dot(n, color, t) {
     if (!n) return div().absolute().top(-5).right(-4).w(14).h(14).rounded(7).bg(t.blocked).border_2().border_color(HEADER);
-    return h_flex().absolute().top(-6).right(-5).h(18).min_w(18).px(5).items_center().justify_center().rounded(9).bg(t.blocked).border_2().border_color(HEADER)
+    return h_flex().absolute().top(-6).right(-5).h(18).min_w(18).px(5).items_center().justify_center().rounded(9).bg(color).border_2().border_color(HEADER)
       .text_size(10).font_bold().text_color(t.chrome).child(n > 99 ? "99+" : String(n));
   }
   /** A card's place in the row. The dot sits on its corner, outside what the card itself may draw. */
-  place(x, width, needs, alert, faded, t, card) {
-    return div().absolute().left(x).top(TOP).w(width).h(CARD).opacity(faded ? 0.4 : 1).child(card).when(alert, el => el.child(this.dot(needs, t)));
+  place(x, width, { count, color }, alert, faded, t, card) {
+    return div().absolute().left(x).top(TOP).w(width).h(CARD).opacity(faded ? 0.4 : 1).child(card).when(alert, el => el.child(this.dot(count, color, t)));
   }
-  waiting(n) { return n > 0 ? `\n${n} waiting on your reply` : ""; }
 
   /** A worktree's dev stack: green while it serves the app. A click opens its controls. */
   stack(w, t) {
@@ -233,13 +233,13 @@ export class Strip {
 
   /** One row: the branch name as a badge in the worktree's color, its pull request, its uncommitted files. */
   card(w, x, width, selected, t) {
-    const color = colorOf(w), owner = ownerOf(w), tickets = w.tickets ?? [], pr = prOf(w), needs = needsOf(pr, tickets), space = spaceOf(w), status = STATUS[space?.status];
-    const now = busy() ? job() : null, mine = Boolean(now) && (now.path === w.path || (now.kind === "create" && now.repo === w.repo && now.branch === w.branch)), alert = needs > 0 || status === "blocked";
+    const color = colorOf(w), owner = ownerOf(w), tickets = w.tickets ?? [], pr = prOf(w), has = openOn(pr, tickets, t), space = spaceOf(w), status = STATUS[space?.status];
+    const now = busy() ? job() : null, mine = Boolean(now) && (now.path === w.path || (now.kind === "create" && now.repo === w.repo && now.branch === w.branch)), alert = has.count > 0 || status === "blocked";
     const doing = mine ? (now.kind === "remove" ? "Removing" : "Opening") : status === "working" ? `${agentName()} is working` : null;
-    const about = [w.branch, owner && `${owner}'s work, here for your review`, ...tickets.map(k => ticketOf(k)?.summary), w.path, doing, status === "blocked" ? `${agentName()} is asking you something` : null].filter(Boolean).join("\n");
-    return this.place(x, width, needs, alert, now && !mine, t, press(h_flex().id(`wt-${w.path}`).size_full().pl(5).pr(6).gap(6).items_center().rounded(9).overflow_hidden()
-      .bg(selected ? color + "26" : t.background).when(alert, el => el.border_2().border_color(t.blocked)).when(!alert, el => el.border_1().border_color(selected ? color : t.input)).when(Boolean(owner), el => el.border_dashed())
-      .when(!now, el => el.hover(s => s.bg(selected ? color + "30" : t.hover))).tooltip(about + this.waiting(needs)), () => this.select(w))
+    const about = [w.branch, owner && `${owner}'s work, here for your review`, ...tickets.map(k => ticketOf(k)?.summary), w.path, has.words, doing, status === "blocked" ? `${agentName()} is asking you something` : null].filter(Boolean).join("\n");
+    return this.place(x, width, has, alert, now && !mine, t, press(h_flex().id(`wt-${w.path}`).size_full().pl(5).pr(6).gap(6).items_center().rounded(9).overflow_hidden()
+      .bg(selected ? color + "26" : t.background).when(alert, el => el.border_2().border_color(has.count ? has.color : t.blocked)).when(!alert, el => el.border_1().border_color(selected ? color : t.input)).when(Boolean(owner), el => el.border_dashed())
+      .when(!now, el => el.hover(s => s.bg(selected ? color + "30" : t.hover))).tooltip(about), () => this.select(w))
       .child(h_flex().min_w(0).flex_shrink_1().h(21).pl(7).pr(tickets.length ? 3 : 8).gap(6).items_center().rounded(6).overflow_hidden().bg(color + (selected ? "40" : "22"))
         .child(doing ? icon("spinner", 11, color).spin(900) : owner ? icon(EYE, 12, color) : press(div().id(`swatch-${w.path}`).w(9).h(9).flex_none().rounded(5).bg(color).tooltip("Change color"), (_e, cx) => {
           cx.stop_propagation();
@@ -260,10 +260,10 @@ export class Strip {
 
   /** One of your open pull requests that isn't checked out: a click makes its worktree. */
   ghost(pr, x, width, t) {
-    const needs = needsOf(pr, pr.tickets ?? []);
-    return this.place(x, width, needs, needs > 0, busy(), t, press(h_flex().id(`ghost-${pr.repo}-${pr.number}`).size_full().px(8).gap(6).items_center().rounded(9).overflow_hidden()
-      .when(needs > 0, el => el.border_2().border_color(t.blocked)).when(!needs, el => el.border_1().border_color(t.input)).border_dashed()
-      .hover(s => s.bg(t.hover)).tooltip(`${pr.branch}\n${pr.title}\nClick to check it out in its own worktree${this.waiting(needs)}`), () => newWorktree(pr.repo, pr.branch))
+    const has = openOn(pr, [], t);
+    return this.place(x, width, has, has.count > 0, busy(), t, press(h_flex().id(`ghost-${pr.repo}-${pr.number}`).size_full().px(8).gap(6).items_center().rounded(9).overflow_hidden()
+      .when(has.count > 0, el => el.border_2().border_color(has.color)).when(!has.count, el => el.border_1().border_color(t.input)).border_dashed()
+      .hover(s => s.bg(t.hover)).tooltip(`${pr.branch}\n${pr.title}\nClick to check it out in its own worktree${has.words ? `\n${has.words}` : ""}`), () => newWorktree(pr.repo, pr.branch))
       .child(icon("plus", 11, t.dim)).child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(pr.branch))
       .child(this.pull(pr, pr.tickets ?? [], t)));
   }

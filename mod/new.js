@@ -3,22 +3,22 @@
 import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props, shared, theme } from "herdr";
-import { agentName, argv, argvWith, busy, icon, job, press, prs, reviews, startJob, ticketName, ticketUrl, tracker } from "./data.js";
+import { agentName, argv, argvWith, busy, icon, job, press, prs, reviews, startJob, ticketName, ticketUrl, ticketWord, tracker } from "./data.js";
 import { ask, progress } from "./jobs.js";
 
 /** What the chat starts with: the ticket, whatever else was pasted, and to plan before it changes anything. */
 export function firstPrompt(key, title, pasted) {
-  const issue = key?.includes("#"), n = issue ? key.slice(key.indexOf("#")) : key;
+  const issue = key?.includes("#"), item = tracker() === "azure", n = key && ticketName(key);
   const extra = pasted.replace(/https?:\/\/\S+/g, " ").replace(n ?? "\0", " ").trim();
-  const how = issue ? " with gh" : agentName() === "Claude" ? "" : " (if you can't open Jira, ask me to paste them)";
+  const how = item ? ` with the Azure CLI (az boards work-item show --id ${n?.slice(1)}; if you can't open it, ask me to paste them)` : issue ? " with gh" : agentName() === "Claude" ? "" : " (if you can't open Jira, ask me to paste them)";
   return [
-    key ? `${issue ? "GitHub issue" : "Jira ticket"} ${n}${title ? `: ${title}` : ""}\n${ticketUrl(key)}` : `Task: ${title}`,
+    key ? `${ticketWord()} ${n}${title ? `: ${title}` : ""}\n${ticketUrl(key)}` : `Task: ${title}`,
     extra && extra !== title ? `What I pasted with it:\n${extra}` : null,
-    `${key ? `Read the ${issue ? "issue" : "ticket"} and its comments${how}, then the code it touches.` : "Read the code this touches."} Propose a plan, and wait for my go-ahead before you change anything.`,
+    `${key ? `Read the ${item ? "work item" : issue ? "issue" : "ticket"} and its comments${how}, then the code it touches.` : "Read the code this touches."} Propose a plan, and wait for my go-ahead before you change anything.`,
   ].filter(Boolean).join("\n\n");
 }
 
-const PASTE = { jira: "Paste a Jira link, a key like ABC-123, or the ticket's text", github: "Paste an issue's link, a number like #123, or what you want to do", none: "What do you want to do? The first line names the branch" };
+const PASTE = { jira: "Paste a Jira link, a key like ABC-123, or the ticket's text", github: "Paste an issue's link, a number like #123, or what you want to do", azure: "Paste a work item's link, a number like #123, or what you want to do", none: "What do you want to do? The first line names the branch" };
 
 export class New {
   init(_props, cx) {
@@ -109,7 +109,7 @@ export class New {
           : [div().flex_none().text_size(11.5).text_color(t.dim).child((this.repo ?? "").split("/").pop())]))
       .when(working, el => el.child(progress(t)))
       .when(!this.branch && !working, el => el
-        .child(label({ jira: "Jira ticket", github: "GitHub issue", none: "Task" }[tracker()]))
+        .child(label(ticketWord()))
         .child(this.field("new-paste", this.pasting, 104, t, Textarea.new(this.paste).size_full()))
         .child(h_flex().flex_none().h(20).gap(7).items_center().text_size(12).text_color(t.dim)
           .when(this.reading, el => el.child(icon("spinner", 13, t.accent).spin(900)).child("Reading the ticket…"))

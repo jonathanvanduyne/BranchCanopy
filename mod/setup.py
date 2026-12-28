@@ -4,7 +4,7 @@
 state              prints what is set up and signed in; asks nobody but the tools themselves
 pick               asks for repository folders with the Mac's own picker, and adds them
 drop <path>        takes a repository off the list; nothing on disk changes
-set <key> <json>   changes "agent", "tickets" or "jira.site"
+set <key> <json>   changes "agent", "tickets", "jira.site" or "azure.project"
 open <what>        opens Terminal with `connect`, for one of: claude, codex, gemini, github, azure, jira
 connect <what>     for a terminal: installs the tool if you agree, then runs its own sign-in
 
@@ -28,6 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import azure
+import boards
 import status
 
 TOOLS = {  # command: (name, ways to install it, its page)
@@ -94,12 +95,26 @@ def orgs(repos):
     return sorted({r["slug"].split("/")[0] for r in repos if r["host"] == "azure"})
 
 
+def board_orgs(cfg, repos):
+    """The organizations your tickets are in, when they are Azure DevOps work items."""
+    return sorted({b.split("/")[0] for b in [(cfg.get("azure") or {}).get("project")] + [boards.board_of(cfg, r) for r in repos] if b}) if status.tracker(cfg) == "azure" else []
+
+
 def azure_ok(org):
     try:
         azure.whoami(azure.token(status.sh, org), org)
         return True
     except Exception:
         return False
+
+
+def board_ok(org):
+    """True, False, or "scope" when you are signed in with a token that can't read work items."""
+    try:
+        boards.readable(azure.token(status.sh, org), org)
+        return True
+    except Exception:
+        return "scope" if azure_ok(org) else False
 
 
 def state(cfg, state_dir):
@@ -110,9 +125,11 @@ def state(cfg, state_dir):
     with ThreadPoolExecutor(8) as pool:
         tools = {n: pool.submit(tool, n) for n in AGENTS + ("gh",)}
         ado = {o: pool.submit(azure_ok, o) for o in needs}
+        items = {o: pool.submit(board_ok, o) for o in board_orgs(cfg, repos)}
         jira = pool.submit(saved, "canopy-jira")
         done = {n: f.result() for n, f in tools.items()}
         return {"repos": repos, "agents": {n: done[n] for n in AGENTS}, "github": done["gh"], "azure": {o: f.result() for o, f in ado.items()},
+                "boards": {o: f.result() for o, f in items.items()}, "unplaced": [r["name"] for r in repos if not boards.board_of(cfg, r)],
                 "tickets": status.tracker(cfg), "site": (cfg.get("jira") or {}).get("site") or "", "jira_token": jira.result(), "by_agent": status.by_agent(cfg)}
 
 
@@ -161,10 +178,15 @@ def change(cfg, key, value):
         if not args:
             raise SystemExit("Type the command that starts your AI tool")
         cfg["agent"] = args
-    elif key == "tickets" and value in ("jira", "github", "none"):
+    elif key == "tickets" and value in ("jira", "github", "azure", "none"):
         cfg["tickets"] = value
     elif key == "jira.site":
         cfg["jira"] = {**(cfg.get("jira") or {}), "site": site_of(value) if value.strip() else ""}
+    elif key == "azure.project":
+        project = boards.project_in(value) if value.strip() else ""
+        if project is None:
+            raise SystemExit("That isn't a project. Paste its address, like dev.azure.com/organization/project")
+        cfg["azure"] = {**(cfg.get("azure") or {}), "project": project}
     else:
         raise SystemExit(f"Can't set {key}")
     return cfg
@@ -240,9 +262,11 @@ def connect_jira(cfg, path):
 
 def connect_azure(cfg):
     head("Azure DevOps")
-    needs = orgs(status.local(cfg)["repos"])
+    repos = status.local(cfg)["repos"]
+    code, items = orgs(repos), board_orgs(cfg, repos)
+    needs = sorted({*code, *items})
     if not needs:
-        raise SystemExit("None of your repositories is on Azure DevOps. Add one in Canopy's setup first.")
+        raise SystemExit("Canopy doesn't know your organization yet. Add a repository from Azure DevOps, or the project of your tickets, in its setup first.")
     say("Organization: " + ", ".join(needs))
     if shutil.which("az") and input("\nSign in with your browser (Enter), or paste a personal access token (t)? ").strip().lower() != "t":
         for org in needs:  # a saved token would win over the browser's sign-in
@@ -253,10 +277,17 @@ def connect_azure(cfg):
     names = []
     for org in needs:
         page = f"https://dev.azure.com/{org}/_usersSettings/tokens"
-        say(f"\nMake a personal access token for {org} on the page that opens, with the scope Code: Read & write.\n  {page}")
+        scopes = " and ".join(["Code: Read & write"] * (org in code) + ["Work Items: Read"] * (org in items))
+        say(f"\nMake a personal access token for {org} on the page that opens, with {scopes}.\n  {page}")
         subprocess.call(["/usr/bin/open", page])
         token = ask_secret("Token")
-        names.append(azure.whoami("Basic " + base64.b64encode(f":{token}".encode()).decode(), org)["name"])
+        auth = "Basic " + base64.b64encode(f":{token}".encode()).decode()
+        names.append(azure.whoami(auth, org)["name"])
+        if org in items:
+            try:
+                boards.readable(auth, org)
+            except RuntimeError as e:
+                raise RuntimeError(f"the token can't read work items ({e}). Give it Work Items: Read. It wasn't saved")
         keep(azure.KEYCHAIN, org, token, "Canopy: Azure DevOps token")
     return "Signed in to Azure DevOps as " + ", ".join(dict.fromkeys(names))
 

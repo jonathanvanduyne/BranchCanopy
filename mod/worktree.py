@@ -21,6 +21,7 @@ import unicodedata
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+import boards
 import issues
 import status
 from status import sh
@@ -42,13 +43,15 @@ def branch_for(key, title):
 
 
 def title_of(cfg, key):
-    """The ticket's title: from GitHub Issues, or from Jira with the saved token, else by asking Claude, whose Jira connector is already signed in."""
+    """The ticket's title: from GitHub Issues, Azure DevOps, or from Jira with the saved token, else by asking Claude, whose Jira connector is already signed in."""
     if status.tracker(cfg) == "github":
         slug, _, n = key.rpartition("#")
         issue = issues.ask(slug, [n])[1][n]
         if not issue:
             raise RuntimeError(f"There is no issue #{n} in {slug}")
         return issue["title"]
+    if status.tracker(cfg) == "azure":
+        return boards.title(sh, key)
     site = (cfg.get("jira") or {}).get("site")
     if not site:
         return ""
@@ -70,8 +73,17 @@ def title_of(cfg, key):
 
 
 def key_in(cfg, text, repo):
-    if status.tracker(cfg) != "github":
+    kind = status.tracker(cfg)
+    if kind not in ("github", "azure"):
         return next(iter(status.tickets_of(text, cfg)), None)
+    if kind == "azure":
+        org, n = boards.pasted(text)
+        board = boards.board_of(cfg, status.place_of(repo)) if n else None
+        if n and not board:
+            raise RuntimeError("Which Azure DevOps project are your work items in? Set it in Canopy's setup")
+        if org and org.lower() != board.split("/")[0].lower():
+            raise RuntimeError(f"That work item is in {org}, and this repository's are in {board}")
+        return f"{board}#{n}" if n else None
     slug, n = issues.pasted(text)
     home = status.place_of(repo)
     if not n or home["host"] != "github":
@@ -84,7 +96,7 @@ def key_in(cfg, text, repo):
 def ticket(cfg, text, repo=None):
     key = key_in(cfg, text, repo)
     rest = re.sub(r"https?://\S+", " ", text)
-    line = next((l.strip(" :-–\t") for l in re.sub(rf"#?{re.escape(key.rpartition('#')[2])}\b" if key else "\0", " ", rest).split("\n") if re.search(r"\w", l)), "")
+    line = next((l.strip(" :-–\t") for l in re.sub(rf"(?:\bAB)?#?{re.escape(key.rpartition('#')[2])}\b" if key else "\0", " ", rest).split("\n") if re.search(r"\w", l)), "")
     title, error = "", None
     if key:
         try:

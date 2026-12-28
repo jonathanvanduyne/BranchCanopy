@@ -5,7 +5,7 @@ import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, exec, notify, props, readTextFile, setShared, shared, theme } from "herdr";
 import { AGENTS, CONFIG, DATA, HERE, HOSTS, PYTHON, argv, icon, press, tracker } from "./data.js";
 
-const TRACKERS = [["jira", "Jira"], ["github", "GitHub Issues"], ["none", "None"]];
+const TRACKERS = [["jira", "Jira"], ["github", "GitHub Issues"], ["azure", "Azure DevOps"], ["none", "None"]];
 const ACCENT = "#B794F6";
 
 export class Setup {
@@ -13,8 +13,9 @@ export class Setup {
     this.handle = cx.focus_handle();
     this.state = null; this.error = null; this.busy = null; this.changes = 0;
     this.site = InputState.new({ placeholder: "yourcompany.atlassian.net", value: "" });
+    this.project = InputState.new({ placeholder: "dev.azure.com/organization/project", value: "" });
     this.other = InputState.new({ placeholder: "The command that starts it", value: "" });
-    for (const [field, flag, save] of [[this.site, "siting", cx => this.saveSite(cx)], [this.other, "naming", cx => this.saveOther(cx)]]) {
+    for (const [field, flag, save] of [[this.site, "siting", cx => this.saveSite(cx)], [this.project, "placing", cx => this.saveProject(cx)], [this.other, "naming", cx => this.saveOther(cx)]]) {
       field.on("focus", (_e, cx) => { this[flag] = true; cx.notify(); });
       field.on("blur", (_e, cx) => { this[flag] = false; save(cx); cx.notify(); });
       field.on("submit", (_e, cx) => save(cx));
@@ -24,6 +25,7 @@ export class Setup {
     this.custom = !AGENTS[argv()[0].split("/").pop()];
     if (this.custom) this.other.set_value(argv().join(" "));
     this.site.set_value((shared("canopy.config")?.jira?.site ?? "").replace(/^https:\/\//, ""));
+    this.project.set_value(shared("canopy.config")?.azure?.project ?? "");
     this.look(cx);
     cx.timer.every(3000, cx => this.look(cx)); // a sign-in in the terminal shows here by itself
   }
@@ -70,6 +72,10 @@ export class Setup {
   saveSite(cx) {
     const text = this.site.value().trim(), was = (shared("canopy.config")?.jira?.site ?? "").replace(/^https:\/\//, "");
     if (text.replace(/^https:\/\//, "").replace(/\/$/, "") !== was) this.act(cx, "site", "set", "jira.site", JSON.stringify(text));
+  }
+  saveProject(cx) {
+    const text = this.project.value().trim();
+    if (text !== (shared("canopy.config")?.azure?.project ?? "")) this.act(cx, "project", "set", "azure.project", JSON.stringify(text));
   }
   saveOther(cx) {
     const text = this.other.value().trim();
@@ -137,9 +143,10 @@ export class Setup {
       ...(lines.length ? lines.map(([, el]) => el) : [div().text_size(12.5).text_color(t.dim).child(s?.repos?.length ? "None of your repositories is on GitHub or Azure DevOps" : "Found by itself once a repository is added: GitHub or Azure DevOps")]));
   }
 
+  /** An organization that step 3 already asks you to sign in to isn't asked for again. */
   tickets(s, t) {
-    const set = shared("canopy.config") ?? {}, chosen = Boolean(set.tickets || set.jira?.site), kind = chosen ? tracker() : null, jira = kind === "jira", site = Boolean(s?.site), read = s?.jira_token || s?.by_agent;
-    const done = !chosen ? false : kind === "none" ? true : jira ? Boolean(site && read) : Boolean(s?.github?.signed);
+    const set = shared("canopy.config") ?? {}, chosen = Boolean(set.tickets || set.jira?.site), kind = chosen ? tracker() : null, jira = kind === "jira", azure = kind === "azure", items = Object.entries(s?.boards ?? {}), site = Boolean(s?.site), read = s?.jira_token || s?.by_agent;
+    const done = !chosen ? false : kind === "none" ? true : jira ? Boolean(site && read) : azure ? items.length > 0 && !s.unplaced.length && items.every(([, ok]) => ok === true) : Boolean(s?.github?.signed);
     return this.step(4, done, "Tickets", t,
       h_flex().flex_wrap().gap(6).children(TRACKERS.map(([id, words]) => this.pick(id, words, null, "#4C9AFF", kind === id, t, (_e, cx) => this.act(cx, "tickets", "set", "tickets", JSON.stringify(id))))),
       jira && this.field("jira-site", this.siting, this.site, t),
@@ -147,7 +154,10 @@ export class Setup {
         : s?.by_agent ? this.line("jira", true, "Claude reads your tickets if you have added its Atlassian connector. A token of your own is faster and uses no Claude time.", "Add a token", t, "jira")
         : this.line("jira", s ? false : undefined, "Jira needs an API token to show your tickets", "Sign in", t, "jira")),
       kind === "github" && this.signIn("github", "GitHub", s?.github, t),
-      chosen && kind !== "none" && div().text_size(11.5).line_height("16px").text_color(t.dim).child(jira ? "A ticket is found by its key in the branch name, like ABC-123-fix-login." : "An issue is found by its number in the branch name, like 123-fix-login."));
+      azure && this.field("azure-project", this.placing, this.project, t),
+      azure && div().text_size(11.5).line_height("16px").text_color(s?.unplaced?.length ? t.working : t.dim).child(s?.unplaced?.length ? `Which project are the work items of ${s.unplaced.join(", ")} in? Paste its address above.` : "Only needed if your work items aren't in the repository's own project"),
+      ...(azure ? items.filter(([org, ok]) => ok || s.azure?.[org] !== false).map(([org, ok]) => this.line(`boards-${org}`, ok === true, ok === true ? `Work items of ${org} can be read` : ok ? `Your token for ${org} can't read work items. Make one that can.` : `Not signed in to Azure DevOps (${org})`, ok === true ? null : "Sign in", t, "azure")) : []),
+      chosen && kind !== "none" && div().text_size(11.5).line_height("16px").text_color(t.dim).child(jira ? "A ticket is found by its key in the branch name, like ABC-123-fix-login." : `${azure ? "A work item" : "An issue"} is found by its number in the branch name, like 123-fix-login.`));
   }
 
   render() {
