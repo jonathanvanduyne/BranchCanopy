@@ -229,8 +229,8 @@ export class Strip {
     const s = stackOf(w);
     if (!s) return null;
     const [words, tone] = stackState(s, stackTab(w)), color = t[tone];
-    return press(h_flex().id(`stack-${w.path}`).flex_none().w(18).h(18).items_center().justify_center().rounded(5).when(tone !== "dim", el => el.bg(color + TINT.soft)).hover(s => s.bg(color + TINT.strong)).tooltip(`Dev stack: ${words}`)
-      .child(icon("server", 12, color)), (_e, cx) => { cx.stop_propagation(); openStack(w); });
+    return press(h_flex().id(`stack-${w.path}`).flex_none().w(16).h(16).items_center().justify_center().rounded(4).when(tone !== "dim", el => el.bg(color + TINT.soft)).hover(s => s.bg(color + TINT.strong)).tooltip(`Dev stack: ${words}`)
+      .child(icon("server", 11, color)), (_e, cx) => { cx.stop_propagation(); openStack(w); });
   }
 
   /** How wide a card would like to be: its branch name in full, next to what else it shows. */
@@ -238,16 +238,16 @@ export class Strip {
     return Math.max(LEAST, Math.min(MOST, 46 + (branch?.length ?? 13) * 6.7 + links * 18 + (pr ? 48 + stateOf(pr)[0].length * 6 + String(pr.number).length * 6 : 0) + rest));
   }
 
-  /** One row: the branch name as a badge in the worktree's color, with small links to its ticket and pull request, then its dev stack and uncommitted files. */
+  /** One row: the branch name as a badge in the worktree's color, with small buttons for its ticket, pull request and dev stack, then its uncommitted files. */
   card(w, x, width, selected, t) {
-    const color = colorOf(w), owner = ownerOf(w), tickets = w.tickets ?? [], pr = prOf(w), has = openOn(pr, tickets, t), space = spaceOf(w), status = STATUS[space?.status];
+    const color = colorOf(w), owner = ownerOf(w), tickets = w.tickets ?? [], pr = prOf(w), has = openOn(pr, tickets, t), stack = this.stack(w, t), space = spaceOf(w), status = STATUS[space?.status];
     const now = busy() ? job() : null, mine = Boolean(now) && (now.path === w.path || (now.kind === "create" && now.repo === w.repo && now.branch === w.branch)), alert = has.count > 0 || status === "blocked";
     const doing = mine ? (now.kind === "remove" ? "Removing" : "Opening") : status === "working" ? `${agentName()} is working` : null;
     const about = [w.branch, owner && `${owner}'s work, here for your review`, ...tickets.map(k => ticketOf(k)?.summary), pr && `#${pr.number} ${stateOf(pr)[0]}`, w.path, has.words, doing, status === "blocked" ? `${agentName()} is asking you something` : null].filter(Boolean).join("\n");
     return this.place(x, width, has, alert, now && !mine, t, press(h_flex().id(`wt-${w.path}`).size_full().pl(5).pr(6).gap(6).items_center().rounded(9).overflow_hidden()
       .bg(selected ? color + TINT.soft : t.background).when(selected, el => el.border_2().border_color(color)).when(!selected, el => el.border_1().border_color(t.input)).when(Boolean(owner), el => el.border_dashed())
       .when(!now, el => el.hover(s => s.bg(selected ? color + TINT.medium : t.hover))).tooltip(about), () => this.select(w))
-      .child(h_flex().min_w(0).flex_shrink_1().h(21).pl(7).pr(tickets.length || pr ? 3 : 8).gap(6).items_center().rounded(6).overflow_hidden().bg(color + (selected ? TINT.strong : TINT.soft))
+      .child(h_flex().min_w(0).flex_shrink_1().h(21).pl(7).pr(tickets.length || pr || stack ? 3 : 8).gap(6).items_center().rounded(6).overflow_hidden().bg(color + (selected ? TINT.strong : TINT.soft))
         .child(doing ? icon("spinner", 11, color).spin(900) : owner ? icon(EYE, 12, color) : press(div().id(`swatch-${w.path}`).w(9).h(9).flex_none().rounded(5).bg(color).tooltip("Change color"), (_e, cx) => {
           cx.stop_propagation();
           const all = shared("canopy.colors") ?? {};
@@ -257,10 +257,10 @@ export class Strip {
         .children(tickets.map(key => press(h_flex().id(`ticket-${w.path}-${key}`).flex_none().w(16).h(16).items_center().justify_center().rounded(4).hover(s => s.bg(color + TINT.strong))
           .tooltip(`${ticketName(key)} ${ticketOf(key)?.summary ?? ""}\nOpen in ${trackerName()}`).child(icon("mods/canopy/external.svg", 11, color)), (_e, cx) => { cx.stop_propagation(); openUrl(ticketUrl(key)); })))
         .when(Boolean(pr), el => el.child(press(h_flex().id(`pr-${w.path}`).flex_none().w(16).h(16).items_center().justify_center().rounded(4).hover(s => s.bg(color + TINT.strong))
-          .tooltip(`#${pr.number} ${pr.title}\n${stateOf(pr)[0]}\nOpen on ${hostName(w.repo)}`).child(icon("mods/canopy/pull-request.svg", 11, color)), (_e, cx) => { cx.stop_propagation(); openUrl(pr.url); }))))
+          .tooltip(`#${pr.number} ${pr.title}\n${stateOf(pr)[0]}\nOpen on ${hostName(w.repo)}`).child(icon("mods/canopy/pull-request.svg", 11, color)), (_e, cx) => { cx.stop_propagation(); openUrl(pr.url); })))
+        .when(Boolean(stack), el => el.child(stack)))
       .when(Boolean(owner), el => el.child(div().flex_none().max_w(110).truncate().text_size(11).text_color(INK.review).child(owner)))
       .child(div().flex_1())
-      .children([this.stack(w, t)].filter(Boolean))
       .when(w.dirty > 0, el => el.child(div().flex_none().text_size(10.5).text_color(t.working).child(`±${w.dirty}`)))
       .child(closeX(`remove-${w.path}`, 17, w.main ? "Done with this branch…" : "Remove this worktree…", t, () => removeWorktree(w))));
   }
