@@ -118,7 +118,7 @@ def board_ok(org):
 
 
 def state(cfg, state_dir):
-    repos = [{k: r.get(k) for k in ("path", "name", "host", "slug", "error")} for r in status.local(cfg)["repos"]]
+    repos = [{k: r.get(k) for k in ("path", "name", "host", "slug", "error")} for r in status.local(cfg, count=False)["repos"]]
     needs = orgs(repos)
     if not all(shutil.which(n) for n in AGENTS + ("gh",)):
         widen(state_dir)
@@ -225,6 +225,10 @@ def keep(service, account, secret, label):
         raise SystemExit("The keychain didn't take it. Nothing was saved.")
 
 
+def forget(service, account):
+    subprocess.run(["/usr/bin/security", "delete-generic-password", "-s", service, "-a", account], capture_output=True)
+
+
 def ask_secret(text):
     secret = getpass.getpass(f"{text} (stays hidden while you paste it): ").strip()
     if not secret:
@@ -254,26 +258,32 @@ def connect_jira(cfg, path):
     email = input("\nYour Atlassian email: ").strip()
     token = ask_secret("API token")
     who = jira_name(site, email, token)
-    subprocess.run(["/usr/bin/security", "delete-generic-password", "-s", "canopy-jira"], capture_output=True)  # another email's, which would be found first
     keep("canopy-jira", email, token, "Canopy: Jira API token")
-    write(path, change(change(status.load(path, {}), "tickets", "jira"), "jira.site", site))
+    for _ in range(5):  # another email's, which could be found first. Only now that the new one is saved
+        old = status.jira_login()
+        if not old or old[0] == email:
+            break
+        forget("canopy-jira", old[0])
+    write(path, change(change(status.config(path), "tickets", "jira"), "jira.site", site))
     return f"Signed in to Jira as {who}"
 
 
 def connect_azure(cfg):
     head("Azure DevOps")
-    repos = status.local(cfg)["repos"]
+    repos = status.local(cfg, count=False)["repos"]
     code, items = orgs(repos), board_orgs(cfg, repos)
     needs = sorted({*code, *items})
     if not needs:
         raise SystemExit("Canopy doesn't know your organization yet. Add a repository from Azure DevOps, or the project of your tickets, in its setup first.")
     say("Organization: " + ", ".join(needs))
     if shutil.which("az") and input("\nSign in with your browser (Enter), or paste a personal access token (t)? ").strip().lower() != "t":
-        for org in needs:  # a saved token would win over the browser's sign-in
-            subprocess.run(["/usr/bin/security", "delete-generic-password", "-s", azure.KEYCHAIN, "-a", org], capture_output=True)
         if subprocess.call(["az", "login", "--allow-no-subscriptions", "--output", "none"]):
             raise SystemExit("\nThe sign-in didn't finish.")
-        return "Signed in to Azure DevOps as " + ", ".join({azure.whoami(azure.token(status.sh, org), org)["name"] for org in needs})
+        auth = azure.browser_token(status.sh)
+        names = dict.fromkeys(azure.whoami(auth, org)["name"] for org in needs)
+        for org in needs:  # a saved token would win over the browser's sign-in, which works by now
+            forget(azure.KEYCHAIN, org)
+        return "Signed in to Azure DevOps as " + ", ".join(names)
     names = []
     for org in needs:
         page = f"https://dev.azure.com/{org}/_usersSettings/tokens"

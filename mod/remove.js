@@ -44,7 +44,7 @@ export class Remove {
     if (!this.ready) return;
     const s = this.state, { repo, path } = props();
     this.error = null;
-    this.job = startJob({ kind: "remove", repo, path, name: s.branch ?? path.split("/").pop(), main: s.main, to: s.default, seen: s.seen, discard: this.discard, drop: this.drop && !s.commits });
+    this.job = startJob({ kind: "remove", repo, path, name: s.branch ?? path.split("/").pop(), main: s.main, to: s.default, seen: s.seen, discard: this.discard, drop: this.drop && s.droppable });
     cx.notify();
   }
 
@@ -68,7 +68,7 @@ export class Remove {
   plan(s, t) {
     if (this.stuck) return [this.item("git-branch", t.dim, s.branch ? "Nothing to remove" : "It has commits that are on no branch",
       s.branch ? `This is the repository's main checkout, and it is on ${s.default} already.` : "Give them a branch first, or they would be lost.", t)];
-    const { path } = props(), { files, commits, main } = s, own = s.branch && s.branch !== s.default, drop = own && !commits;
+    const { path } = props(), { files, commits, main } = s, drop = s.droppable;
     const open = madeIn(path), chats = agents().filter(a => open.some(x => x.id === a.space)), active = chats.some(a => a.status === "working");
     const names = files.slice(0, 3).map(f => f.slice(3).split("/").pop()).join(", ") + (files.length > 3 ? ` and ${files.length - 3} more` : "");
     const goes = [], stays = [];
@@ -82,6 +82,7 @@ export class Remove {
     if (commits && !s.branch) goes.push(this.item("git-compare", t.blocked, `${many(commits, "commit")} on no branch`, null, t));
     if (files.length && main) stays.push(this.item("file-text", t.done, many(files.length, "uncommitted file"), `${names}. Kept in a git stash: git stash pop brings them back.`, t));
     if (commits && s.branch) stays.push(this.item("git-compare", t.done, `The local branch, with ${many(commits, "commit")} not on ${hostName(props().repo)}`, null, t));
+    else if (s.branch && !s.asked) stays.push(this.item("git-compare", t.done, "The local branch", `Couldn't ask ${hostName(props().repo)} whether it has all the commits`, t));
     stays.push(this.item("check", t.done, `Everything on ${hostName(props().repo)}`, "The branch there and any pull request", t));
     return [
       v_flex().flex_none().gap(10).child(this.heading(main ? "What happens" : "Goes away", main ? t.accent : t.blocked)).children(goes),

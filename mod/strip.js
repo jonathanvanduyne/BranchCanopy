@@ -7,6 +7,7 @@ import {
   removeWorktree, reviews, spaceOf, stackOf, stateOf, ticketName, ticketOf, ticketUrl, tracker, trackerName, worktrees, zoomed,
 } from "./data.js";
 import { Jobs } from "./jobs.js";
+import { mergeLook } from "./look.js";
 import { stackState, stackTab, stackTool } from "./stack.js";
 import { openOn } from "./todo.js";
 
@@ -25,7 +26,7 @@ export class Strip {
     this.jobs = new Jobs(cx => this.reread(cx));
     cx.timer.every(150, cx => this.jobs.tick(cx));
     this.loadConfig(cx).then(() => { this.local(cx); this.remote(cx); if (shared("canopy.config")?.repos?.length === 0) openSetup(); });
-    cx.timer.every(5000, cx => this.local(cx));
+    cx.timer.every(5000, cx => { if (this.awake || Date.now() >= (this.localDue ?? 0)) this.local(cx); });
     cx.timer.every(5000, cx => { if (Date.now() >= (this.due ?? Infinity)) this.remote(cx); });
     cx.timer.every(5000, cx => this.jira(cx));
     cx.timer.every(1000, cx => this.stacks(cx));
@@ -34,11 +35,16 @@ export class Strip {
     this.asked = shared("canopy.refresh");
     cx.timer.every(300, cx => {
       const asked = shared("canopy.refresh");
-      if (asked !== this.asked) { this.asked = asked; this.remote(cx); this.jira(cx, true); }
+      if (asked !== this.asked) { this.asked = asked; this.again = this.askAgain = true; }
+      if (this.again) this.remote(cx); // these wait for a look that is running: it may have read the list already
+      if (this.askAgain) this.jira(cx, true);
     });
     setShared("canopy.jira", { asking: false, error: null }); // a lookup that was cut off by closing Herdr
     setShared("canopy.looking", false);
   }
+
+  /** In the background everything is looked at less often. */
+  get awake() { return window()?.active !== false; }
 
   async loadConfig() {
     try {
@@ -73,25 +79,24 @@ export class Strip {
         this.localText = text;
         setShared("canopy.local", data);
         assignColors(worktrees());
-        if (branches !== worktrees().map(w => w.branch).join("\n")) this.due = 0; // a new branch: look for its PR now
+        if (branches && branches !== worktrees().map(w => w.branch).join("\n")) this.again = true; // a new branch: look for its PR now
       }
       this.error = this.configError ?? data.repos.find(r => r.error)?.error ?? null;
     } catch (e) { this.error = this.configError ?? String(e.message ?? e); }
-    finally { this.reading = false; cx.notify(); }
+    finally { this.reading = false; this.localDue = Date.now() + 30000; cx.notify(); }
   }
 
   remote(cx) {
     if (this.fetching) return;
-    this.fetching = true;
+    this.fetching = true; this.again = false;
     setShared("canopy.looking", true);
     cx.spawn(async cx => {
       try {
         const { new: fresh, tickets, ...data } = await this.ask("remote");
-        if (!data.error) this.checks(prs(), data.prs);
+        this.checks(prs(), data.prs);
         if (data.tracker === "ok") this.keep(tickets, data.at);
-        // A failed look keeps the last pull requests on screen, marked as old.
-        setShared("canopy.remote", data.error ? { ...(shared("canopy.remote") ?? {}), error: data.error } : data);
-        if (!data.error && worktrees().length) keepOwners(worktrees());
+        setShared("canopy.remote", mergeLook(shared("canopy.remote"), data));
+        if (worktrees().length) keepOwners(worktrees());
         if (fresh.length) this.tell(fresh);
       } catch (e) { setShared("canopy.remote", { ...(shared("canopy.remote") ?? { prs: [] }), error: String(e.message ?? e) }); }
       finally {
@@ -103,14 +108,19 @@ export class Strip {
     });
   }
 
-  /** Which dev stacks run: every ten seconds, and right after one was started or stopped here. */
+  /** Which dev stacks run: every ten seconds, less often in the background, and right after one was started or stopped here. */
   stacks(cx) {
     const asked = shared("canopy.stacksAsk");
     if (this.stacking || (asked === this.stackAsked && Date.now() < (this.stackDue ?? 0))) return;
-    this.stacking = true; this.stackAsked = asked;
+    this.stackAsked = asked;
+    if (!Object.keys(shared("canopy.config")?.stacks ?? {}).length) { // none to ask about
+      if (Object.keys(shared("canopy.stacks")?.stacks ?? {}).length) setShared("canopy.stacks", { stacks: {} });
+      return;
+    }
+    this.stacking = true;
     cx.spawn(async cx => {
       try { setShared("canopy.stacks", await stackTool("state")); } catch { /* the last known state stays */ }
-      finally { this.stacking = false; this.stackDue = Date.now() + 10000; cx.notify(); }
+      finally { this.stacking = false; this.stackDue = Date.now() + (this.awake ? 10000 : 60000); cx.notify(); }
     });
   }
 
@@ -154,7 +164,9 @@ export class Strip {
    *  one go, and again only after `jira_minutes`, or when you press refresh. */
   jira(cx, now = false) {
     const state = shared("canopy.remote")?.tracker, every = Math.max(5, shared("canopy.config")?.jira_minutes ?? 15) * 60000;
-    if (state !== "login" || this.asking || (!now && Date.now() < (this.jiraDue ?? 0))) return;
+    if (this.asking || (!now && Date.now() < (this.jiraDue ?? 0))) return;
+    if (now) this.askAgain = false;
+    if (state !== "login") return;
     const keys = [...new Set([...worktrees().flatMap(w => w.tickets ?? []), ...prs().flatMap(p => p.tickets ?? [])])];
     const age = k => Date.now() - Date.parse(ticketOf(k)?.at ?? 0), old = keys.filter(k => now || age(k) > every / 2);
     if (!old.length || !(now || old.some(k => age(k) > every))) return;

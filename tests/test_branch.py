@@ -52,6 +52,20 @@ class Branch(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "doesn't push to main"):
             branch.push(self.other)
 
+    def test_push_refuses_a_default_branch_of_any_name_and_an_unknown_one(self):
+        self.git("config", "remote.origin.followRemoteHEAD", "never")
+        self.git("symbolic-ref", "HEAD", "refs/heads/theirs", cwd=os.path.join(self.base, "origin.git"))
+        self.git("remote", "set-head", "origin", "--delete")
+        self.git("switch", "-q", "theirs")
+        self.commit(self.repo, "a", "mine")
+        before = self.on_github("theirs")
+        with self.assertRaisesRegex(RuntimeError, "theirs"):
+            branch.push(self.repo)
+        self.git("symbolic-ref", "HEAD", "refs/heads/nowhere", cwd=os.path.join(self.base, "origin.git"))
+        with self.assertRaisesRegex(RuntimeError, "default"):
+            branch.push(self.repo)
+        self.assertEqual(self.on_github("theirs"), before)
+
     def test_update_merges_and_says_when_there_is_nothing(self):
         self.assertEqual(branch.update(self.path, "main")["state"], "current")
         self.commit(self.other, "b", "theirs", push="main")

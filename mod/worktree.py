@@ -16,7 +16,6 @@ import os
 import re
 import subprocess
 import sys
-import tempfile
 import unicodedata
 from pathlib import Path
 
@@ -66,8 +65,7 @@ def title_of(cfg, key):
     host = re.sub(r"^https?://|/.*$", "", site)
     prompt = (f"Read the Jira issue {key} on the site {host} with the Atlassian tools. Reply with only its summary field, exactly as written, "
               "and nothing else. If you can't read it, reply NONE.")
-    out = json.loads(sh(["claude", "-p", prompt, "--model", "haiku", "--allowedTools", status.claude_tools("getJiraIssue", "getAccessibleAtlassianResources"), "--no-session-persistence", "--output-format", "json"],
-                        tempfile.gettempdir(), 60))
+    out = json.loads(status.ask_claude(prompt, ["getJiraIssue", "getAccessibleAtlassianResources"], ["--output-format", "json"], 60))
     title = " ".join(str(out.get("result") or "").split())
     return "" if out.get("is_error") or title.strip(".").upper() == "NONE" or len(title) > 300 else title
 
@@ -122,10 +120,18 @@ def has(repo, ref):
 
 
 def default_ref(git):
+    """origin/<the default branch>. A clone may not have noted which one that is: then the remote is asked. Never a guess, since nothing is pushed to it."""
     try:
         return git("symbolic-ref", "--short", "refs/remotes/origin/HEAD").strip()
     except RuntimeError:
-        return "origin/main"
+        pass
+    try:
+        named = re.search(r"^ref: refs/heads/(\S+)\tHEAD$", git("ls-remote", "--symref", "origin", "HEAD"), re.M)
+    except (RuntimeError, subprocess.TimeoutExpired) as e:
+        raise RuntimeError(f"Couldn't ask the remote for its default branch: {e}")
+    if not named:
+        raise RuntimeError("The remote doesn't say which branch is its default")
+    return f"origin/{named.group(1)}"
 
 
 def create(repo, branch, base_dir, say=lambda step: None, existing=False):
@@ -159,6 +165,32 @@ def create(repo, branch, base_dir, say=lambda step: None, existing=False):
     return {"path": path, "pushed": True, "error": None}
 
 
+def on_remote(git):
+    """The commits that the remote's branches are at right now, or None when it can't be reached."""
+    try:
+        return [l.split("\t")[0] for l in git("ls-remote", "--heads", "origin").split("\n") if l]
+    except (RuntimeError, subprocess.TimeoutExpired):
+        return None
+
+
+def count_only_here(git, branch):
+    """(how many commits of HEAD nothing else holds, whether the remote was asked). On a branch: commits the remote doesn't have. Without one: commits
+    that no other branch has either. What this clone remembers of the remote is not enough: a branch may have been deleted there."""
+    count = lambda *held: int(git("rev-list", "--count", "--ignore-missing", "HEAD", "--not", *held, *([] if branch else ["--branches"])))
+    heads = on_remote(git)
+    if heads is None:
+        return count("--remotes"), False
+    elsewhere = [] if branch else ["--exclude=origin/*", "--remotes"]
+    found = count(*heads, *elsewhere)
+    if found:  # the remote may have them in commits that are not here yet
+        try:
+            git("fetch", "origin", "--quiet")
+            found = count(*heads, *elsewhere)
+        except (RuntimeError, subprocess.TimeoutExpired):
+            pass
+    return found, True
+
+
 def inspect(repo, path):
     git = lambda *a, cwd=path: sh(["git", "--no-optional-locks", *a], cwd, 120)
     tree = next((w for w in status.parse_worktrees(git("worktree", "list", "--porcelain", cwd=repo)) if w["path"] == path), None)
@@ -166,11 +198,28 @@ def inspect(repo, path):
         raise RuntimeError("That worktree is already gone")
     head, branch = git("rev-parse", "HEAD").strip(), tree["branch"]
     changes = git("status", "--porcelain", "--no-renames", "--untracked-files=all")
-    # On a branch: commits the remote doesn't have. Without one: commits nothing else holds.
-    only_here = int(git("rev-list", "--count", "HEAD", "--not", "--remotes", *([] if branch else ["--branches"])))
-    return {"main": tree["main"], "branch": branch, "default": default_ref(git).split("/", 1)[-1],
-            "files": [l for l in changes.split("\n") if l], "commits": only_here,
+    only_here, asked = count_only_here(git, branch)
+    try:
+        default = default_ref(git).split("/", 1)[-1]
+    except RuntimeError:
+        if tree["main"]:  # it is where this checkout would go
+            raise
+        default = None
+    return {"main": tree["main"], "branch": branch, "default": default, "files": [l for l in changes.split("\n") if l], "commits": only_here,
+            "asked": asked, "droppable": bool(branch and default and branch != default and asked and not only_here),
             "seen": hashlib.sha1("\0".join([head, branch or "", changes]).encode()).hexdigest()}
+
+
+def has_submodules(git, path):
+    """Whether submodules are checked out in this worktree. Git only removes such a worktree by force."""
+    return os.path.isdir(os.path.join(git("rev-parse", "--absolute-git-dir", cwd=path).strip(), "modules"))
+
+
+def check_submodules(git, path):
+    """Their commits live in the worktree's own folder: they go with it, and the worktree's status doesn't show whether they were pushed."""
+    counts = git("submodule", "--quiet", "foreach", "--recursive", "git rev-list --count HEAD --branches --not --remotes", cwd=path)
+    if any(n.strip() not in ("", "0") for n in counts.split("\n")):
+        raise RuntimeError("A submodule in it has commits that were never pushed. Push them first.")
 
 
 def remove(repo, path, seen, discard=False, drop_branch=False):
@@ -197,9 +246,12 @@ def remove(repo, path, seen, discard=False, drop_branch=False):
         lost = bool(now["files"]) or (not branch and now["commits"] > 0)
         if lost and not discard:
             raise RuntimeError("It has work that exists nowhere else")
-        git("worktree", "remove", *(["--force"] if now["files"] else []), path)
+        nested = has_submodules(git, path)
+        if nested:
+            check_submodules(git, path)
+        git("worktree", "remove", *(["--force"] if now["files"] or nested else []), path)
     gone = False
-    if drop_branch and branch and branch != now["default"] and not now["commits"]:
+    if drop_branch and now["droppable"]:
         try:
             git("branch", "--quiet", "-D", branch)
             gone = True

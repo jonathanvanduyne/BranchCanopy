@@ -24,9 +24,15 @@ export class Source {
     this.explorer = explorer;
     this.message = explorer.field("Commit message", "writing", () => null);
     this.message.on("submit", (_e, cx) => this.commit(cx));
+    this.messages = new Map(); // folder -> the message being written there
     this.doing = null; this.note = null;
   }
-  visit() { this.note = null; this.message.set_value(""); }
+  /** Another worktree is shown: its own unfinished message comes back. */
+  visit(from, to) {
+    if (from) this.messages.set(from, this.message.value());
+    this.note = null;
+    this.message.set_value(this.messages.get(to) ?? "");
+  }
   get data() { return this.explorer.repo?.data ?? null; }
 
   /** One thing at a time. `fn` returns what to say about it; what goes wrong is said in red, unless you moved on to another worktree. */
@@ -68,14 +74,15 @@ export class Source {
 
   /** What is staged, or everything when nothing is. An open merge brings its own message. */
   commit(cx) {
-    const d = this.data, message = this.message.value().trim();
+    const d = this.data, folder = this.explorer.folder, message = this.message.value().trim();
     if (!this.ready(d)) return;
     this.go("commit", cx, async (root, d) => {
       const now = await git(root, ["ls-files", "--unmerged"]);
       if (now.stdout.trim()) throw new Error("Some files still have conflicts. Resolve and stage them first.");
       if (!d.files.some(f => f.staged) && d.files.length) await this.git(root, ["add", "-A"]);
       await this.git(root, ["commit", ...(message ? ["-m", message] : ["--no-edit"])]);
-      if (this.explorer.root === root) this.message.set_value("");
+      if (this.explorer.folder === folder) this.message.set_value("");
+      else this.messages.delete(folder);
     });
   }
   ready(d) { return Boolean(d?.repo && !this.doing && !d.files.some(f => f.conflict) && (d.merging || (d.files.length && this.message.value().trim()))); }

@@ -48,6 +48,11 @@ def token(sh, org):
             return "Basic " + base64.b64encode(f":{pat}".encode()).decode()
     except Exception:
         pass
+    return browser_token(sh)
+
+
+def browser_token(sh):
+    """The same from the Azure CLI's sign-in alone."""
     try:
         return "Bearer " + sh(["az", "account", "get-access-token", "--resource", RESOURCE, "--query", "accessToken", "-o", "tsv"]).strip()
     except Exception:

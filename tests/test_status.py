@@ -1,9 +1,14 @@
 """Run: python3 -m unittest discover -s tests"""
+import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "mod"))
 sys.dont_write_bytecode = True
@@ -127,6 +132,75 @@ class Status(unittest.TestCase):
         seen = {"since": "2026-01-02", "ids": ["told"]}
         self.assertEqual([e["id"] for e in status.fresh(ev, seen, False)], ["new"])
         self.assertEqual([e["id"] for e in status.fresh(ev, seen, True)], ["new", "bot"])
+
+    def test_a_pattern_with_groups_finds_whole_keys(self):
+        self.assertEqual(status.tickets_of("ABC-12-fix", {**CFG, "ticket": r"(ABC|XYZ)-(\d+)"}, {"path": "/r"}), ["ABC-12"])
+
+    def test_a_worktree_that_cannot_be_read_leaves_the_others_alone(self):
+        with tempfile.TemporaryDirectory() as d:
+            git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=d + "/r", check=True, capture_output=True)
+            Path(d, "r").mkdir()
+            git("init", "-b", "main"); git("commit", "--allow-empty", "-m", "a")
+            for name in ("AB-1-a", "AB-2-b"):
+                git("worktree", "add", "-b", name, "../" + name)
+            git("worktree", "lock", "../AB-1-a")
+            shutil.rmtree(d + "/AB-1-a")
+            Path(d, "AB-2-b", "new").write_text("x")
+            trees = status.local({**CFG, "repos": [d + "/r"]})["repos"][0]["worktrees"]
+            self.assertEqual([(w["tickets"], w["dirty"], "error" in w) for w in trees], [([], 0, False), (["AB-1"], None, True), (["AB-2"], 1, False)])
+            with mock.patch.object(status, "count_changes") as count:
+                status.local({**CFG, "repos": [d + "/r"]}, count=False)
+            count.assert_not_called()
+
+    def test_the_jira_token_does_not_follow_a_redirect(self):
+        got = []
+
+        class Other(BaseHTTPRequestHandler):
+            def do_GET(self):
+                got.append(self.headers.get("Authorization"))
+                self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
+            def log_message(self, *_): pass
+
+        other = HTTPServer(("127.0.0.1", 0), Other)
+
+        class Jira(Other):
+            def do_GET(self):
+                self.send_response(302); self.send_header("Location", f"http://localhost:{other.server_port}/"); self.end_headers()
+
+        jira = HTTPServer(("127.0.0.1", 0), Jira)
+        for s in (other, jira):
+            threading.Thread(target=s.serve_forever, args=(0.02,), daemon=True).start()
+            self.addCleanup(s.server_close); self.addCleanup(s.shutdown)
+        with self.assertRaises(Exception):
+            status.jira_get(f"http://127.0.0.1:{jira.server_port}", "Basic x", "/")
+        self.assertEqual(got, [])
+
+    def test_slow_tickets_are_given_up_and_the_others_kept(self):
+        stop = threading.Event()
+        self.addCleanup(stop.set)
+        began = time.monotonic()
+        got = status.in_time(lambda k: stop.wait(5) if k == "slow" else 1 / 0 if k == "bad" else k, ["slow", "bad", "good"], 0.3)
+        self.assertLess(time.monotonic() - began, 2)
+        self.assertEqual((sorted(got), got["good"], type(got["bad"])), (["bad", "good"], "good", ZeroDivisionError))
+
+    def test_a_repo_that_fails_is_named_and_the_others_answer(self):
+        repo = lambda name: {"path": "/" + name, "host": "github", "slug": "o/" + name, "worktrees": [], "error": None}
+        def prs(slug, _branches):
+            if slug == "o/bad":
+                raise RuntimeError("no")
+            return "me", [dict(pull(comments=[said("c1", "sam", "2026-01-02")]), author={"login": "me"})], []
+        def look(d, tracked):
+            with mock.patch.object(status, "local", return_value={"repos": [repo("bad"), repo("good")]}), mock.patch.object(status, "prs_of", prs), \
+                    mock.patch.object(status, "tracked", side_effect=tracked):
+                return status.remote(CFG, d, "2026-01-03")
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "seen.json").write_text('{"since": "2026-01-01", "ids": []}')
+            with self.assertRaises(KeyboardInterrupt):
+                look(d, KeyboardInterrupt)
+            out = look(d, lambda *_: ("ok", {}))
+            self.assertEqual((out["failed"], [p["repo"] for p in out["prs"]]), (["/bad"], ["/good"]))
+            self.assertEqual([e["id"] for e in out["new"]], ["c1"], "a look that was cut off must not swallow it")
+            self.assertEqual(look(d, lambda *_: ("ok", {}))["new"], [])
 
     def test_worktrees_of_a_real_repo(self):
         with tempfile.TemporaryDirectory() as d:

@@ -37,15 +37,31 @@ def memory(state_dir):
     return os.path.join(state_dir, "stacks.json")
 
 
+def identity(path):
+    """Tells a folder from another one made later at the same path. None without a folder."""
+    try:
+        at = os.stat(path)
+        return f"{at.st_ino}-{getattr(at, 'st_birthtime', 0)}"
+    except OSError:
+        return None
+
+
 def ports(state_dir, paths):
-    """{path: port}: every worktree keeps the port it once got."""
+    """{path: port}: every worktree keeps the port it once got, for as long as it exists. One made again at the same path starts over, with its setup too."""
     known = load(memory(state_dir), {})
-    ports_, changed = known.setdefault("ports", {}), False
+    before = json.dumps(known)
+    ports_, ids = known.setdefault("ports", {}), known.setdefault("ids", {})
+    for path in {*ports_, *ids, *known.get("ready", [])}:
+        now = identity(path)
+        if now and ids.setdefault(path, now) == now:
+            continue
+        ports_.pop(path, None), ids.pop(path, None)
+        known["ready"] = [p for p in known.get("ready", []) if p != path]
     for path in paths:
         if path not in ports_:
-            taken = {p for w, p in ports_.items() if w in paths or os.path.isdir(w)}
-            ports_[path], changed = next(p for p in range(FIRST_PORT, 60000, 10) if p not in taken), True
-    if changed:
+            ports_[path] = next(p for p in range(FIRST_PORT, 60000, 10) if p not in ports_.values())
+            ids[path] = identity(path)
+    if json.dumps(known) != before:
         save(memory(state_dir), known)
     return ports_
 
@@ -75,7 +91,7 @@ def listening(url):
 
 
 def state(cfg, state_dir):
-    found = [(w, r["path"], spec) for r in local(cfg)["repos"] for spec in [commands(cfg, r["path"])] if spec for w in r["worktrees"]]
+    found = [(w, r["path"], spec) for r in local(cfg, count=False)["repos"] for spec in [commands(cfg, r["path"])] if spec for w in r["worktrees"] if os.path.isdir(w["path"])]
     if not found:
         return {"stacks": {}}
     given, ready, out = ports(state_dir, [w["path"] for w, _, _ in found]), load(memory(state_dir), {}).get("ready", []), {}
@@ -88,7 +104,7 @@ def state(cfg, state_dir):
 
 def find(cfg, path):
     """(the repo's main checkout, its commands). Only worktrees of configured repos count."""
-    for r in local(cfg)["repos"]:
+    for r in local(cfg, count=False)["repos"]:
         if any(w["path"] == path for w in r["worktrees"]):
             spec = commands(cfg, r["path"])
             if spec:

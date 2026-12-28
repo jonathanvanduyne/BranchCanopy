@@ -57,10 +57,11 @@ export class Explorer {
 
   visit(folder, cx) {
     if (this.folder) this.saved.set(this.folder, this.folders);
+    this.source.visit(this.folder, folder);
     this.folder = folder;
     this.folders = new Set(this.saved.get(folder));
     this.entries = new Map(); this.found = this.paths = this.error = null;
-    this.filter.set_value(""); this.source.visit();
+    this.filter.set_value("");
     this.search.visit(null, cx);
     cx.notify();
   }

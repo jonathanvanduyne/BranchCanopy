@@ -33,6 +33,24 @@ class Stack(unittest.TestCase):
         self.assertEqual({s["url"] for s in first.values()}, {"http://localhost:4100", "http://localhost:4110"})
         self.assertEqual(stack.state(self.cfg(), self.dir)["stacks"], first)
 
+    def test_a_worktree_made_again_starts_over(self):
+        git = lambda *a: subprocess.run(["git", *a], cwd=self.repo, check=True, capture_output=True)
+        ready = lambda: stack.save(stack.memory(self.dir), {**stack.load(stack.memory(self.dir), {}), "ready": [self.tree]})
+        cfg, port = self.cfg(setup="true"), lambda p: stack.state(cfg, self.dir)["stacks"][p]["url"][-4:]
+        self.assertEqual(port(self.tree), "4110")
+        ready()
+        self.assertFalse(stack.state(cfg, self.dir)["stacks"][self.tree]["setup"])
+        # made again between two looks
+        git("worktree", "remove", "--force", self.tree); os.mkdir(self.dir + "/filler"); git("worktree", "add", self.tree, "b")
+        self.assertTrue(stack.state(cfg, self.dir)["stacks"][self.tree]["setup"])
+        # another one took its port while it was gone
+        ready()
+        git("worktree", "remove", "--force", self.tree); git("worktree", "add", "-b", "c", self.dir + "/c")
+        self.assertEqual(port(self.dir + "/c"), "4110")
+        git("worktree", "add", self.tree, "b")
+        self.assertEqual(port(self.tree), "4120")
+        self.assertTrue(stack.state(cfg, self.dir)["stacks"][self.tree]["setup"])
+
     def test_repos_without_commands_have_none(self):
         self.assertEqual(stack.state({"repos": [self.repo], "ticket": "x"}, self.dir), {"stacks": {}})
 

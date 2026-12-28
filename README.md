@@ -42,7 +42,7 @@ Canopy has no server and sends nothing anywhere else.
 
 ## What is where
 
-- **Worktrees**, along the top. One color each, with the branch name, links to its ticket and pull request, and a numbered badge when something is open on it: in the color and with the number of `To do` or `Unresolved comments` under Updates, or in red with the two added up when it has both. A red dot without a number means the AI tool asks you something. Click a card to open it. Dashed cards are your open pull requests without a worktree; a click checks one out.
+- **Worktrees**, along the top. One color each, with the branch name, links to its ticket and pull request, and a numbered badge when something is open on it: in the color and with the number of `To do` or `Unresolved comments` under Updates, or in red with the two added up when there is something to do besides answering comments. A comment that waits for your reply is in both lists and counts once. A red dot without a number means the AI tool asks you something. Click a card to open it. Dashed cards are your open pull requests without a worktree; a click checks one out.
 - **Reviews**, beside `+ Ticket`: teammates' pull requests that wait for your review, those that ask you by name first. A click checks one out. Work that isn't yours is silver with an eye and its author's name, and committing and pushing are off there.
 - **Updates**, top left: where the ticket and the pull request stand. `Details` has the facts, `To do` only what is yours to act on, `Unresolved comments` what still needs an answer. A button on a line hands it to the AI chat, which drafts and posts nothing by itself.
 - **AI chat and terminals**, below it, in the selected worktree.
@@ -102,7 +102,7 @@ The setup dialog covers the usual ones. All are in `~/.config/herdr-app/canopy.j
 - Used so far with GitHub, Jira and Claude Code. Azure DevOps, Codex and Gemini CLI are written from their documentation and new: please open an issue if something is off.
 - With a free Google account, Google has replaced Gemini CLI by Antigravity CLI. Choose *Other* in the setup and type its command.
 
-Tests: `python3 -m unittest discover -s tests`
+Tests: `python3 -m unittest discover -s tests` and, with Node 22 or later, `node --test tests/*.mjs`
 
 ## License
 

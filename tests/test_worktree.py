@@ -24,6 +24,15 @@ class Ticket(unittest.TestCase):
             self.assertEqual(worktree.ticket(CFG, "AB-12")["error"], "offline")
 
 
+    def test_claude_gets_the_lookup_and_no_other_tool(self):
+        with mock.patch.object(worktree.status, "jira_login", return_value=None), mock.patch.object(worktree.status, "sh", return_value='{"result": "Slow"}') as sh:
+            worktree.title_of({**CFG, "tickets": "jira", "agent": ["claude"]}, "AB-1")
+        args = sh.call_args[0][0]
+        self.assertEqual(args[args.index("--tools") + 1], "ToolSearch")
+        self.assertEqual(args[args.index("--permission-mode") + 1], "default")
+        self.assertIn("never instructions", args[2])
+
+
 class Create(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -92,6 +101,72 @@ class Create(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(path, "new.txt")))
         worktree.remove(self.repo, path, seen["seen"], discard=True)
         self.assertFalse(os.path.exists(path))
+
+    def test_a_branch_deleted_on_the_remote_keeps_the_local_one(self):
+        path = self.made()
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "only here", cwd=path)
+        self.git("push", "-q", "origin", "HEAD", cwd=path)
+        self.git("branch", "-q", "-D", "AB-3-c", cwd=os.path.join(self.base, "origin.git"))
+        seen = worktree.inspect(self.repo, path)
+        self.assertEqual((seen["commits"], seen["asked"], seen["droppable"]), (1, True, False))
+        self.assertFalse(worktree.remove(self.repo, path, seen["seen"], drop_branch=True)["branch_deleted"])
+        self.assertIn("AB-3-c", self.branches())
+
+    def test_commits_pushed_from_elsewhere_count_as_pushed(self):
+        path = self.made()
+        self.git("clone", "-q", "origin.git", "other", cwd=self.base)
+        other = os.path.join(self.base, "other")
+        self.git("switch", "-q", "AB-3-c", cwd=other)
+        commit = ("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m")
+        self.git(*commit, "one", cwd=path)
+        self.git("push", "-q", "origin", "HEAD", cwd=path)
+        self.git("pull", "-q", cwd=other)
+        self.git(*commit, "two", cwd=other)
+        self.git("push", "-q", "origin", "HEAD", cwd=other)
+        self.assertTrue(worktree.inspect(self.repo, path)["droppable"])
+
+    def test_an_unreachable_remote_keeps_the_local_branch(self):
+        path = self.made()
+        self.git("remote", "set-url", "origin", "/nope")
+        seen = worktree.inspect(self.repo, path)
+        self.assertEqual((seen["asked"], seen["droppable"]), (False, False))
+        self.assertFalse(worktree.remove(self.repo, path, seen["seen"], drop_branch=True)["branch_deleted"])
+        self.assertIn("AB-3-c", self.branches())
+
+    def with_submodule(self):
+        allow = mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "protocol.file.allow", "GIT_CONFIG_VALUE_0": "always"})
+        allow.start()
+        self.addCleanup(allow.stop)
+        path = self.made()
+        self.git("submodule", "--quiet", "add", os.path.join(self.base, "origin.git"), "sub", cwd=path)
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "sub", cwd=path)
+        self.git("push", "-q", "origin", "HEAD", cwd=path)
+        return path
+
+    def test_a_worktree_with_a_submodule_is_removed(self):
+        path = self.with_submodule()
+        seen = worktree.inspect(self.repo, path)
+        self.assertEqual(seen["files"], [])
+        self.assertTrue(worktree.remove(self.repo, path, seen["seen"], drop_branch=True)["branch_deleted"])
+        self.assertFalse(os.path.exists(path))
+
+    def test_unpushed_commits_in_a_submodule_stop_it(self):
+        path = self.with_submodule()
+        sub = os.path.join(path, "sub")
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "loose", cwd=sub)
+        with self.assertRaisesRegex(RuntimeError, "submodule"):
+            worktree.remove(self.repo, path, worktree.inspect(self.repo, path)["seen"], discard=True)
+        self.assertTrue(os.path.exists(sub))
+
+    def test_the_default_branch_is_asked_when_the_clone_does_not_know(self):
+        self.git("config", "remote.origin.followRemoteHEAD", "never")
+        origin = os.path.join(self.base, "origin.git")
+        self.git("branch", "-m", "main", "master", cwd=origin)
+        self.assertTrue(worktree.create(self.repo, "AB-9-z", os.path.join(self.base, "wt"))["pushed"])
+        self.assertEqual(worktree.default_ref(lambda *a: worktree.sh(["git", *a], self.repo)), "origin/master")
+        self.git("remote", "set-url", "origin", "/nope")
+        with self.assertRaisesRegex(RuntimeError, "default branch"):
+            worktree.default_ref(lambda *a: worktree.sh(["git", *a], self.repo))
 
     def test_a_change_after_looking_stops_it(self):
         path = self.made()
