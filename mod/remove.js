@@ -98,7 +98,7 @@ export class Remove {
     const t = theme(), { path = "" } = props() ?? {}, s = this.state, w = worktrees().find(w => w.path === path), name = s?.branch ?? w?.branch ?? path.split("/").pop(), main = s?.main ?? w?.main;
     if (w) this.color = colorOf(w); // its card is gone before the dialog is
     const color = this.color ?? t.dim, ready = this.ready;
-    const button = (id, text, bg, fg, line, fn) => press(h_flex().id(id).flex_none().h(30).px(14).items_center().rounded(8).text_size(12.5).font_medium().bg(bg).text_color(fg).border_1().border_color(line).hover(s => s.opacity(0.85)).child(text), fn);
+    const button = (id, text, bg, fg, line, fn, over = s => s.opacity(0.85)) => press(h_flex().id(id).flex_none().h(30).px(14).items_center().rounded(8).text_size(12.5).font_medium().bg(bg).text_color(fg).border_1().border_color(line).hover(over).child(text), fn);
     // Herdr's frame is off (removeWorktree in data.js): this one is as tall as what it says, with the worktree's color around it.
     return v_flex().id("canopy-remove").track_focus(this.handle).size_full().p(16).justify_center().text_size(13).text_color(t.foreground)
       .on_key_down((e, cx) => { if (!busy() && e.key === "escape") this.close(); cx.stop_propagation(); })
@@ -113,7 +113,7 @@ export class Remove {
           .when(!busy() && Boolean(s), el => el.children(this.plan(s, t)))
           .when(!busy() && Boolean(this.error), el => el.child(div().flex_none().max_h(54).overflow_hidden().px(10).py(8).rounded(8).bg(t.blocked + TINT.soft).text_size(12).text_color(t.blocked).child(this.error)))))
         .when(!busy(), el => el.child(h_flex().flex_none().px(16).py(12).gap(8).justify_end().border_t(1).border_color(t.input).bg(t.chrome)
-          .child((this.stuck ? button("remove-cancel", "Close", t.blocked + TINT.medium, t.blocked, t.blocked + TINT.line, () => this.close()) : button("remove-cancel", "Keep it", t.raised, t.foreground, t.input, () => this.close())))
+          .child(button("remove-cancel", this.stuck ? "Close" : "Keep it", t.raised, t.foreground, t.input, () => this.close(), this.stuck ? s => s.bg(t.blocked + TINT.medium).text_color(t.blocked) : undefined))
           .when(!this.stuck, el => el.child(button("remove-go", main ? `Switch to ${s?.default ?? "main"}` : "Remove worktree",
             !ready ? t.chrome : main ? t.solid : t.blocked, !ready ? t.dim : main ? t.solid_foreground : t.chrome, !ready ? t.input : main ? t.solid : t.blocked, (_e, cx) => this.go(cx)))))));
   }

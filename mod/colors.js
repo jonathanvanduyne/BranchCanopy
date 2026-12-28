@@ -20,9 +20,9 @@ export const INK = {
 export const TINT = {
   wash: "14", // a dialog's title bar, a quiet row
   soft: "22", // a badge, a button, a selected row
-  medium: "33", // a stronger badge, or a soft one under the pointer
+  medium: "33", // a stronger badge, or a soft one or a close button under the pointer
   strong: "44", // a button under the pointer, a thin line
-  line: "66", // an outline, a close button under the pointer
+  line: "66", // an outline
   heavy: "88", // an outline that has to be seen
   bar: "AA", // a scroll bar in use
 };

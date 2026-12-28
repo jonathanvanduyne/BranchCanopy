@@ -142,8 +142,8 @@ export const chip = (text, color, t) => h_flex().flex_none().h(18).px(6).items_c
 export const press = (el, fn) => el.cursor_pointer().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((e, cx) => { if (busy()) return; fn(e, cx); cx.notify(); });
 /** Icons come from the shipped window chrome mod. */
 export const icon = (name, size, color) => svg(name.includes("/") ? name : `mods/workspace-chrome/${name}.svg`).size(size).flex_none().text_color(color);
-/** Every × looks the same: red, so it is plain that it ends or removes something. */
-export const closeX = (id, size, tip, t, fn) => press(h_flex().id(id).flex_none().w(size).h(size).items_center().justify_center().rounded(Math.round(size / 4)).bg(t.blocked + TINT.medium).hover(s => s.bg(t.blocked + TINT.line)).tooltip(tip)
-  .child(icon("x", Math.round(size * 0.55), t.blocked)), (e, cx) => { cx.stop_propagation(); fn(e, cx); });
+/** Every × looks the same: quiet, and red under the pointer. The icon has no color of its own, so it follows the button's. */
+export const closeX = (id, size, tip, t, fn) => press(h_flex().id(id).flex_none().w(size).h(size).items_center().justify_center().rounded(Math.round(size / 4)).text_color(t.dim).hover(s => s.bg(t.blocked + TINT.medium).text_color(t.blocked)).tooltip(tip)
+  .child(svg("mods/workspace-chrome/x.svg").size(Math.round(size * 0.55)).flex_none()), (e, cx) => { cx.stop_propagation(); fn(e, cx); });
 export const MARK = { A: "done", M: "working", D: "blocked", U: "blocked" }; // git status letter -> theme color
 export const mono = () => settings().font_family ?? "JetBrains Mono";
