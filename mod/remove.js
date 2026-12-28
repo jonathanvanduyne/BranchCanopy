@@ -2,6 +2,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, checking, closeOverlay, props, theme } from "herdr";
+import { TINT } from "./colors.js";
 import { agentName, busy, colorOf, drafts, hostName, icon, job, press, startJob, worktrees } from "./data.js";
 import { ask, madeIn, progress } from "./jobs.js";
 
@@ -51,7 +52,7 @@ export class Remove {
   /** One thing that goes or stays: its icon in a tile, what it is, and a line about it. */
   item(mark, color, title, about, t) {
     return h_flex().flex_none().gap(10).items_start()
-      .child(h_flex().flex_none().w(28).h(28).items_center().justify_center().rounded(7).bg(color + "1F").child(icon(mark, 14, color)))
+      .child(h_flex().flex_none().w(28).h(28).items_center().justify_center().rounded(7).bg(color + TINT.soft).child(icon(mark, 14, color)))
       .child(v_flex().flex_1().min_w(0).gap(1).child(div().text_size(12.5).line_height("17px").font_medium().text_color(t.foreground).child(title))
         .when(Boolean(about), el => el.child(div().text_size(11.5).line_height("16px").text_color(t.dim).child(about))));
   }
@@ -59,7 +60,7 @@ export class Remove {
 
   /** A choice, as a row that can be pressed anywhere. */
   check(id, on, title, about, color, t, fn) {
-    return press(h_flex().id(id).flex_none().px(10).py(8).gap(10).items_center().rounded(8).border_1().border_color(on ? color + "80" : t.input).bg(on ? color + "14" : t.background).hover(s => s.border_color(color)), fn)
+    return press(h_flex().id(id).flex_none().px(10).py(8).gap(10).items_center().rounded(8).border_1().border_color(on ? color + TINT.heavy : t.input).bg(on ? color + TINT.wash : t.background).hover(s => s.border_color(color)), fn)
       .child(h_flex().flex_none().w(16).h(16).items_center().justify_center().rounded(4).border_1().border_color(on ? color : t.dim).when(on, el => el.bg(color).child(icon("check", 11, t.chrome))))
       .child(v_flex().flex_1().min_w(0).gap(1).child(div().text_size(12.5).font_medium().text_color(t.foreground).child(title)).child(div().text_size(11.5).line_height("16px").text_color(t.dim).child(about)));
   }
@@ -102,17 +103,17 @@ export class Remove {
     return v_flex().id("canopy-remove").track_focus(this.handle).size_full().p(16).justify_center().text_size(13).text_color(t.foreground)
       .on_key_down((e, cx) => { if (!busy() && e.key === "escape") this.close(); cx.stop_propagation(); })
       .child(v_flex().w_full().max_h_full().overflow_hidden().rounded(12).border_2().border_color(color).bg(t.popover).shadow_lg()
-        .child(h_flex().flex_none().h(48).px(16).gap(10).items_center().bg(color + "14").border_b(1).border_color(color + "40")
+        .child(h_flex().flex_none().h(48).px(16).gap(10).items_center().bg(color + TINT.wash).border_b(1).border_color(color + TINT.strong)
           .child(div().flex_none().text_size(14).font_semibold().child(main ? "Done with" : "Remove"))
-          .child(h_flex().min_w(0).flex_shrink_1().h(24).px(9).gap(7).items_center().rounded(6).overflow_hidden().bg(color + "33").child(div().flex_none().w(9).h(9).rounded(5).bg(color))
+          .child(h_flex().min_w(0).flex_shrink_1().h(24).px(9).gap(7).items_center().rounded(6).overflow_hidden().bg(color + TINT.medium).child(div().flex_none().w(9).h(9).rounded(5).bg(color))
             .child(div().min_w(0).flex_shrink_1().truncate().text_size(13).font_semibold().child(name))))
         .child(div().id("remove-body").min_h(0).flex_shrink_1().overflow_y_scroll().child(v_flex().p(16).gap(14)
           .when(busy(), el => el.child(progress(t)))
           .when(!busy() && !s && !this.error, el => el.child(h_flex().gap(8).items_center().text_size(12.5).text_color(t.dim).child(icon("spinner", 14, color).spin(900)).child("Looking for work that isn't saved anywhere else…")))
           .when(!busy() && Boolean(s), el => el.children(this.plan(s, t)))
-          .when(!busy() && Boolean(this.error), el => el.child(div().flex_none().max_h(54).overflow_hidden().px(10).py(8).rounded(8).bg(t.blocked + "1A").text_size(12).text_color(t.blocked).child(this.error)))))
+          .when(!busy() && Boolean(this.error), el => el.child(div().flex_none().max_h(54).overflow_hidden().px(10).py(8).rounded(8).bg(t.blocked + TINT.soft).text_size(12).text_color(t.blocked).child(this.error)))))
         .when(!busy(), el => el.child(h_flex().flex_none().px(16).py(12).gap(8).justify_end().border_t(1).border_color(t.input).bg(t.chrome)
-          .child(button("remove-cancel", this.stuck ? "Close" : "Keep it", t.raised, t.foreground, t.input, () => this.close()))
+          .child((this.stuck ? button("remove-cancel", "Close", t.blocked + TINT.medium, t.blocked, t.blocked + TINT.line, () => this.close()) : button("remove-cancel", "Keep it", t.raised, t.foreground, t.input, () => this.close())))
           .when(!this.stuck, el => el.child(button("remove-go", main ? `Switch to ${s?.default ?? "main"}` : "Remove worktree",
             !ready ? t.chrome : main ? t.solid : t.blocked, !ready ? t.dim : main ? t.solid_foreground : t.chrome, !ready ? t.input : main ? t.solid : t.blocked, (_e, cx) => this.go(cx)))))));
   }

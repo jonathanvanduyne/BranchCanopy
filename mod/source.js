@@ -2,6 +2,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, notify, setShared } from "herdr";
+import { TINT } from "./colors.js";
 import { MARK, agentName, current, icon, press, prOf } from "./data.js";
 import { git } from "./git.js";
 import { branchTool, fixConflicts, openPr } from "./work.js";
@@ -120,7 +121,7 @@ export class Source {
 
   button(id, label, what, t, tip, fn, strong = false) {
     const on = this.doing === what;
-    return press(h_flex().id(id).flex_none().h(26).px(9).gap(6).items_center().rounded(7).text_size(11.5).font_medium().whitespace_nowrap().bg(strong ? t.accent + "24" : t.raised).text_color(strong ? t.accent : t.muted).hover(s => s.opacity(0.8)).tooltip(tip),
+    return press(h_flex().id(id).flex_none().h(26).px(9).gap(6).items_center().rounded(7).text_size(11.5).font_medium().whitespace_nowrap().bg(strong ? t.accent + TINT.soft : t.raised).text_color(strong ? t.accent : t.muted).hover(s => s.opacity(0.8)).tooltip(tip),
       (_e, cx) => { if (!this.doing) fn(cx); }).when(on, el => el.child(icon("spinner", 11, t.accent).spin(900))).child(label);
   }
 

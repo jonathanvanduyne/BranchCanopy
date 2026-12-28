@@ -3,10 +3,10 @@
 import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, exec, notify, props, readTextFile, setShared, shared, theme } from "herdr";
-import { AGENTS, CONFIG, DATA, HERE, HOSTS, PYTHON, argv, icon, press, tracker } from "./data.js";
+import { INK, TINT } from "./colors.js";
+import { AGENTS, CONFIG, DATA, HERE, HOSTS, PYTHON, argv, closeX, icon, press, tracker } from "./data.js";
 
 const TRACKERS = [["jira", "Jira"], ["github", "GitHub Issues"], ["azure", "Azure DevOps"], ["none", "None"]];
-const ACCENT = "#B794F6";
 
 export class Setup {
   init(_props, cx) {
@@ -74,7 +74,7 @@ export class Setup {
       try {
         this.state = await this.tool(mode, ...args);
         await this.reread();
-        if (mode === "open") notify({ title: "Continue in the Terminal window", body: "Canopy notices by itself when you are signed in.", timeout: 8000 });
+        if (mode === "open") notify({ title: "Continue in the Terminal window", body: "BranchCanopy notices by itself when you are signed in.", timeout: 8000 });
       } catch (e) { this.error = String(e.message ?? e); }
       finally {
         const next = this.queue.shift();
@@ -104,12 +104,12 @@ export class Setup {
   /** One step: a tick once it's done, its name, and what belongs to it. */
   step(n, done, title, t, ...inside) {
     return h_flex().flex_none().items_start().gap(12)
-      .child(done ? h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(11).bg(t.done + "26").child(icon("check", 13, t.done))
-        : h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(11).bg(ACCENT + "26").text_size(12).font_semibold().text_color(ACCENT).child(String(n)))
+      .child(done ? h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(11).bg(t.done + TINT.soft).child(icon("check", 13, t.done))
+        : h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(11).bg(INK.setup + TINT.soft).text_size(12).font_semibold().text_color(INK.setup).child(String(n)))
       .child(v_flex().flex_1().min_w(0).gap(8).child(h_flex().h(22).items_center().font_semibold().child(title)).children(inside.filter(Boolean)));
   }
   pick(id, words, mark, color, on, t, fn) {
-    return press(h_flex().id(`pick-${id}`).flex_none().h(30).px(11).gap(7).items_center().rounded(8).border_1().text_size(12.5).border_color(on ? color : t.input).bg(on ? color + "22" : t.background)
+    return press(h_flex().id(`pick-${id}`).flex_none().h(30).px(11).gap(7).items_center().rounded(8).border_1().text_size(12.5).border_color(on ? color : t.input).bg(on ? color + TINT.soft : t.background)
       .text_color(on ? t.foreground : t.muted).hover(s => s.border_color(color)).when(Boolean(mark), el => el.child(icon(mark, 14, on ? color : t.dim))).child(words), fn);
   }
   /** What is signed in, and the one button that is needed when it isn't. */
@@ -134,9 +134,9 @@ export class Setup {
     const list = s?.repos ?? [];
     return this.step(1, list.length > 0 && !list.some(r => r.error), "Repositories", t,
       list.length > 0 && v_flex().gap(4).children(list.map(r => h_flex().id(`repo-${r.path}`).h(32).pl(10).pr(4).gap(8).items_center().rounded(8).bg(t.background).text_size(12.5)
-        .child(icon("folder", 14, r.error ? t.blocked : ACCENT)).child(div().flex_none().font_medium().child(r.name))
+        .child(icon("folder", 14, r.error ? t.blocked : INK.setup)).child(div().flex_none().font_medium().child(r.name))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(r.error ? t.blocked : t.dim).child(r.error ?? (r.host ? `${HOSTS[r.host]}  ${r.slug}` : "Its remote isn't on GitHub or Azure DevOps, so no pull requests show")))
-        .child(press(h_flex().id(`drop-${r.path}`).flex_none().w(24).h(24).items_center().justify_center().rounded(6).hover(s => s.bg(t.hover)).tooltip("Take it off the list. Nothing on disk changes.").child(icon("x", 13, t.dim)),
+        .child(closeX(`drop-${r.path}`, 22, "Take it off the list. Nothing on disk changes.", t,
           (_e, cx) => this.act(cx, "repos", "drop", r.path))))),
       h_flex().gap(10).items_center().child(press(h_flex().id("repo-add").flex_none().h(30).px(12).gap(7).items_center().rounded(8).bg(list.length || !s ? t.raised : t.solid).text_color(list.length || !s ? t.foreground : t.solid_foreground).text_size(12.5).font_medium().hover(s => s.opacity(0.85))
         .child(icon(this.busy === "repos" ? "spinner" : "folder-plus", 14, list.length || !s ? t.foreground : t.solid_foreground)).child(list.length ? "Add another" : "Choose folders"), (_e, cx) => this.act(cx, "repos", "pick")))
@@ -147,7 +147,7 @@ export class Setup {
     const now = this.custom ? null : argv()[0].split("/").pop(), a = AGENTS[now], tool = s?.agents?.[now];
     return this.step(2, this.custom ? Boolean(this.other.value().trim()) : Boolean(tool?.installed && tool.signed !== false), "AI tool", t,
       h_flex().flex_wrap().gap(6).children(Object.entries(AGENTS).map(([id, x]) => this.pick(id, x.title, x.icon, x.color, now === id, t, (_e, cx) => { this.custom = false; this.act(cx, "agent", "set", "agent", JSON.stringify(id)); })))
-        .child(this.pick("other", "Other", "terminal", ACCENT, this.custom, t, (_e, cx) => { this.custom = true; this.other.focus(); cx.notify(); })),
+        .child(this.pick("other", "Other", "terminal", INK.setup, this.custom, t, (_e, cx) => { this.custom = true; this.other.focus(); cx.notify(); })),
       this.custom ? this.field("agent-other", this.naming, this.other, t) : a && this.signIn(now, a.title, tool, t),
       now === "gemini" && div().text_size(11.5).line_height("16px").text_color(t.dim).child("With a free Google account, Google has replaced Gemini CLI by Antigravity CLI. Choose Other and type its command."));
   }
@@ -165,7 +165,7 @@ export class Setup {
     const set = shared("canopy.config") ?? {}, chosen = Boolean(set.tickets || set.jira?.site), kind = chosen ? tracker() : null, jira = kind === "jira", azure = kind === "azure", items = Object.entries(s?.boards ?? {}), site = Boolean(s?.site), read = s?.jira_token || s?.by_agent;
     const done = !chosen ? false : kind === "none" ? true : jira ? Boolean(site && read) : azure ? items.length > 0 && !s.unplaced.length && items.every(([, ok]) => ok === true) : Boolean(s?.github?.signed);
     return this.step(4, done, "Tickets", t,
-      h_flex().flex_wrap().gap(6).children(TRACKERS.map(([id, words]) => this.pick(id, words, null, "#4C9AFF", kind === id, t, (_e, cx) => this.act(cx, "tickets", "set", "tickets", JSON.stringify(id))))),
+      h_flex().flex_wrap().gap(6).children(TRACKERS.map(([id, words]) => this.pick(id, words, null, INK.ticket, kind === id, t, (_e, cx) => this.act(cx, "tickets", "set", "tickets", JSON.stringify(id))))),
       jira && this.field("jira-site", this.siting, this.site, t),
       jira && (s?.jira_token ? this.line("jira", true, "A Jira token is saved in your keychain", null, t)
         : s?.by_agent ? this.line("jira", true, "Claude reads your tickets if you have added its Atlassian connector. A token of your own is faster and uses no Claude time.", "Add a token", t, "jira")
@@ -181,13 +181,13 @@ export class Setup {
     const t = theme(), s = this.state;
     return v_flex().id("canopy-setup").track_focus(this.handle).size_full().p(16).justify_center().text_size(13).text_color(t.foreground)
       .on_key_down((e, cx) => { if (e.key === "escape") this.close(); cx.stop_propagation(); })
-      .child(v_flex().w_full().max_h_full().overflow_hidden().rounded(12).border_2().border_color(ACCENT).bg(t.popover).shadow_lg()
-        .child(h_flex().flex_none().h(48).px(18).gap(10).items_center().bg(ACCENT + "14")
-          .child(icon("settings", 16, ACCENT)).child(div().flex_1().text_size(14).font_semibold().child("Set up Canopy")))
+      .child(v_flex().w_full().max_h_full().overflow_hidden().rounded(12).border_2().border_color(INK.setup).bg(t.popover).shadow_lg()
+        .child(h_flex().flex_none().h(48).px(18).gap(10).items_center().bg(INK.setup + TINT.wash)
+          .child(icon("settings", 16, INK.setup)).child(div().flex_none().text_size(14).font_semibold().child("Set up BranchCanopy")).child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child("Many branches under one roof")))
         .child(div().id("setup-body").min_h(0).flex_shrink_1().overflow_y_scroll().child(v_flex().p(18).gap(20)
           .child(this.repos(s, t)).child(this.agent(s, t)).child(this.hosts(s, t)).child(this.tickets(s, t))))
         .child(h_flex().flex_none().px(18).py(12).gap(12).items_center().bg(t.chrome)
-          .child(div().flex_1().min_w(0).text_size(11.5).line_height("16px").text_color(this.error ? t.blocked : t.dim).child(this.error ?? "Sign-ins happen in Terminal. Canopy never sees your passwords."))
+          .child(div().flex_1().min_w(0).text_size(11.5).line_height("16px").text_color(this.error ? t.blocked : t.dim).child(this.error ?? "Sign-ins happen in Terminal. BranchCanopy never sees your passwords."))
           .child(press(h_flex().id("setup-done").flex_none().h(30).px(16).items_center().rounded(8).bg(t.solid).text_color(t.solid_foreground).text_size(12.5).font_medium().hover(s => s.opacity(0.85)).child("Done"), () => this.close()))));
   }
 }

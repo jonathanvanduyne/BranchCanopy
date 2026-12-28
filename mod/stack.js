@@ -2,7 +2,8 @@
 import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, exec, notify, props, readTextFile, run, setShared, shared, spaces, theme } from "herdr";
-import { CONFIG, DATA, HERE, PYTHON, colorOf, icon, openUrl, openWorktree, press, spaceOf, stackOf, worktrees } from "./data.js";
+import { TINT } from "./colors.js";
+import { CONFIG, DATA, HERE, PYTHON, closeX, colorOf, icon, openUrl, openWorktree, press, spaceOf, stackOf, worktrees } from "./data.js";
 import { closeTab } from "./close.js";
 
 const FIELDS = [["start", "Start", "The command that starts the app"], ["setup", "Set up, once per worktree", "Optional, like npm install"], ["stop", "Stop", "Optional, if Ctrl+C isn't enough"], ["url", "Address", "http://localhost:$CANOPY_PORT"]];
@@ -20,7 +21,7 @@ export function stackState(s, tab) {
   if (s.taken) return ["Its address is taken by another worktree or program", "working"];
   return tab ? ["Starting, or waiting in its terminal", "working"] : ["Stopped", "dim"];
 }
-/** The tab Canopy started a worktree's stack in, while it is still there. */
+/** The tab BranchCanopy started a worktree's stack in, while it is still there. */
 export const stackTab = w => { const id = shared("canopy.stackTabs")?.[w.path]; return spaces().flatMap(s => s.tabs).find(tab => tab.id === id) ?? null; };
 
 /** False when there was nothing it could stop: it was started elsewhere, and has no stop command. */
@@ -114,7 +115,7 @@ export class Stack {
     return v_flex().gap(12)
       .child(div().text_size(12).line_height("18px").text_color(t.dim).child(this.options === null ? "Looking at how this project starts…" : this.options.length ? "Found in the project's files. Check it, and change what isn't right. It counts for every worktree of this repository." : "Nothing in the project's files says how it starts. Type its command. It counts for every worktree of this repository."))
       .when(this.options?.length > 1, el => el.child(h_flex().flex_wrap().gap(6).children(this.options.map((o, i) => press(h_flex().id(`option-${i}`).h(24).px(9).items_center().rounded(6).text_size(12).border_1()
-        .border_color(o.start === now ? color : t.input).bg(o.start === now ? color + "26" : t.background).text_color(o.start === now ? t.foreground : t.muted).child(o.label), (_e, cx) => { this.fill(o); cx.notify(); })))))
+        .border_color(o.start === now ? color : t.input).bg(o.start === now ? color + TINT.soft : t.background).text_color(o.start === now ? t.foreground : t.muted).child(o.label), (_e, cx) => { this.fill(o); cx.notify(); })))))
       .children(FIELDS.map(([key, name]) => v_flex().gap(5).child(div().text_size(11.5).font_medium().text_color(t.muted).child(name))
         .child(div().id(`stack-${key}`).flex_none().h(32).px(10).rounded(8).bg(t.background).border_1().border_color(this.typing === key ? t.accent : t.input).text_size(12.5).text_color(t.foreground).cursor_text().child(Input.new(this.inputs[key]).h_full()))))
       .child(div().text_size(11.5).line_height("17px").text_color(t.dim).child("$CANOPY_PORT is a port that only this worktree gets. The address is where the app answers once it runs."));
@@ -130,20 +131,20 @@ export class Stack {
     const quiet = (id, text, fn) => button(id, text, t.raised, t.foreground, t.input, fn), main = (id, text, fn) => button(id, text, t.solid, t.solid_foreground, t.solid, fn);
     const start = closed ? "Open the worktree first" : tab ? "Show its terminal" : s.setup ? "Set up and start" : "Start";
     return root.child(v_flex().w_full().max_h_full().overflow_hidden().rounded(12).border_2().border_color(color).bg(t.popover).shadow_lg()
-      .child(h_flex().flex_none().h(48).pl(16).pr(10).gap(10).items_center().bg(color + "14").border_b(1).border_color(color + "40")
+      .child(h_flex().flex_none().h(48).pl(16).pr(10).gap(10).items_center().bg(color + TINT.wash).border_b(1).border_color(color + TINT.strong)
         .child(icon("server", 15, color)).child(div().flex_none().text_size(14).font_semibold().child("Dev stack"))
-        .child(h_flex().min_w(0).flex_shrink_1().h(24).px(9).items_center().rounded(6).overflow_hidden().bg(color + "33").child(div().min_w(0).truncate().text_size(13).font_semibold().child(w.branch ?? "detached HEAD")))
+        .child(h_flex().min_w(0).flex_shrink_1().h(24).px(9).items_center().rounded(6).overflow_hidden().bg(color + TINT.medium).child(div().min_w(0).truncate().text_size(13).font_semibold().child(w.branch ?? "detached HEAD")))
         .child(div().flex_1())
-        .child(press(h_flex().id("stack-close").flex_none().w(28).h(28).items_center().justify_center().rounded(7).hover(s => s.bg(t.hover)).tooltip(up ? "Close. The dev stack keeps running." : "Close").child(icon("x", 15, t.muted)), () => this.close())))
+        .child(closeX("stack-close", 26, up ? "Close. The dev stack keeps running." : "Close", t, () => this.close())))
       .child(div().id("stack-body").min_h(0).flex_shrink_1().overflow_y_scroll().child(v_flex().p(16).gap(12)
         .when(!form || Boolean(this.busy), el => el.child(h_flex().gap(8).items_center().child(this.busy ? icon("spinner", 13, t.accent).spin(900) : div().w(9).h(9).flex_none().rounded(5).bg(t[tone])).child(div().flex_1().min_w(0).truncate().child(this.busy ? `${this.busy}…` : words))
           .child(div().flex_none().text_size(12).text_color(t.dim).child(s.url.replace(/^https?:\/\//, "")))))
         .when(form, el => el.child(this.form(s, color, t)))
         .when(!form && s.setup && !up, el => el.child(div().text_size(12).line_height("18px").text_color(t.dim).child("The first start also runs this repository's setup command. You see its output in a terminal tab.")))
         .when(up && Boolean(tab), el => el.child(div().text_size(12).line_height("18px").text_color(t.dim).child("To stop it, press Ctrl+C in its “Dev stack” tab.")))
-        .when(Boolean(this.error), el => el.child(div().max_h(54).overflow_hidden().px(10).py(8).rounded(8).bg(t.blocked + "1A").text_size(12).text_color(t.blocked).child(this.error)))))
+        .when(Boolean(this.error), el => el.child(div().max_h(54).overflow_hidden().px(10).py(8).rounded(8).bg(t.blocked + TINT.soft).text_size(12).text_color(t.blocked).child(this.error)))))
       .child(h_flex().flex_none().px(16).py(12).gap(8).justify_end().border_t(1).border_color(t.input).bg(t.chrome)
-        .when(!form && !up && (Boolean(tab) || s.taken && s.stop), el => el.child(button("stack-stop", "Stop", t.chrome, t.blocked, t.blocked + "88", (_e, cx) => this.stop(w, cx))))
+        .when(!form && !up && (Boolean(tab) || s.taken && s.stop), el => el.child(button("stack-stop", "Stop", t.chrome, t.blocked, t.blocked + TINT.heavy, (_e, cx) => this.stop(w, cx))))
         .when(!form && !up && !tab, el => el.child(quiet("stack-edit", "Change commands", (_e, cx) => { this.editing = true; cx.notify(); })))
         .child(div().flex_1())
         .when(form && s.set, el => el.child(quiet("stack-back", "Cancel", (_e, cx) => { this.editing = false; this.error = null; this.suggest(cx); })))

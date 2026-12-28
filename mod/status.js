@@ -3,11 +3,11 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { notify, setShared, shared, theme } from "herdr";
-import { EYE, HOSTS, REVIEW, agentName, agentOf, ago, checksOf, chip, current, frameColor, hostName, icon, isDefault, openOn, openSetup, openUrl, ownerOf, press, prOf, prPage, reviewOf, ticketName, ticketOf, ticketUrl, tracker, trackerName, zoomed } from "./data.js";
-import { TALK, promptFor, todoColor } from "./todo.js";
+import { INK, TINT } from "./colors.js";
+import { EYE, HOSTS, agentName, agentOf, ago, checksOf, chip, current, frameColor, hostName, icon, isDefault, openOn, openSetup, openUrl, ownerOf, press, prOf, prPage, reviewOf, ticketName, ticketOf, ticketUrl, tracker, trackerName, zoomed } from "./data.js";
+import { promptFor, todoColor } from "./todo.js";
 import { askAgent, fixConflicts, openPr } from "./work.js";
 
-const TICKET = "#4C9AFF", PULL = "#B794F6"; // where a line comes from keeps its color everywhere in the island
 const PR = "mods/canopy/pull-request.svg", OUT = "mods/canopy/external.svg", AGAIN = "mods/canopy/refresh.svg";
 const REVIEWER = { APPROVED: ["Approved", "done"], CHANGES_REQUESTED: ["Asked for changes", "blocked"], AGAIN: ["Asked to look again", "accent"], ASKED: ["Not reviewed yet", "muted"], DISMISSED: ["Dismissed", "muted"] };
 const GROUPS = [["reply", "Reply", "blocked"], ["fix", "Fix", "working"], ["next", "Next step", "accent"]];
@@ -17,7 +17,7 @@ function toneOf(k, t) {
   if (k.category === "done") return t.done;
   if (/revision|reject|fail/i.test(k.status)) return t.blocked;
   if (/hold|block/i.test(k.status)) return t.working;
-  if (/review|qa|test|verif/i.test(k.status)) return PULL;
+  if (/review|qa|test|verif/i.test(k.status)) return INK.pull;
   return k.category === "new" ? t.muted : t.accent;
 }
 
@@ -25,7 +25,7 @@ export class Status {
   init() { this.width = 560; this.asked = new Map(); } // row id -> "busy" or "sent"
 
   get tab() { return shared("canopy.updates") ?? "details"; }
-  from(name) { return name === "ticket" ? ["file-text", TICKET] : [PR, PULL]; }
+  from(name) { return name === "ticket" ? ["file-text", INK.ticket] : [PR, INK.pull]; }
 
   /** Hands a row to the worktree's chat. A conflict is merged in first, so the AI tool has something to resolve. */
   ask(n, pr, cx) {
@@ -46,7 +46,7 @@ export class Status {
     const conflict = n.id === "conflict" && pr?.mine !== false;
     if (!conflict && (n.id === "conflict" || !promptFor(n, pr))) return null;
     const state = this.asked.get(`${current()?.path} ${n.id}`), busy = state === "busy";
-    return press(h_flex().id(`ask-${n.id}`).flex_none().h(20).px(7).gap(5).items_center().rounded(5).text_size(11).font_medium().bg(agentOf().color + "22").text_color(state === "sent" ? t.done : agentOf().color).whitespace_nowrap().hover(s => s.bg(agentOf().color + "44"))
+    return press(h_flex().id(`ask-${n.id}`).flex_none().h(20).px(7).gap(5).items_center().rounded(5).text_size(11).font_medium().bg(agentOf().color + TINT.soft).text_color(state === "sent" ? t.done : agentOf().color).whitespace_nowrap().hover(s => s.bg(agentOf().color + TINT.strong))
       .tooltip(conflict ? `Merges ${pr?.base ?? "the base branch"} into this worktree and has ${agentName()} resolve the conflicts. Nothing is pushed.` : `Sends this to the chat below. ${agentName()} drafts, you decide: nothing is posted or pushed.`),
       (_e, cx) => { cx.stop_propagation(); this.ask(n, pr, cx); })
       .when(busy, el => el.child(icon("spinner", 11, agentOf().color).spin(900))).when(state === "sent", el => el.child(icon("check", 11, t.done)))
@@ -57,7 +57,7 @@ export class Status {
   line(n, tone, t, pr = null) {
     const [mark, color] = this.from(n.from), ask = this.asker(n, pr, t);
     return press(h_flex().id(n.id).mx(6).px(8).py(5).gap(9).items_start().rounded(7).hover(s => s.bg(t.hover)).tooltip(n.from === "ticket" ? `Open in ${trackerName()}` : `Open on ${pr ? HOSTS[pr.host] ?? "GitHub" : "the web"}`), () => openUrl(n.url))
-      .child(h_flex().flex_none().w(20).h(20).items_center().justify_center().rounded(5).bg(color + "24").child(icon(mark, 12, color)))
+      .child(h_flex().flex_none().w(20).h(20).items_center().justify_center().rounded(5).bg(color + TINT.soft).child(icon(mark, 12, color)))
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(h_flex().h(20).gap(6).items_center().text_size(12)
           .child(div().flex_none().w(6).h(6).rounded(3).bg(tone))
@@ -74,8 +74,8 @@ export class Status {
   side(el) { return this.narrow ? el.flex_none().w_full() : el.flex_1().flex_basis(0); }
 
   tile(id, tone, tip, url, t) {
-    return press(this.side(v_flex().id(id)).min_w(0).h(76).pl(12).pr(8).py(8).gap(4).justify_center().rounded(8).overflow_hidden().relative().bg(tone + "14").border_1().border_color(tone + "55")
-      .hover(s => s.bg(tone + "26")).tooltip(tip), () => openUrl(url))
+    return press(this.side(v_flex().id(id)).min_w(0).h(76).pl(12).pr(8).py(8).gap(4).justify_center().rounded(8).overflow_hidden().relative().bg(tone + TINT.wash).border_1().border_color(tone + TINT.line)
+      .hover(s => s.bg(tone + TINT.soft)).tooltip(tip), () => openUrl(url))
       .child(div().absolute().left(0).top(0).bottom(0).w(3).bg(tone));
   }
   /** "Jira ABC-1 ↗" or "GitHub #1 ↗", in its source's color. */
@@ -160,9 +160,9 @@ export class Status {
     const out = [];
     for (const [key, k] of tickets) {
       if (!k.status) continue;
-      if (tickets.length > 1) out.push(this.group(ticketName(key), null, TICKET, t)); // the tile above names a single one
+      if (tickets.length > 1) out.push(this.group(ticketName(key), null, INK.ticket, t)); // the tile above names a single one
       out.push(row(`${key}-status`, "Status", k.status, toneOf(k, t), ticketUrl(key)), row(`${key}-who`, "Assignee", k.assignee ?? "Nobody", k.mine ? t.foreground : t.working));
-      if (k.parent) out.push(row(`${key}-parent`, "Part of", `${ticketName(k.parent.key)} ${k.parent.summary}`, TICKET, ticketUrl(k.parent.key)));
+      if (k.parent) out.push(row(`${key}-parent`, "Part of", `${ticketName(k.parent.key)} ${k.parent.summary}`, INK.ticket, ticketUrl(k.parent.key)));
       for (const b of k.blockers ?? []) out.push(row(`${key}-by-${b.key}`, "Blocked by", `${ticketName(b.key)} ${b.summary} (${b.status})`, t.working, ticketUrl(b.key)));
       if (k.priority) out.push(row(`${key}-priority`, "Priority", [k.priority, k.type].filter(Boolean).join(", "), /high/i.test(k.priority) ? t.working : t.foreground));
       if (k.reporter) out.push(row(`${key}-reporter`, "Reported by", k.reporter));
@@ -197,14 +197,14 @@ export class Status {
       .child(label).when(count > 0, el => el.child(h_flex().h(15).min_w(15).px(4).items_center().justify_center().rounded(8).bg(color).text_size(9.5).font_semibold().text_color(t.chrome).child(String(count)))), () => setShared("canopy.updates", id));
     const owner = ownerOf(sel);
     return root
-      .when(Boolean(owner), el => el.child(h_flex().flex_none().h(26).px(14).gap(7).items_center().bg(REVIEW + "1F").text_size(12).text_color(REVIEW).child(icon(EYE, 12, REVIEW))
+      .when(Boolean(owner), el => el.child(h_flex().flex_none().h(26).px(14).gap(7).items_center().bg(INK.review + TINT.soft).text_size(12).text_color(INK.review).child(icon(EYE, 12, INK.review))
         .child(div().min_w(0).truncate().child(`${owner}'s work. You are reviewing it.`))))
       .child((this.narrow ? v_flex() : h_flex()).flex_none().p(8).pb(6).gap(8)
         .when(tracker() !== "none", el => el.child(keys.length ? this.ticket(keys, t) : this.empty("no-ticket", "file-text", `${unplaced ? "No Azure DevOps project" : `No ${{ github: "issue number", azure: "work item number" }[tracker()] ?? "Jira ticket"} in the branch name`}`, unplaced ? "Set it" : "", unplaced ? openSetup : null, t)))
         .child(pr ? this.pull(pr, t) : !data ? this.empty("no-pr", PR, "Loading…", "", null, t)
           : this.empty("no-pr", PR, "No open pull request", "Open one", sel.branch && !isDefault(sel) ? () => openPr(sel) : null, t)))
       .child(h_flex().flex_none().h(32).px(8).gap(2).items_center().border_b(1).border_color(t.input)
-        .child(pick("details", "Details", 0, t.dim)).child(pick("todo", "To do", rows.length, todoColor(rows, t))).child(pick("talk", "Unresolved comments", open.length, TALK))
+        .child(pick("details", "Details", 0, t.dim)).child(pick("todo", "To do", rows.length, todoColor(rows, t))).child(pick("talk", "Unresolved comments", open.length, INK.talk))
         .child(div().flex_1())
         .child(press(h_flex().id("updates-refresh").flex_none().h(24).px(7).gap(5).items_center().rounded(6).text_size(11).text_color(error ? t.blocked : t.dim).hover(s => s.bg(t.hover)).tooltip(error ?? `Ask ${[...new Set([hostName(sel.repo), ...(tracker() === "none" ? [] : [trackerName()])])].join(" and ")} again`)
           .child(looking ? icon("spinner", 12, t.dim).spin(900) : icon(AGAIN, 12, error ? t.blocked : t.dim)).child(error ? "Couldn't refresh" : data?.at ? ago(data.at) : "…"), () => { if (!looking) setShared("canopy.refresh", Date.now()); })))

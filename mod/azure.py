@@ -56,7 +56,7 @@ def browser_token(sh):
     try:
         return "Bearer " + sh(["az", "account", "get-access-token", "--resource", RESOURCE, "--query", "accessToken", "-o", "tsv"]).strip()
     except Exception:
-        raise RuntimeError("not signed in. Open Canopy's setup to connect it")
+        raise RuntimeError("not signed in. Open BranchCanopy's setup to connect it")
 
 
 def call(auth, path, body=None):

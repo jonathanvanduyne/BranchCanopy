@@ -3,6 +3,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, closeOverlay, exec, notify, panes, props, readTextFile, run, setShared, shared, spaces, theme } from "herdr";
+import { TINT } from "./colors.js";
 import { CONFIG, DATA, HERE, PYTHON, agentName, busy, colorOf, holding, icon, job, press, spaceOf, stackOf, worktrees } from "./data.js";
 import { endPrograms } from "./close.js";
 import { stopStack } from "./stack.js";
@@ -22,7 +23,7 @@ export class Jobs {
   tick(cx) {
     const j = job();
     if (!busy() || j.id === this.mine) return;
-    // Not started by this copy: it was running when Canopy was reloaded or Herdr quit.
+    // Not started by this copy: it was running when BranchCanopy was reloaded or Herdr quit.
     if (j.state === "running" || Date.now() - j.at > 10000) return this.fail(j, "This was interrupted. Try it again.");
     this.mine = j.id;
     setShared("canopy.job", { ...j, state: "running" });
@@ -107,7 +108,7 @@ export class Jobs {
     await this.reread(cx);
     notify({
       title: j.main ? `The main checkout is on ${j.to}` : `Removed ${j.name}`, level: "success",
-      body: [done.stashed && `Your changes are in the stash “${done.stashed}”.`, done.branch_deleted ? "The local branch is deleted too." : j.name && "The local branch is still there.", left && "Its dev stack wasn't started by Canopy, so it may still run."].filter(Boolean).join(" "),
+      body: [done.stashed && `Your changes are in the stash “${done.stashed}”.`, done.branch_deleted ? "The local branch is deleted too." : j.name && "The local branch is still there.", left && "Its dev stack wasn't started by BranchCanopy, so it may still run."].filter(Boolean).join(" "),
     });
   }
 }
@@ -138,6 +139,6 @@ export class Progress {
       .on_key_down((e, cx) => { if (!busy() && e.key === "escape") this.close(); cx.stop_propagation(); })
       .child(h_flex().flex_none().gap(8).items_center().child(div().w(9).h(9).rounded(5).bg(w ? colorOf(w) : t.accent)).child(div().text_size(14).font_semibold().child(failed ? "Couldn't open it" : "Opening worktree")))
       .child(failed ? div().text_size(12).text_color(t.blocked).child(j.error ?? "") : progress(t))
-      .when(failed, el => el.child(div().flex_1()).child(h_flex().justify_end().child(press(h_flex().id("progress-close").h(30).px(14).items_center().rounded(8).bg(t.raised).text_size(12.5).child("Close"), () => this.close()))));
+      .when(failed, el => el.child(div().flex_1()).child(h_flex().justify_end().child(press(h_flex().id("progress-close").h(30).px(14).items_center().rounded(8).bg(t.blocked + TINT.medium).text_color(t.blocked).hover(s => s.bg(t.blocked + TINT.line)).text_size(12.5).child("Close"), () => this.close()))));
   }
 }

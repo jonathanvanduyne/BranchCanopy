@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mergeLook } from "../mod/look.js";
-import { TALK, openIn, promptFor } from "../mod/todo.js";
+import { INK } from "../mod/colors.js";
+import { openIn, promptFor } from "../mod/todo.js";
 
 const COLORS = { blocked: "red", working: "yellow", accent: "blue" };
 const comment = { id: "c1", kind: "thread", author: "sam", text: "rename this", url: "u", at: "2026-12-28", path: "a.ts", line: 3 };
@@ -10,7 +11,7 @@ const pull = more => ({ number: 1, mine: true, needs: [], unresolved: [], checks
 const badge = (pr, tickets = []) => { const { count, color, words } = openIn(pr, tickets, () => "", COLORS); return { count, color, words }; };
 
 test("a comment that waits for a reply counts once, in the color of comments", () => {
-  assert.deepEqual(badge(pull({ needs: [comment], unresolved: [comment] })), { count: 1, color: TALK, words: "1 unresolved comment" });
+  assert.deepEqual(badge(pull({ needs: [comment], unresolved: [comment] })), { count: 1, color: INK.talk, words: "1 unresolved comment" });
 });
 test("a comment and something else to do are added up, in red", () => {
   assert.deepEqual(badge(pull({ needs: [comment], unresolved: [comment], conflict: true })), { count: 2, color: "red", words: "1 unresolved comment, 1 more to do" });

@@ -4,9 +4,10 @@
 import { div } from "gpui-kit";
 import { Editor, EditorState, h_flex } from "gpui-base";
 import { settings, shared, theme } from "herdr";
+import { INK, RAINBOW, TINT } from "./colors.js";
 import { PAD, TAB, carry, drawable, tabbed } from "./columns.js";
 import { mono, zoomed } from "./data.js";
-import { RAINBOW, indentOf, stepOf } from "./indent.js";
+import { indentOf, stepOf } from "./indent.js";
 import { colors, editorSyntax, highlightJob, highlightStep, renderLine } from "./syntax.js";
 
 const BAR = 10;
@@ -140,7 +141,7 @@ export class CodeEditor {
         if (p < at || p > at + size) { this[axis] = (p - size / 2) / room * most[axis]; this.move(0, 0); }
         this.drag = { axis, from: e.position[axis], at: this[axis], per: most[axis] / room / (settings().zoom || 1) };
         cx.notify();
-      }), div().absolute().rounded(3).bg((on ? t.muted : t.dim) + (on ? "AA" : "55")).hover(s => s.bg(t.muted + "AA")), at, size));
+      }), div().absolute().rounded(3).bg((on ? t.muted : t.dim) + (on ? TINT.bar : TINT.line)).hover(s => s.bg(t.muted + TINT.bar)), at, size));
     };
     if (most.y) bar("editor-down", this.drag?.axis === "y", h, tall, "y", div().top(0).right(0).w(BAR).h(h), (el, th, at, size) => el.child(th.left(2).w(6).top(at).h(size)));
     if (most.x) bar("editor-across", this.drag?.axis === "x", w, wide, "x", div().left(this.gutter(m)).bottom(0).h(BAR).w(w), (el, th, at, size) => el.child(th.top(2).h(6).left(at).w(size)));
@@ -161,7 +162,7 @@ export class CodeEditor {
     const c = colors(t), rainbow = shared("canopy.config")?.indent_rainbow !== false, count = this.lines.length, gutter = this.gutter(m), most = this.reach();
     const from = clamp(Math.floor(this.y / m.row) - 2, 0, count), to = Math.min(count, Math.ceil((this.y + Math.max(this.size.h, 900)) / m.row) + 2);
     const shown = Array.from({ length: to - from }, (_, i) => from + i), at = n => div().absolute().top(n * m.row - this.y).h(m.row).line_height(`${m.row}px`).whitespace_nowrap();
-    const mark = this.mark && div().absolute().left(0).right(0).top((this.mark - 1) * m.row - this.y).h(m.row).bg(t.accent + "2E");
+    const mark = this.mark && div().absolute().left(0).right(0).top((this.mark - 1) * m.row - this.y).h(m.row).bg(t.accent + TINT.medium);
     return div().id("editor").flex_1().min_h(0).relative().overflow_hidden().font_family(mono()).text_size(m.font)
       .on_size_change((size, cx) => { this.size = zoomed(size); this.move(0, 0); cx.notify(); })
       .on_mouse_move((e, cx) => { if (!this.drag) return; const d = this.drag; if (e.pressed_button !== "left") this.drag = null; else { this[d.axis] = d.at + (e.position[d.axis] - d.from) * d.per; this.move(0, 0); } cx.notify(); })
@@ -169,7 +170,7 @@ export class CodeEditor {
       .child(div().absolute().left(gutter).right(0).top(0).bottom(0).overflow_hidden()
         // A little more line height than a whole pixel, so the editor's rounding down lands on the row.
         .child(div().absolute().top(-this.y).left(-this.x).w(Math.max(this.width(m), this.wide(m) + 40 * m.char)).h(Math.max(this.size.h, (count + 3) * m.row) + 200)
-          .child(Editor.new(this.code).font_family(mono()).text_size(m.font).line_height(`${m.row + 0.02}px`).text_color("#00000000").size_full()))
+          .child(Editor.new(this.code).font_family(mono()).text_size(m.font).line_height(`${m.row + 0.02}px`).text_color(INK.clear).size_full()))
         .child(div().absolute().inset_0().children(shown.map(n => at(n).flex().left(m.pad - this.x).children(this.line(n, m, c, rainbow))))))
       .when(Boolean(mark), el => el.child(mark))
       .child(div().absolute().left(0).top(0).bottom(0).w(gutter).children(shown.map(n => at(n).left(0).w(gutter - 10).text_right().text_color(t.dim).child(String(n + 1)))))

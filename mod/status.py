@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Canopy's data: `status.py local|remote|tickets <config.json> <state dir> [KEY…]` prints one JSON object.
+"""BranchCanopy's data: `status.py local|remote|tickets <config.json> <state dir> [KEY…]` prints one JSON object.
 
 local   the worktrees of every configured repo (git only, fast)
 remote  open PRs with what waits on you, tickets, and comments that are new since the last run
@@ -316,7 +316,7 @@ def prs_of(slug, branches):
 
 
 def fresh(events, seen, bots):
-    """Events not told before. `seen` = {since, ids}; since is the moment Canopy first ran, so old comments stay quiet."""
+    """Events not told before. `seen` = {since, ids}; since is the moment BranchCanopy first ran, so old comments stay quiet."""
     ids = set(seen["ids"])
     return [e for e in events if e["at"] > seen["since"] and e["id"] not in ids and (bots or not e["bot"])]
 
@@ -478,7 +478,7 @@ def by_claude(cfg, keys):
     out = ask_claude(prompt, ["getJiraIssue", "listJiraIssueComments", "atlassianUserInfo"], ["--output-format", "stream-json", "--verbose"], 85)
     me, fields, talk = results_of(out)
     if not fields:
-        raise RuntimeError("Claude could not read Jira: check its Atlassian connector, or save a token in Canopy's setup")
+        raise RuntimeError("Claude could not read Jira: check its Atlassian connector, or save a token in BranchCanopy's setup")
     name = cfg["jira"].get("name")
     if not name:  # the connector names people without their ids
         try:

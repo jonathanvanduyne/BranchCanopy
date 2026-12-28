@@ -2,10 +2,11 @@
 import { div } from "gpui-kit";
 import { Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { checking, readTextFile, shared, theme, writeTextFile } from "herdr";
+import { RAINBOW, TINT } from "./colors.js";
 import { MARK, chip, drafts, frameColor, icon, keepDraft, mono, openFile, opened, press } from "./data.js";
 import { CodeEditor } from "./editor.js";
 import { git } from "./git.js";
-import { RAINBOW, indentOf, stepOf } from "./indent.js";
+import { indentOf, stepOf } from "./indent.js";
 import { diffRows } from "./parse.js";
 import { colors, firstLineOf, highlightJob, highlightStep, langOf, renderLine } from "./syntax.js";
 
@@ -115,7 +116,7 @@ export class Viewer {
 
   /** Over the text when it can't just be saved: what happened, and what to do about it. */
   bar(t) {
-    const line = (color, words, ...buttons) => h_flex().flex_none().px(14).py(6).gap(8).items_center().bg(color + "1F").text_size(12).text_color(t.foreground)
+    const line = (color, words, ...buttons) => h_flex().flex_none().px(14).py(6).gap(8).items_center().bg(color + TINT.soft).text_size(12).text_color(t.foreground)
       .child(div().flex_1().min_w(0).child(words)).children(buttons.map(([id, label, fn]) => press(h_flex().id(id).flex_none().h(22).px(9).items_center().rounded(6).text_size(11.5).bg(t.raised).hover(s => s.bg(t.hover)).child(label), fn)));
     if (this.outside) return line(t.working, this.outside.text === null ? "This file was deleted while you were editing it" : "This file changed on disk while you were editing it",
       ...(this.outside.text === null ? [] : [["outside-load", "Drop my edits", (_e, cx) => this.load(this.outside.text, cx)]]), ["outside-keep", "Save mine over it", (_e, cx) => this.save(cx, true)]);
@@ -176,7 +177,7 @@ export class Viewer {
     const list = v_virtual_list("viewer-diff", rows.length, row, i => String(i), range => rows.slice(range.start, range.end).map((r, k) => {
       if (r.kind === "@") return h_flex().w_full().h(row).pl(before(num)).items_center().bg(t.raised).text_color(t.dim).whitespace_nowrap().text_size(size - 1.5).child(`Line ${r.now}${r.text ? `  ·  ${r.text}` : ""}`);
       const tone = r.kind === "+" ? t.ansi2 : r.kind === "-" ? t.ansi1 : null;
-      return h_flex().w_full().h(row).items_center().when(Boolean(tone), el => el.bg(tone + "1F"))
+      return h_flex().w_full().h(row).items_center().when(Boolean(tone), el => el.bg(tone + TINT.soft))
         .child(number(r.old)).child(number(r.now)).child(div().flex_none().w(20).text_center().text_color(tone ?? t.dim).child(r.kind))
         .children(code(r.text, this.spans?.[range.start + k] ?? []));
     })).size_full().track_scroll(this.list);

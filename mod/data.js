@@ -1,13 +1,13 @@
-// What the parts of Canopy share: which worktree is shown, its color, its pull request, and small drawing helpers.
+// What the parts of BranchCanopy share: which worktree is shown, its color, its pull request, and small drawing helpers.
 import { svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { appHome, exec, openOverlay, panes, settings, setShared, shared, spaces } from "herdr";
+import { INK, PALETTE, TINT } from "./colors.js";
 import { ago, checksOf, holding, prPage, reviewOf, stateOf, ticketName } from "./pulls.js";
 import { openIn } from "./todo.js";
 
 export { ago, checksOf, holding, prPage, reviewOf, stateOf, ticketName };
 
-export const PALETTE = ["#539AFC", "#43D08A", "#E0C285", "#C678DD", "#70E1E8", "#FF8A5C", "#F0719B", "#A3BE5C", "#9A8CFF", "#D0A98F"];
 export const PYTHON = "/usr/bin/python3";
 export const HERE = () => `${appHome()}/mods/canopy`;
 export const DATA = () => `${appHome()}/canopy-data`;
@@ -39,8 +39,8 @@ export function keepOwners(all) {
   if (JSON.stringify(before) !== JSON.stringify(now)) setShared("canopy.owners", now);
 }
 /** Work of a teammate is silver everywhere: no worktree of yours ever gets that color. */
-export const REVIEW = "#C5CCD6", EYE = "mods/canopy/eye.svg";
-export const colorOf = w => ownerOf(w) ? REVIEW : PALETTE[(shared("canopy.colors")?.[w?.path] ?? 0) % PALETTE.length];
+export const EYE = "mods/canopy/eye.svg";
+export const colorOf = w => ownerOf(w) ? INK.review : PALETTE[(shared("canopy.colors")?.[w?.path] ?? 0) % PALETTE.length];
 /** What a window of the selected worktree is outlined in. */
 export const frameColor = t => { const w = current(); return w ? colorOf(w) : t.input; };
 /** Gives every new worktree the least used color, and keeps it. */
@@ -82,7 +82,7 @@ export function openUrl(url) {
   if (/^https?:\/\/[^\s]+$/i.test(url ?? "")) exec("/usr/bin/open", [url]).catch(() => null);
 }
 /** The one slow thing going on: {id, kind: "create"|"open"|"remove", state: "asked"|"running"|"failed", steps, …}. The strip runs it
- *  (jobs.js), so it survives its dialog. While it runs, nothing in Canopy that goes through `press` reacts. */
+ *  (jobs.js), so it survives its dialog. While it runs, nothing in BranchCanopy that goes through `press` reacts. */
 export const job = () => shared("canopy.job") ?? null;
 export const busy = () => ["asked", "running"].includes(job()?.state);
 export function startJob(spec) {
@@ -104,16 +104,16 @@ export const openStack = w => openOverlay({ mod: "canopy", kind: "dialog", frame
 
 export const openReviews = () => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 760, height: 560, props: { part: "reviews" } });
 
-/** The AI tools Canopy knows. Any other command works too: it is taken to accept its first message as an argument, as most do. */
+/** The AI tools BranchCanopy knows. Any other command works too: it is taken to accept its first message as an argument, as most do. */
 export const AGENTS = {
-  claude: { name: "Claude", title: "Claude Code", color: "#E08B6D", icon: "icons/claude.svg" },
-  codex: { name: "Codex", title: "Codex", color: "#7FB8A4", icon: "icons/agent.svg" },
-  gemini: { name: "Gemini", title: "Gemini CLI", color: "#7BA7F7", icon: "icons/gemini.svg", ask: ["-i"] },
+  claude: { name: "Claude", title: "Claude Code", color: INK.claude, icon: "icons/claude.svg" },
+  codex: { name: "Codex", title: "Codex", color: INK.codex, icon: "icons/agent.svg" },
+  gemini: { name: "Gemini", title: "Gemini CLI", color: INK.gemini, icon: "icons/gemini.svg", ask: ["-i"] },
 };
 export const argv = () => { const a = shared("canopy.config")?.agent; return a?.length ? a : ["claude"]; };
 export function agentOf() {
   const n = argv()[0].split("/").pop();
-  return AGENTS[n] ?? { name: n[0].toUpperCase() + n.slice(1), color: "#E08B6D", icon: "icons/agent.svg" };
+  return AGENTS[n] ?? { name: n[0].toUpperCase() + n.slice(1), color: INK.agent, icon: "icons/agent.svg" };
 }
 export const agentName = () => agentOf().name;
 /** The command that starts a chat with `text` as its first message, and stays open. */
@@ -137,10 +137,13 @@ export function keepDraft(full, draft) {
 
 export const zoomed = size => ({ w: size.width / (settings().zoom || 1), h: size.height / (settings().zoom || 1) });
 
-export const chip = (text, color, t) => h_flex().flex_none().h(18).px(6).items_center().rounded(5).bg(color + "22").text_size(10.5).text_color(color).whitespace_nowrap().child(text);
+export const chip = (text, color, t) => h_flex().flex_none().h(18).px(6).items_center().rounded(5).bg(color + TINT.soft).text_size(10.5).text_color(color).whitespace_nowrap().child(text);
 /** A clickable that never starts a window drag or a text selection, and does nothing while a worktree is being opened or removed. */
 export const press = (el, fn) => el.cursor_pointer().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((e, cx) => { if (busy()) return; fn(e, cx); cx.notify(); });
 /** Icons come from the shipped window chrome mod. */
 export const icon = (name, size, color) => svg(name.includes("/") ? name : `mods/workspace-chrome/${name}.svg`).size(size).flex_none().text_color(color);
+/** Every × looks the same: red, so it is plain that it ends or removes something. */
+export const closeX = (id, size, tip, t, fn) => press(h_flex().id(id).flex_none().w(size).h(size).items_center().justify_center().rounded(Math.round(size / 4)).bg(t.blocked + TINT.medium).hover(s => s.bg(t.blocked + TINT.line)).tooltip(tip)
+  .child(icon("x", Math.round(size * 0.55), t.blocked)), (e, cx) => { cx.stop_propagation(); fn(e, cx); });
 export const MARK = { A: "done", M: "working", D: "blocked", U: "blocked" }; // git status letter -> theme color
 export const mono = () => settings().font_family ?? "JetBrains Mono";

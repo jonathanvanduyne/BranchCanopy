@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Canopy's setup: `setup.py <mode> <config.json> <state dir> [...]`. Python 3.9 stdlib only.
+"""BranchCanopy's setup: `setup.py <mode> <config.json> <state dir> [...]`. Python 3.9 stdlib only.
 
 state              prints what is set up and signed in; asks nobody but the tools themselves
 pick               asks for repository folders with the Mac's own picker, and adds them
@@ -8,7 +8,7 @@ set <key> <json>   changes "agent", "tickets", "jira.site" or "azure.project"
 open <what>        opens Terminal with `connect`, for one of: claude, codex, gemini, github, azure, jira
 connect <what>     for a terminal: installs the tool if you agree, then runs its own sign-in
 
-Passwords and tokens are typed into that terminal, never into Canopy. Jira and Azure DevOps tokens go to the login keychain, the rest is
+Passwords and tokens are typed into that terminal, never into BranchCanopy. Jira and Azure DevOps tokens go to the login keychain, the rest is
 kept by each tool itself.
 """
 import base64
@@ -41,7 +41,7 @@ AGENTS = ("claude", "codex", "gemini")
 
 
 def write(path, cfg):
-    """Your canopy.json keeps everything Canopy doesn't know."""
+    """Your canopy.json keeps everything BranchCanopy doesn't know."""
     tmp = f"{path}.{os.getpid()}"
     Path(tmp).write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
     os.replace(tmp, path)
@@ -136,7 +136,7 @@ def state(cfg, state_dir):
 # --- changing the settings ------------------------------------------------------------
 
 def main_checkout(folder):
-    """The main checkout of the repository a folder is in: Canopy lists the worktrees from there."""
+    """The main checkout of the repository a folder is in: BranchCanopy lists the worktrees from there."""
     try:
         out = status.sh(["git", "worktree", "list", "--porcelain"], folder)
     except (RuntimeError, OSError):
@@ -208,7 +208,7 @@ def install(name):
         return
     way = next((w for w in ways if shutil.which(w[0])), None)
     if not way:
-        raise SystemExit(f"{title} isn't installed. Install it from {page}, then press the button in Canopy again.")
+        raise SystemExit(f"{title} isn't installed. Install it from {page}, then press the button in BranchCanopy again.")
     head(f"{title} isn't installed. This installs it:")
     say("  " + " ".join(way))
     input("\nPress Enter to run it, or Ctrl+C to stop. ")
@@ -258,7 +258,7 @@ def connect_jira(cfg, path):
     email = input("\nYour Atlassian email: ").strip()
     token = ask_secret("API token")
     who = jira_name(site, email, token)
-    keep("canopy-jira", email, token, "Canopy: Jira API token")
+    keep("canopy-jira", email, token, "BranchCanopy: Jira API token")
     for _ in range(5):  # another email's, which could be found first. Only now that the new one is saved
         old = status.jira_login()
         if not old or old[0] == email:
@@ -274,7 +274,7 @@ def connect_azure(cfg):
     code, items = orgs(repos), board_orgs(cfg, repos)
     needs = sorted({*code, *items})
     if not needs:
-        raise SystemExit("Canopy doesn't know your organization yet. Add a repository from Azure DevOps, or the project of your tickets, in its setup first.")
+        raise SystemExit("BranchCanopy doesn't know your organization yet. Add a repository from Azure DevOps, or the project of your tickets, in its setup first.")
     say("Organization: " + ", ".join(needs))
     if shutil.which("az") and input("\nSign in with your browser (Enter), or paste a personal access token (t)? ").strip().lower() != "t":
         if subprocess.call(["az", "login", "--allow-no-subscriptions", "--output", "none"]):
@@ -298,7 +298,7 @@ def connect_azure(cfg):
                 boards.readable(auth, org)
             except RuntimeError as e:
                 raise RuntimeError(f"the token can't read work items ({e}). Give it Work Items: Read. It wasn't saved")
-        keep(azure.KEYCHAIN, org, token, "Canopy: Azure DevOps token")
+        keep(azure.KEYCHAIN, org, token, "BranchCanopy: Azure DevOps token")
     return "Signed in to Azure DevOps as " + ", ".join(dict.fromkeys(names))
 
 
@@ -319,7 +319,7 @@ def connect(cfg, path, what):
         return "Done"
     subprocess.call({"claude": ["claude", "auth", "login"], "codex": ["codex", "login"], "gh": ["gh", "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web"]}[name])
     if not signed(name):
-        raise SystemExit("\nThe sign-in didn't finish. Press the button in Canopy to try again.")
+        raise SystemExit("\nThe sign-in didn't finish. Press the button in BranchCanopy to try again.")
     if name == "gh":
         subprocess.call(["gh", "auth", "setup-git", "--hostname", "github.com"])  # so that pushing works too
     return f"{title} is signed in"
@@ -340,7 +340,7 @@ def main():
     args = sys.argv[4:]
     if mode == "connect":
         try:
-            say(f"\n\033[1;32m✓ {connect(status.config(path), path, args[0])}.\033[0m Close this window and go back to Canopy.")
+            say(f"\n\033[1;32m✓ {connect(status.config(path), path, args[0])}.\033[0m Close this window and go back to BranchCanopy.")
         except (KeyboardInterrupt, EOFError):
             say("\nStopped. Nothing was changed.")
         except RuntimeError as e:

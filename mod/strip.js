@@ -2,8 +2,9 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, checking, exec, notify, readTextFile, run, setShared, shared, theme, window, writeTextFile } from "herdr";
+import { INK, PALETTE, TINT } from "./colors.js";
 import {
-  CONFIG, DATA, EYE, HERE, PALETTE, PYTHON, REVIEW, agentName, assignColors, busy, colorOf, current, hostName, icon, job, keepOwners, needsOf, newWorktree, openOn, openReviews, openSetup, openStack, openUrl, openWorktree, ownerOf, press, prOf, prs,
+  CONFIG, DATA, EYE, HERE, PYTHON, agentName, assignColors, busy, closeX, colorOf, current, hostName, icon, job, keepOwners, needsOf, newWorktree, openOn, openReviews, openSetup, openStack, openUrl, openWorktree, ownerOf, press, prOf, prs,
   removeWorktree, reviews, spaceOf, stackOf, stateOf, ticketName, ticketOf, ticketUrl, tracker, trackerName, worktrees, zoomed,
 } from "./data.js";
 import { Jobs } from "./jobs.js";
@@ -11,7 +12,6 @@ import { mergeLook } from "./look.js";
 import { stackState, stackTab, stackTool } from "./stack.js";
 
 const LEFT = 84, GAP = 8, CARD = 32, TOP = 8, PLUS = 92, ASKED = 104, GEAR = 30, LEAST = 190, MOST = 440; // LEFT clears the window buttons
-const HEADER = "#15171C"; // darker than anything in the theme: the row that picks the worktree stands above the windows showing it
 const STATUS = { working: "working", blocked: "blocked", done: "done", idle: "idle" };
 
 const short = text => text.length > 160 ? text.slice(0, 160).replace(/\s+\S*$/, "") + "…" : text;
@@ -203,7 +203,7 @@ export class Strip {
 
   /** A small badge that opens something of its own: the card under it must not get the click. */
   badge(id, color, tip, url, ...children) {
-    return press(h_flex().id(id).flex_none().h(17).px(6).gap(4).items_center().rounded(9).bg(color + "22").text_size(10.5).font_medium().text_color(color).hover(s => s.bg(color + "44")).tooltip(tip).children(children),
+    return press(h_flex().id(id).flex_none().h(17).px(6).gap(4).items_center().rounded(9).bg(color + TINT.soft).text_size(10.5).font_medium().text_color(color).hover(s => s.bg(color + TINT.strong)).tooltip(tip).children(children),
       (_e, cx) => { cx.stop_propagation(); openUrl(url); });
   }
 
@@ -215,8 +215,8 @@ export class Strip {
   }
   /** The notification dot on a card's corner, with how much is open on it, in the color of the tab under Updates that lists it. Without a number it is only the AI tool that waits. */
   dot(n, color, t) {
-    if (!n) return div().absolute().top(-5).right(-4).w(14).h(14).rounded(7).bg(t.blocked).border_2().border_color(HEADER);
-    return h_flex().absolute().top(-6).right(-5).h(18).min_w(18).px(5).items_center().justify_center().rounded(9).bg(color).border_2().border_color(HEADER)
+    if (!n) return div().absolute().top(-5).right(-4).w(14).h(14).rounded(7).bg(t.blocked).border_2().border_color(INK.header);
+    return h_flex().absolute().top(-6).right(-5).h(18).min_w(18).px(5).items_center().justify_center().rounded(9).bg(color).border_2().border_color(INK.header)
       .text_size(10).font_bold().text_color(t.chrome).child(n > 99 ? "99+" : String(n));
   }
   /** A card's place in the row. The dot sits on its corner, outside what the card itself may draw. */
@@ -229,7 +229,7 @@ export class Strip {
     const s = stackOf(w);
     if (!s) return null;
     const [words, tone] = stackState(s, stackTab(w)), color = t[tone];
-    return press(h_flex().id(`stack-${w.path}`).flex_none().w(18).h(18).items_center().justify_center().rounded(5).when(tone !== "dim", el => el.bg(color + "22")).hover(s => s.bg(color + "44")).tooltip(`Dev stack: ${words}`)
+    return press(h_flex().id(`stack-${w.path}`).flex_none().w(18).h(18).items_center().justify_center().rounded(5).when(tone !== "dim", el => el.bg(color + TINT.soft)).hover(s => s.bg(color + TINT.strong)).tooltip(`Dev stack: ${words}`)
       .child(icon("server", 12, color)), (_e, cx) => { cx.stop_propagation(); openStack(w); });
   }
 
@@ -245,25 +245,24 @@ export class Strip {
     const doing = mine ? (now.kind === "remove" ? "Removing" : "Opening") : status === "working" ? `${agentName()} is working` : null;
     const about = [w.branch, owner && `${owner}'s work, here for your review`, ...tickets.map(k => ticketOf(k)?.summary), pr && `#${pr.number} ${stateOf(pr)[0]}`, w.path, has.words, doing, status === "blocked" ? `${agentName()} is asking you something` : null].filter(Boolean).join("\n");
     return this.place(x, width, has, alert, now && !mine, t, press(h_flex().id(`wt-${w.path}`).size_full().pl(5).pr(6).gap(6).items_center().rounded(9).overflow_hidden()
-      .bg(selected ? color + "26" : t.background).when(selected, el => el.border_2().border_color(color)).when(!selected, el => el.border_1().border_color(t.input)).when(Boolean(owner), el => el.border_dashed())
-      .when(!now, el => el.hover(s => s.bg(selected ? color + "30" : t.hover))).tooltip(about), () => this.select(w))
-      .child(h_flex().min_w(0).flex_shrink_1().h(21).pl(7).pr(tickets.length || pr ? 3 : 8).gap(6).items_center().rounded(6).overflow_hidden().bg(color + (selected ? "40" : "22"))
+      .bg(selected ? color + TINT.soft : t.background).when(selected, el => el.border_2().border_color(color)).when(!selected, el => el.border_1().border_color(t.input)).when(Boolean(owner), el => el.border_dashed())
+      .when(!now, el => el.hover(s => s.bg(selected ? color + TINT.medium : t.hover))).tooltip(about), () => this.select(w))
+      .child(h_flex().min_w(0).flex_shrink_1().h(21).pl(7).pr(tickets.length || pr ? 3 : 8).gap(6).items_center().rounded(6).overflow_hidden().bg(color + (selected ? TINT.strong : TINT.soft))
         .child(doing ? icon("spinner", 11, color).spin(900) : owner ? icon(EYE, 12, color) : press(div().id(`swatch-${w.path}`).w(9).h(9).flex_none().rounded(5).bg(color).tooltip("Change color"), (_e, cx) => {
           cx.stop_propagation();
           const all = shared("canopy.colors") ?? {};
           setShared("canopy.colors", { ...all, [w.path]: ((all[w.path] ?? 0) + 1) % PALETTE.length });
         }))
         .child(div().min_w(0).flex_shrink_1().truncate().text_size(12.5).font_semibold().text_color(selected ? t.foreground : color).child(w.main && (shared("canopy.local")?.repos ?? []).length > 1 ? `${w.repo.split("/").pop()} ${w.branch ?? ""}` : w.branch ?? "detached HEAD"))
-        .children(tickets.map(key => press(h_flex().id(`ticket-${w.path}-${key}`).flex_none().w(16).h(16).items_center().justify_center().rounded(4).hover(s => s.bg(color + "44"))
+        .children(tickets.map(key => press(h_flex().id(`ticket-${w.path}-${key}`).flex_none().w(16).h(16).items_center().justify_center().rounded(4).hover(s => s.bg(color + TINT.strong))
           .tooltip(`${ticketName(key)} ${ticketOf(key)?.summary ?? ""}\nOpen in ${trackerName()}`).child(icon("mods/canopy/external.svg", 11, color)), (_e, cx) => { cx.stop_propagation(); openUrl(ticketUrl(key)); })))
-        .when(Boolean(pr), el => el.child(press(h_flex().id(`pr-${w.path}`).flex_none().w(16).h(16).items_center().justify_center().rounded(4).hover(s => s.bg(color + "44"))
+        .when(Boolean(pr), el => el.child(press(h_flex().id(`pr-${w.path}`).flex_none().w(16).h(16).items_center().justify_center().rounded(4).hover(s => s.bg(color + TINT.strong))
           .tooltip(`#${pr.number} ${pr.title}\n${stateOf(pr)[0]}\nOpen on ${hostName(w.repo)}`).child(icon("mods/canopy/pull-request.svg", 11, color)), (_e, cx) => { cx.stop_propagation(); openUrl(pr.url); }))))
-      .when(Boolean(owner), el => el.child(div().flex_none().max_w(110).truncate().text_size(11).text_color(REVIEW).child(owner)))
+      .when(Boolean(owner), el => el.child(div().flex_none().max_w(110).truncate().text_size(11).text_color(INK.review).child(owner)))
       .child(div().flex_1())
       .children([this.stack(w, t)].filter(Boolean))
       .when(w.dirty > 0, el => el.child(div().flex_none().text_size(10.5).text_color(t.working).child(`±${w.dirty}`)))
-      .child(press(h_flex().id(`remove-${w.path}`).flex_none().w(17).h(17).items_center().justify_center().rounded(5).hover(s => s.bg(t.blocked + "44")).tooltip(w.main ? "Done with this branch…" : "Remove this worktree…")
-        .child(icon("x", 12, t.dim)), (_e, cx) => { cx.stop_propagation(); removeWorktree(w); })));
+      .child(closeX(`remove-${w.path}`, 17, w.main ? "Done with this branch…" : "Remove this worktree…", t, () => removeWorktree(w))));
   }
 
   /** One of your open pull requests that isn't checked out: a click makes its worktree. */
@@ -278,7 +277,7 @@ export class Strip {
 
   /** The worktree being made: it has no card of its own yet. The dialog tells the steps. */
   coming(now, x, width, t) {
-    return h_flex().absolute().left(x).top(TOP).w(width).h(CARD).px(10).gap(6).items_center().rounded(9).overflow_hidden().bg(t.accent + "1A").border_1().border_color(t.accent)
+    return h_flex().absolute().left(x).top(TOP).w(width).h(CARD).px(10).gap(6).items_center().rounded(9).overflow_hidden().bg(t.accent + TINT.soft).border_1().border_color(t.accent)
       .child(icon("spinner", 12, t.accent).spin(900)).child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(now.branch));
   }
 
@@ -298,7 +297,7 @@ export class Strip {
     }
     this.offset = Math.max(0, Math.min(this.offset, total - room));
     const empty = shared("canopy.config")?.repos?.length === 0, note = this.error ?? (empty ? "Add your repositories to start" : !all.length ? "Reading worktrees…" : null);
-    return div().id("canopy-strip").relative().size_full().overflow_hidden().bg(HEADER).border_b(1).border_color(t.input)
+    return div().id("canopy-strip").relative().size_full().overflow_hidden().bg(INK.header).border_b(1).border_color(t.input)
       .on_size_change((size, cx) => { this.width = zoomed(size).w; cx.notify(); })
       .on_scroll_wheel((e, cx) => { this.offset -= Math.abs(e.delta.x) > Math.abs(e.delta.y) ? e.delta.x : e.delta.y; cx.notify(); })
       .child(div().absolute().left(LEFT).top(0).w(room).h(TOP + CARD).overflow_hidden()
@@ -307,11 +306,11 @@ export class Strip {
         .when(Boolean(coming), el => el.child(this.coming(coming, at.at(-1) - this.offset, widths.at(-1), t)))
         .when(Boolean(note), el => el.child(press(h_flex().id("strip-note").absolute().left(total).top(TOP).h(CARD).items_center().text_size(12).text_color(this.error ? t.blocked : empty ? t.accent : t.dim).child(note), () => { if (empty) openSetup(); }))))
       .when(asked > 0, el => el.child(press(h_flex().id("reviews").absolute().right(10 + GEAR + GAP + PLUS + GAP).top(TOP).w(ASKED).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
-        .bg(REVIEW + "14").border_1().border_dashed().border_color(REVIEW + "66").text_size(12).font_medium().text_color(REVIEW).hover(s => s.bg(REVIEW + "2B")).tooltip(yours ? `${yours} of these ${yours === 1 ? "is" : "are"} assigned to you` : "Teammates' pull requests that wait for your review")
-        .child(icon(EYE, 13, REVIEW)).child(`Reviews ${asked}`), () => openReviews())
+        .bg(INK.review + TINT.wash).border_1().border_dashed().border_color(INK.review + TINT.line).text_size(12).font_medium().text_color(INK.review).hover(s => s.bg(INK.review + TINT.medium)).tooltip(yours ? `${yours} of these ${yours === 1 ? "is" : "are"} assigned to you` : "Teammates' pull requests that wait for your review")
+        .child(icon(EYE, 13, INK.review)).child(`Reviews ${asked}`), () => openReviews())
         .when(yours > 0, el => el.child(div().absolute().top(-6).right(-5).min_w(15).h(15).px(4).rounded(8).bg(t.solid).text_size(9.5).line_height("15px").font_semibold().text_center().text_color(t.solid_foreground).child(String(yours))))))
       .when(Boolean(repo), el => el.child(press(h_flex().id("wt-new").absolute().right(10 + GEAR + GAP).top(TOP).w(PLUS).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
-        .bg(t.accent + "1F").border_1().border_color(t.accent + "66").text_size(12).font_medium().text_color(t.accent).hover(s => s.bg(t.accent + "33")).tooltip(tracker() === "none" ? "New worktree" : "New worktree from a ticket")
+        .bg(t.accent + TINT.soft).border_1().border_color(t.accent + TINT.line).text_size(12).font_medium().text_color(t.accent).hover(s => s.bg(t.accent + TINT.medium)).tooltip(tracker() === "none" ? "New worktree" : "New worktree from a ticket")
         .child(icon("plus", 14, t.accent)).child(tracker() === "none" ? "Task" : "Ticket"), () => newWorktree(sel?.repo ?? repo))))
       .child(press(h_flex().id("setup").absolute().right(10).top(TOP).w(GEAR).h(CARD).items_center().justify_center().rounded(9).hover(s => s.bg(t.hover)).tooltip("Repositories, AI tool and sign-ins").child(icon("settings", 15, t.dim)), openSetup));
   }

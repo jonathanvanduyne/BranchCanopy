@@ -6,6 +6,7 @@
 // langOf(path, first) names the language: by the path, else by the file's first line (a "#!" line).
 // Pure module: no gpui import, so `node test_syntax.mjs` can load it.
 
+import { CODE } from "./colors.js";
 const words = (s) => new Set(s.split(" ").filter(Boolean));
 const C_OPS = { line: ["//"], block: ["/*", "*/"] };
 const SPECS = {
@@ -941,17 +942,13 @@ function hashRows(rows) {
 
 // Colors: the theme's ANSI palette (tuned for t.background by the theme's author), each checked for contrast; a
 // fixed One Dark / GitHub Light color replaces any that falls under 3:1.
-const DARK = { keyword: "#c678dd", string: "#98c379", comment: "#7f848e", function: "#61afef", type: "#e5c07b", number: "#d19a66",
-  constant: "#56b6c2", boolean: "#d19a66", operator: "#abb2bf", punctuation: "#8b929e", variable: "#e06c75", "string.escape": "#56b6c2" };
-const LIGHT = { keyword: "#cf222e", string: "#0a3069", comment: "#6e7781", function: "#8250df", type: "#953800", number: "#0550ae",
-  constant: "#0550ae", boolean: "#0550ae", operator: "#57606a", punctuation: "#57606a", variable: "#953800", "string.escape": "#0a3069" };
 const FROM_THEME = { keyword: "ansi5", string: "ansi2", comment: "dim", function: "ansi4", type: "ansi3", number: "ansi6", constant: "ansi6",
   boolean: "ansi6", operator: "muted", punctuation: "muted", variable: "ansi1", "string.escape": "ansi14" };
 let colorMemo = null;
 export function colors(t, bg = t.background) {
   const key = `${bg}${t.foreground}${t.ansi1}${t.ansi2}${t.ansi3}${t.ansi4}${t.ansi5}${t.ansi6}${t.dim}${t.muted}`;
   if (colorMemo?.key === key) return colorMemo.c;
-  const dark = luminance(bg) < 0.35, fixed = dark ? DARK : LIGHT, c = { plain: t.foreground ?? (dark ? "#d4d4d4" : "#1f2328") };
+  const dark = luminance(bg) < 0.35, fixed = dark ? CODE.dark : CODE.light, c = { plain: t.foreground ?? fixed.plain };
   for (const [name, from] of Object.entries(FROM_THEME)) {
     const v = t[from];
     c[name] = v && /^#[0-9a-f]{6}/i.test(v) && contrast(v, bg) >= (name === "comment" ? 2.5 : 3) ? v.slice(0, 7) : fixed[name];

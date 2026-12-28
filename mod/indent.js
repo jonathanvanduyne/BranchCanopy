@@ -1,7 +1,5 @@
 // Colored indentation, as the Indent Rainbow extension for VS Code draws it: its four colors, one per level.
 
-export const RAINBOW = ["#FFFF4012", "#7FFF7F12", "#FF7FFF12", "#4FECEC12"];
-
 /** Spaces per level: how far lines most often step in from the one before. `rows`: [{kind, text}], tabs already spaces. */
 export function stepOf(rows) {
   const seen = {};

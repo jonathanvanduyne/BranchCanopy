@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What Canopy does with a worktree's branch. Each call prints one JSON object.
+"""What BranchCanopy does with a worktree's branch. Each call prints one JSON object.
 
 branch.py push <config.json> <path>                      {branch}: the branch on the remote gets the commits that are only here. Never forced.
 branch.py update <config.json> <path> <base> <keep 0|1>  {state: "current"|"merged"|"conflicts", files}: merges the remote's <base> in. A merge with
@@ -59,7 +59,7 @@ def conflicts(path):
 def push(path):
     branch = branch_of(path)
     if branch == base_of(path):
-        raise RuntimeError(f"Canopy doesn't push to {branch}")
+        raise RuntimeError(f"BranchCanopy doesn't push to {branch}")
     try:
         git(path, "push", "--quiet", "-u", "origin", f"refs/heads/{branch}:refs/heads/{branch}")
     except RuntimeError as e:
@@ -136,7 +136,7 @@ def open_pr(cfg, path, base, title, body, is_draft):
         items = [n for slug, _, n in (k.rpartition("#") for k in keys) if slug.split("/")[0] == place["slug"].split("/")[0] and re.search(rf"#{n}\b", body)]  # not one you took out of the text
         return {"url": azure.open_pr(status.sh, place["slug"], branch, base, title, body, is_draft, items)}
     if place["host"] != "github":
-        raise RuntimeError("The branch is pushed. Canopy can only open pull requests on GitHub and Azure DevOps.")
+        raise RuntimeError("The branch is pushed. BranchCanopy can only open pull requests on GitHub and Azure DevOps.")
     out = status.sh(["gh", "pr", "create", "--base", base, "--head", branch, "--title", title, "--body", body, *(["--draft"] if is_draft else [])], path, 120)
     return {"url": next((l.strip() for l in reversed(out.split("\n")) if l.startswith("https://")), None)}
 

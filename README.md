@@ -1,6 +1,8 @@
-# Canopy
+# BranchCanopy
 
-A layout for the [Herdr](https://herdr.dev) desktop app, for working on several git worktrees at once. Every worktree gets a color, its ticket, its pull request and its own AI chat, all in one window.
+**Many branches under one roof.** A [Herdr](https://herdr.dev) layout for working on several git worktrees at once: tickets, pull requests and an AI chat for each.
+
+Every worktree gets its own color, and all of them are in one window of the Herdr desktop app.
 
 | | Works with |
 |---|---|
@@ -12,11 +14,11 @@ A layout for the [Herdr](https://herdr.dev) desktop app, for working on several 
 
 You need a Mac, the Herdr app (start it once), and Apple's command line tools (`xcode-select --install`).
 
-    git clone https://github.com/jonathanvanduyne/canopy
-    cd canopy
+    git clone https://github.com/jonathanvanduyne/BranchCanopy
+    cd BranchCanopy
     ./install.sh
 
-Canopy opens and asks for what it needs, in four steps:
+BranchCanopy opens and asks for what it needs, in four steps:
 
 1. **Repositories**: choose the folders you cloned them into.
 2. **AI tool**: pick one. If it isn't installed or signed in, a button does that.
@@ -26,6 +28,8 @@ Canopy opens and asks for what it needs, in four steps:
 Sign-ins run in a Terminal window, through each tool's own sign-in. The dialog notices by itself when you are done. The gear at the top right opens it again.
 
 To update: `git pull`, then `./install.sh`. Your settings are kept.
+
+Inside Herdr it goes by the short name `canopy`: in the list of layouts, for its folder and for its settings (`canopy.json`).
 
 ### What each sign-in uses
 
@@ -38,7 +42,7 @@ To update: `git pull`, then `./install.sh`. Your settings are kept.
 
 With Claude Code, Jira also works without a token if you have added Claude's Atlassian connector: a short `claude -p` run reads your tickets every 15 minutes. It may only read, and it counts towards your Claude usage. A token is faster and costs nothing.
 
-Canopy has no server and sends nothing anywhere else.
+BranchCanopy has no server and sends nothing anywhere else.
 
 ## What is where
 
@@ -62,7 +66,7 @@ The `×` on a card first shows what would go. Uncommitted files need a tick of t
 
 ### Dev stacks
 
-Canopy can start each worktree's app on a port of its own. Click the server icon on a card: it suggests commands from the project's own files (package.json, Taskfile, Makefile, justfile, `bin/dev`, manage.py, Docker Compose, Cargo, Go). Check them, change what isn't right, and start. They are saved for every worktree of that repository, and can also be written in the settings file:
+BranchCanopy can start each worktree's app on a port of its own. Click the server icon on a card: it suggests commands from the project's own files (package.json, Taskfile, Makefile, justfile, `bin/dev`, manage.py, Docker Compose, Cargo, Go). Check them, change what isn't right, and start. They are saved for every worktree of that repository, and can also be written in the settings file:
 
 ```json
 "stacks": {
@@ -106,8 +110,10 @@ The setup dialog covers the usual ones. All are in `~/.config/herdr-app/canopy.j
 - Used so far with GitHub, Jira and Claude Code. Azure DevOps, Codex and Gemini CLI are written from their documentation and new: please open an issue if something is off.
 - With a free Google account, Google has replaced Gemini CLI by Antigravity CLI. Choose *Other* in the setup and type its command.
 
+Colors: the theme's are in `theme.json`, and every other one has a name in `mod/colors.js`. The tests fail on a color written anywhere else.
+
 Tests: `python3 -m unittest discover -s tests` and, with Node 22 or later, `node --test tests/*.mjs`
 
 ## License
 
-MIT. Canopy began as a layout in [herdr-corgi](https://github.com/saefty/herdr-corgi) by saefty and still uses parts of it.
+MIT. BranchCanopy began as a layout in [herdr-corgi](https://github.com/saefty/herdr-corgi) by saefty and still uses parts of it.

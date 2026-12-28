@@ -133,7 +133,7 @@ def repo_of(cfg, path):
     for r in local(cfg, count=False)["repos"]:
         if any(w["path"] == path for w in r["worktrees"]):
             return r
-    raise SystemExit("This folder isn't a worktree of a repository in Canopy")
+    raise SystemExit("This folder isn't a worktree of a repository in BranchCanopy")
 
 
 def find(cfg, path):

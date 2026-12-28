@@ -1,4 +1,4 @@
-// Canopy: one mod, drawn in several places of layouts/canopy.json by its `part` prop.
+// BranchCanopy: one mod, drawn in several places of layouts/canopy.json by its `part` prop.
 import { View } from "gpui-kit";
 import { props } from "herdr";
 import { Chat } from "./chat.js";
@@ -17,7 +17,7 @@ import { Viewer } from "./viewer.js";
 
 const PARTS = { strip: Strip, status: Status, chat: Chat, explorer: Explorer, viewer: Viewer, new: New, remove: Remove, progress: Progress, edge: Edge, pr: Pull, stack: Stack, reviews: Reviews, setup: Setup };
 
-export default class Canopy extends View {
+export default class BranchCanopy extends View {
   init(_p, cx) {
     // Plain objects, not nested views: a redraw of this copy (shared data, theme) redraws its part.
     this.part = new (PARTS[props()?.part] ?? Strip)();

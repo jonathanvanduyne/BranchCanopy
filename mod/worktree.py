@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Canopy's new worktrees. Each call prints one JSON object.
+"""BranchCanopy's new worktrees. Each call prints one JSON object.
 
 worktree.py ticket <config.json> <text> <repo>   {key, title, branch}: the ticket in a pasted link, key or text, and a branch name for it
 worktree.py create <config.json> <repo> <branch> {path, pushed, error}: the branch in its own worktree. A new branch starts at the
@@ -62,7 +62,7 @@ def title_of(cfg, key):
         except Exception:
             pass
     if not status.by_agent(cfg):
-        raise RuntimeError("Jira isn't connected. Open Canopy's setup to sign in")
+        raise RuntimeError("Jira isn't connected. Open BranchCanopy's setup to sign in")
     host = re.sub(r"^https?://|/.*$", "", site)
     prompt = (f"Read the Jira issue {key} on the site {host} with the Atlassian tools. Reply with only its summary field, exactly as written, "
               "and nothing else. If you can't read it, reply NONE.")
@@ -79,7 +79,7 @@ def key_in(cfg, text, repo):
         org, n = boards.pasted(text)
         board = boards.board_of(cfg, status.place_of(repo)) if n else None
         if n and not board:
-            raise RuntimeError("Which Azure DevOps project are your work items in? Set it in Canopy's setup")
+            raise RuntimeError("Which Azure DevOps project are your work items in? Set it in BranchCanopy's setup")
         if org and org.lower() != board.split("/")[0].lower():
             raise RuntimeError(f"That work item is in {org}, and this repository's are in {board}")
         return f"{board}#{n}" if n else None

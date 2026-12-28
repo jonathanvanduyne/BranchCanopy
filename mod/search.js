@@ -2,6 +2,7 @@
 import { div } from "gpui-kit";
 import { Input, InputState, Scrollbar, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { exec } from "herdr";
+import { TINT } from "./colors.js";
 import { press } from "./data.js";
 import { MAX_HITS, PER_FILE, parseHits } from "./parse.js";
 
@@ -61,7 +62,7 @@ export class Search {
     const from = at > 24 ? at - 18 : 0;
     return h_flex().flex_1().min_w(0).overflow_hidden().whitespace_nowrap()
       .child(div().flex_none().child((from ? "…" : "") + text.slice(from, at)))
-      .child(div().flex_none().rounded(2).bg(t.accent + "44").text_color(t.foreground).child(text.slice(at, at + size)))
+      .child(div().flex_none().rounded(2).bg(t.accent + TINT.strong).text_color(t.foreground).child(text.slice(at, at + size)))
       .child(div().flex_none().child(text.slice(at + size, at + size + 300)));
   }
 
@@ -81,7 +82,7 @@ export class Search {
 
   render(t, shown) {
     const at = this.root;
-    const toggle = (id, text, tip) => press(div().id(`search-${id}`).flex_none().px(5).py(2).rounded(5).text_size(11.5).bg(this[id] ? t.accent + "33" : t.canvas)
+    const toggle = (id, text, tip) => press(div().id(`search-${id}`).flex_none().px(5).py(2).rounded(5).text_size(11.5).bg(this[id] ? t.accent + TINT.medium : t.canvas)
       .text_color(this[id] ? t.accent : t.dim).hover(s => s.text_color(t.foreground)).tooltip(tip).child(text), (_e, cx) => { this[id] = !this[id]; this.search(cx, 0); });
     const note = this.error ?? (this.busy && !this.rows.length ? "Searching…" : !at ? "Open a worktree to search in it" : this.query.trim().length < 2 ? "Type at least two characters"
       : this.count ? `${this.count}${this.limited ? "+" : ""} result${this.count === 1 ? "" : "s"} in ${this.files} file${this.files === 1 ? "" : "s"}` : "No results");
