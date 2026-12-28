@@ -1,0 +1,69 @@
+"""Run: python3 -m unittest discover -s tests. The answers here are written after Microsoft's documentation, not recorded."""
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "mod"))
+sys.dont_write_bytecode = True
+import azure
+import status
+
+ME, ANN = {"id": "1", "displayName": "Me"}, {"id": "2", "displayName": "Ann"}
+
+
+def pull(n, who, branch, reviewers=(), **more):
+    return {"pullRequestId": n, "title": f"T{n}", "createdBy": who, "sourceRefName": "refs/heads/" + branch, "targetRefName": "refs/heads/main", "creationDate": "2026-01-01T00:00:00.123Z",
+            "reviewers": list(reviewers), "repository": {"project": {"id": "p"}}, **more}
+
+
+def said(i, who, at, kind="text"):
+    return {"id": i, "author": who, "publishedDate": at, "content": f"c{i}", "commentType": kind}
+
+
+class Azure(unittest.TestCase):
+    def test_slug(self):
+        for url in ("https://dev.azure.com/org/My%20Project/_git/repo", "https://org@dev.azure.com/org/My%20Project/_git/repo\n", "git@ssh.dev.azure.com:v3/org/My%20Project/repo",
+                    "https://org.visualstudio.com/DefaultCollection/My%20Project/_git/repo", "org@vs-ssh.visualstudio.com:v3/org/My%20Project/repo"):
+            self.assertEqual(azure.slug_of(url), "org/My Project/repo", url)
+        self.assertEqual(azure.slug_of("https://dev.azure.com/org/_git/repo"), "org/repo/repo")
+        self.assertEqual(azure.slug_of("https://org.visualstudio.com/_git/repo"), "org/repo/repo")
+        self.assertIsNone(azure.slug_of("https://github.com/a/b"))
+
+    def test_pull_requests_read_like_githubs(self):
+        prs = [pull(1, ME, "AB-1-x", [dict(ANN, vote=-5)], mergeStatus="conflicts"), pull(2, ANN, "theirs", [dict(ME, vote=0)]), pull(3, ANN, "other")]
+        threads = [{"id": 7, "status": "active", "threadContext": {"filePath": "/a/b.py", "rightFileStart": {"line": 4}}, "comments": [said(1, ANN, "2026-01-02T00:00:00Z")]},
+                   {"id": 8, "status": "fixed", "comments": [said(1, ANN, "2026-01-02T00:00:00Z")]},
+                   {"id": 9, "comments": [said(1, ANN, "2026-01-03T00:00:00Z", "system")]},
+                   {"id": 10, "properties": {"CodeReviewThreadType": {"$value": "VoteUpdate"}, "CodeReviewVoteResult": {"$value": "-5"}}, "comments": [said(1, ANN, "2026-01-03T00:00:00Z", "system")]}]
+        builds = [{"status": "rejected", "configuration": {"type": {"displayName": "Build"}, "settings": {"displayName": "CI"}}, "context": {"buildId": 5}},
+                  {"status": "rejected", "configuration": {"type": {"displayName": "Minimum number of reviewers"}}}]
+
+        def call(_auth, path, body=None):
+            if "connectionData" in path:
+                return {"authenticatedUser": {"id": "1", "providerDisplayName": "Me"}}
+            return {"value": threads if "/threads" in path else builds if "evaluations" in path else [] if "/statuses" in path else prs}
+        with mock.patch.object(azure, "call", call), mock.patch.object(azure, "token", return_value="x"):
+            me, mine, waiting = azure.prs_of(None, "org/proj/repo", ["AB-1-x"])
+        self.assertEqual((me, [p["number"] for p in mine], [p["number"] for p in waiting]), ("Me", [1], [2]))
+        pr, events = status.summarize(mine[0], me)
+        self.assertEqual((pr["mine"], pr["conflict"], pr["checks"]["bad"], pr["url"]), (True, True, 1, "https://dev.azure.com/org/proj/_git/repo/pullrequest/1"))
+        self.assertEqual([(u["path"], u["line"]) for u in pr["unresolved"] if u.get("path")], [("a/b.py", 4)])
+        self.assertIn("az-1-7-1", [e["id"] for e in events])
+        self.assertEqual(mine[0]["failing"], [{"name": "CI", "url": "https://dev.azure.com/org/proj/_build/results?buildId=5"}])
+        self.assertTrue(status.asked(waiting[0], "/r", me)["yours"])
+
+    def test_the_token_is_a_keychain_token_or_the_clis(self):
+        self.assertEqual(azure.token(lambda a: "pat\n", "org"), "Basic OnBhdA==")
+
+        def only_az(args):
+            if args[0] == "az":
+                return "jwt\n"
+            raise RuntimeError
+        self.assertEqual(azure.token(only_az, "org"), "Bearer jwt")
+        with self.assertRaisesRegex(RuntimeError, "not signed in"):
+            azure.token(mock.Mock(side_effect=OSError), "org")
+
+
+if __name__ == "__main__":
+    unittest.main()

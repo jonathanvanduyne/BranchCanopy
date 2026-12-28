@@ -1,0 +1,15 @@
+{
+  "repos": [],
+  "agent": ["claude"],
+  "jira": { "site": "" },
+  "ticket": "\\b[A-Z][A-Z0-9]+-\\d+",
+  "stacks": {},
+  "notify_bots": false,
+  "notify_claude": true,
+  "notify_checks": true,
+  "review_bots": false,
+  "poll_seconds": 60,
+  "jira_minutes": 15,
+  "code_size": 11,
+  "indent_rainbow": true
+}

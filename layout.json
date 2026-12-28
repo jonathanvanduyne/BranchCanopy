@@ -1,0 +1,301 @@
+{
+  "id": "root",
+  "type": "column",
+  "theme": "proton",
+  "titlebar": "none",
+  "traffic_lights": [
+    14,
+    16
+  ],
+  "background": "chrome",
+  "terminal_padding": [
+    10,
+    8
+  ],
+  "resizable": false,
+  "children": [
+    {
+      "id": "strip",
+      "type": "block",
+      "size": {
+        "px": 49
+      },
+      "window_drag": true,
+      "content": {
+        "mod": "canopy",
+        "props": {
+          "part": "strip"
+        }
+      }
+    },
+    {
+      "id": "under",
+      "type": "block",
+      "size": {
+        "px": 10
+      },
+      "content": {
+        "mod": "canopy",
+        "props": {
+          "part": "edge",
+          "side": "none"
+        }
+      }
+    },
+    {
+      "id": "islands",
+      "type": "row",
+      "gap": 10,
+      "divider": {
+        "width": 2,
+        "color": "#00000000",
+        "hover": "accent",
+        "active": "accent"
+      },
+      "children": [
+        {
+          "id": "left-side",
+          "type": "row",
+          "resizable": false,
+          "size": {
+            "weight": 2
+          },
+          "min": 320,
+          "children": [
+            {
+              "id": "m1",
+              "type": "block",
+              "size": {
+                "px": 10
+              },
+              "content": {
+                "mod": "canopy",
+                "props": {
+                  "part": "edge",
+                  "side": "none"
+                }
+              }
+            },
+            {
+              "id": "left",
+              "type": "column",
+              "gap": 10,
+              "divider": {
+                "width": 2,
+                "color": "#00000000",
+                "hover": "accent",
+                "active": "accent"
+              },
+              "children": [
+                {
+                  "id": "updates-island",
+                  "type": "column",
+                  "size": {
+                    "px": 320
+                  },
+                  "min": 120,
+                  "resizable": false,
+                  "background": "background",
+                  "radius": 10,
+                  "children": [
+                    {
+                      "id": "updates",
+                      "type": "block",
+                      "content": {
+                        "mod": "canopy",
+                        "props": {
+                          "part": "status"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "id": "chat-column",
+                  "type": "column",
+                  "min": 160,
+                  "resizable": false,
+                  "children": [
+                    {
+                      "id": "chat-tabs",
+                      "type": "block",
+                      "size": {
+                        "px": 42
+                      },
+                      "content": {
+                        "mod": "canopy",
+                        "props": {
+                          "part": "chat"
+                        }
+                      }
+                    },
+                    {
+                      "id": "chat-body",
+                      "type": "row",
+                      "resizable": false,
+                      "children": [
+                        {
+                          "id": "chat-left",
+                          "type": "block",
+                          "size": {
+                            "px": 4
+                          },
+                          "content": {
+                            "mod": "canopy",
+                            "props": {
+                              "part": "edge",
+                              "side": "chat-left"
+                            }
+                          }
+                        },
+                        {
+                          "id": "chat",
+                          "type": "block",
+                          "content": {
+                            "tab": "active",
+                            "pane": {
+                              "gap": 8,
+                              "radius": 0,
+                              "background": "background",
+                              "lone": true,
+                              "border": {
+                                "width": 1,
+                                "color": "background"
+                              },
+                              "focus": {
+                                "width": 1,
+                                "color": "accent"
+                              },
+                              "header": {
+                                "content": {
+                                  "mod": "pane"
+                                },
+                                "height": 30,
+                                "position": "top",
+                                "reveal": "hover"
+                              },
+                              "focus_lone": false
+                            }
+                          },
+                          "background": "chrome"
+                        },
+                        {
+                          "id": "chat-right",
+                          "type": "block",
+                          "size": {
+                            "px": 4
+                          },
+                          "content": {
+                            "mod": "canopy",
+                            "props": {
+                              "part": "edge",
+                              "side": "chat-right"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "chat-foot",
+                      "type": "block",
+                      "size": {
+                        "px": 10
+                      },
+                      "content": {
+                        "mod": "canopy",
+                        "props": {
+                          "part": "edge",
+                          "side": "chat-foot"
+                        }
+                      }
+                    }
+                  ],
+                  "background": "background",
+                  "radius": 10
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "right-side",
+          "type": "row",
+          "resizable": false,
+          "size": {
+            "weight": 3
+          },
+          "min": 420,
+          "children": [
+            {
+              "id": "code-island",
+              "type": "row",
+              "background": "background",
+              "radius": 10,
+              "divider": {
+                "width": 1,
+                "color": "input",
+                "hover": "accent",
+                "active": "accent"
+              },
+              "children": [
+                {
+                  "id": "explorer",
+                  "type": "block",
+                  "size": {
+                    "px": 310
+                  },
+                  "min": 190,
+                  "content": {
+                    "mod": "canopy",
+                    "props": {
+                      "part": "explorer"
+                    }
+                  }
+                },
+                {
+                  "id": "viewer",
+                  "type": "block",
+                  "min": 220,
+                  "content": {
+                    "mod": "canopy",
+                    "props": {
+                      "part": "viewer"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": "m2",
+              "type": "block",
+              "size": {
+                "px": 10
+              },
+              "content": {
+                "mod": "canopy",
+                "props": {
+                  "part": "edge",
+                  "side": "none"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bottom",
+      "type": "block",
+      "size": {
+        "px": 10
+      },
+      "content": {
+        "mod": "canopy",
+        "props": {
+          "part": "edge",
+          "side": "none"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,310 @@
+// The top row: a card per worktree, then your open pull requests that have none yet, then +.
+import { div } from "gpui-kit";
+import { h_flex } from "gpui-base";
+import { agents, checking, exec, notify, readTextFile, run, setShared, shared, theme, window, writeTextFile } from "herdr";
+import {
+  CONFIG, DATA, EYE, HERE, PALETTE, PYTHON, REVIEW, agentName, assignColors, busy, colorOf, current, icon, job, keepOwners, needsOf, newWorktree, openReviews, openSetup, openStack, openUrl, openWorktree, ownerOf, press, prOf, prs,
+  removeWorktree, reviews, spaceOf, stackOf, stateOf, ticketName, ticketOf, ticketUrl, tracker, trackerName, worktrees, zoomed,
+} from "./data.js";
+import { Jobs } from "./jobs.js";
+import { stackState, stackTab, stackTool } from "./stack.js";
+
+const LEFT = 84, GAP = 8, CARD = 32, TOP = 8, PLUS = 92, ASKED = 104, GEAR = 30, LEAST = 190, MOST = 440; // LEFT clears the window buttons
+const HEADER = "#15171C"; // darker than anything in the theme: the row that picks the worktree stands above the windows showing it
+const STATUS = { working: "working", blocked: "blocked", done: "done", idle: "idle" };
+
+const short = text => text.length > 160 ? text.slice(0, 160).replace(/\s+\S*$/, "") + "…" : text;
+
+export class Strip {
+  init(_props, cx) {
+    this.width = 1200;
+    this.offset = 0;
+    this.error = null;
+    if (checking()) return;
+    this.jobs = new Jobs(cx => this.reread(cx));
+    cx.timer.every(150, cx => this.jobs.tick(cx));
+    this.loadConfig(cx).then(() => { this.local(cx); this.remote(cx); if (shared("canopy.config")?.repos?.length === 0) openSetup(); });
+    cx.timer.every(5000, cx => this.local(cx));
+    cx.timer.every(5000, cx => { if (Date.now() >= (this.due ?? Infinity)) this.remote(cx); });
+    cx.timer.every(5000, cx => this.jira(cx));
+    cx.timer.every(1000, cx => this.stacks(cx));
+    this.was = new Map();
+    cx.timer.every(1000, () => this.chats());
+    this.asked = shared("canopy.refresh");
+    cx.timer.every(300, cx => {
+      const asked = shared("canopy.refresh");
+      if (asked !== this.asked) { this.asked = asked; this.remote(cx); this.jira(cx, true); }
+    });
+    setShared("canopy.jira", { asking: false, error: null }); // a lookup that was cut off by closing Herdr
+    setShared("canopy.looking", false);
+  }
+
+  async loadConfig() {
+    try {
+      let text = await readTextFile(CONFIG());
+      if (text === null) {
+        text = await readTextFile(`${HERE()}/config.default.json`);
+        await writeTextFile(CONFIG(), text, null);
+      }
+      if (text !== this.configText) setShared("canopy.config", JSON.parse(text));
+      this.configText = text;
+      this.configError = null;
+    } catch (e) { this.configError = `canopy.json: ${e.message ?? e}`; }
+  }
+
+  async ask(mode, ...more) {
+    const r = await exec(PYTHON, [`${HERE()}/status.py`, mode, CONFIG(), DATA(), ...more], { timeout: 90000 });
+    if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `status.py ${mode} failed`);
+    return JSON.parse(r.stdout);
+  }
+
+  local(cx) { if (!this.reading) cx.spawn(cx => this.read(cx)); }
+  /** Reads now, for sure from after this call. */
+  async reread(cx) { while (this.reading) await cx.sleep(50); await this.read(cx); }
+
+  async read(cx) {
+    this.reading = true;
+    try {
+      await this.loadConfig();
+      const data = await this.ask("local"), text = JSON.stringify(data);
+      const branches = worktrees().map(w => w.branch).join("\n");
+      if (text !== this.localText) {
+        this.localText = text;
+        setShared("canopy.local", data);
+        assignColors(worktrees());
+        if (branches !== worktrees().map(w => w.branch).join("\n")) this.due = 0; // a new branch: look for its PR now
+      }
+      this.error = this.configError ?? data.repos.find(r => r.error)?.error ?? null;
+    } catch (e) { this.error = this.configError ?? String(e.message ?? e); }
+    finally { this.reading = false; cx.notify(); }
+  }
+
+  remote(cx) {
+    if (this.fetching) return;
+    this.fetching = true;
+    setShared("canopy.looking", true);
+    cx.spawn(async cx => {
+      try {
+        const { new: fresh, tickets, ...data } = await this.ask("remote");
+        if (!data.error) this.checks(prs(), data.prs);
+        if (data.tracker === "ok") this.keep(tickets, data.at);
+        // A failed look keeps the last pull requests on screen, marked as old.
+        setShared("canopy.remote", data.error ? { ...(shared("canopy.remote") ?? {}), error: data.error } : data);
+        if (!data.error && worktrees().length) keepOwners(worktrees());
+        if (fresh.length) this.tell(fresh);
+      } catch (e) { setShared("canopy.remote", { ...(shared("canopy.remote") ?? { prs: [] }), error: String(e.message ?? e) }); }
+      finally {
+        this.fetching = false;
+        setShared("canopy.looking", false);
+        this.due = Date.now() + Math.max(20, shared("canopy.config")?.poll_seconds ?? 60) * 1000;
+        cx.notify();
+      }
+    });
+  }
+
+  /** Which dev stacks run: every ten seconds, and right after one was started or stopped here. */
+  stacks(cx) {
+    const asked = shared("canopy.stacksAsk");
+    if (this.stacking || (asked === this.stackAsked && Date.now() < (this.stackDue ?? 0))) return;
+    this.stacking = true; this.stackAsked = asked;
+    cx.spawn(async cx => {
+      try { setShared("canopy.stacks", await stackTool("state")); } catch { /* the last known state stays */ }
+      finally { this.stacking = false; this.stackDue = Date.now() + 10000; cx.notify(); }
+    });
+  }
+
+  /** Tells you when a chat is finished or asks something, unless you are looking at it. A state counts once it held for two seconds. */
+  chats() {
+    const live = new Set();
+    for (const a of agents()) {
+      live.add(a.address);
+      const state = a.status === "done" ? "idle" : a.status, was = this.was.get(a.address);
+      if (!was) { this.was.set(a.address, { told: state, state, at: Date.now() }); continue; }
+      if (was.state !== state) { was.state = state; was.at = Date.now(); }
+      if (was.told === state || Date.now() - was.at < 2000) continue;
+      const before = was.told;
+      was.told = state;
+      if (state === "working" || (state === "idle" && before !== "working") || shared("canopy.config")?.notify_claude === false || (window()?.active && a.focused)) continue;
+      const w = worktrees().find(w => spaceOf(w)?.id === a.space);
+      this.banner(state === "blocked" ? `${agentName()} needs your answer` : `${agentName()} is finished`, `${w?.branch ?? a.space_name}${a.title ? `\n${short(a.title)}` : ""}`);
+    }
+    for (const address of this.was.keys()) if (!live.has(address)) this.was.delete(address);
+  }
+
+  /** Your pull requests whose checks began to fail since the last look. */
+  checks(before, now) {
+    if (shared("canopy.config")?.notify_checks === false) return;
+    for (const pr of now) {
+      const old = before.find(p => p.url === pr.url);
+      if (!old || pr.mine === false || !pr.checks?.bad || old.checks?.bad) continue;
+      const w = worktrees().find(w => w.repo === pr.repo && w.branch === pr.branch), space = w && spaceOf(w), title = `Checks fail on #${pr.number}`;
+      notify({ title, body: pr.branch, level: "error", timeout: 15000, ...(space ? { action: { name: "space.select", args: { id: space.id } } } : {}) });
+      this.banner(title, pr.branch);
+    }
+  }
+
+  banner(title, body) {
+    exec("/usr/bin/osascript", ["-e", "on run argv", "-e", 'display notification (item 2 of argv) with title (item 1 of argv) sound name "Glass"', "-e", "end run", title, body]).catch(() => null);
+  }
+
+  keep(tickets, at) { setShared("canopy.tickets", { ...(shared("canopy.tickets") ?? {}), ...Object.fromEntries(Object.entries(tickets).map(([k, v]) => [k, { ...v, at }])) }); }
+
+  /** Without a saved token, tickets come through Claude's Jira connector. That takes seconds and some of Claude's usage: all keys in
+   *  one go, and again only after `jira_minutes`, or when you press refresh. */
+  jira(cx, now = false) {
+    const state = shared("canopy.remote")?.tracker, every = Math.max(5, shared("canopy.config")?.jira_minutes ?? 15) * 60000;
+    if (state !== "login" || this.asking || (!now && Date.now() < (this.jiraDue ?? 0))) return;
+    const keys = [...new Set([...worktrees().flatMap(w => w.tickets ?? []), ...prs().flatMap(p => p.tickets ?? [])])];
+    const age = k => Date.now() - Date.parse(ticketOf(k)?.at ?? 0), old = keys.filter(k => now || age(k) > every / 2);
+    if (!old.length || !(now || old.some(k => age(k) > every))) return;
+    this.asking = true;
+    setShared("canopy.jira", { asking: true, error: null });
+    cx.spawn(async cx => {
+      let error = null;
+      try {
+        const { at, tickets } = await this.ask("tickets", ...old);
+        this.keep({ ...Object.fromEntries(old.filter(k => !ticketOf(k)).map(k => [k, { error: "Jira didn't return this ticket" }])), ...tickets }, at);
+      } catch (e) { error = String(e.message ?? e); }
+      finally {
+        this.asking = false;
+        this.jiraDue = Date.now() + (error ? every : 60000);
+        setShared("canopy.jira", { asking: false, error });
+        cx.notify();
+      }
+    });
+  }
+
+  tell(fresh) {
+    const all = worktrees(), mac = [];
+    const by = Object.values(fresh.reduce((m, e) => ({ ...m, [`${e.repo}#${e.pr}`]: [...(m[`${e.repo}#${e.pr}`] ?? []), e] }), {}));
+    for (const events of by) {
+      const e = events.at(-1), w = all.find(w => w.repo === e.repo && w.branch === e.branch), space = w && spaceOf(w, all);
+      const did = e.kind !== "review" ? "commented" : e.state === "APPROVED" ? "approved" : e.state === "CHANGES_REQUESTED" ? "asked for changes" : "reviewed";
+      const title = events.length > 1 ? `${events.length} new comments on #${e.pr}` : `${e.author} ${did} on #${e.pr}`;
+      const body = `${e.branch}\n${events.length > 1 ? `${e.author}: ` : ""}${short(e.text || e.path || "")}`;
+      notify({ title, body, level: e.state === "CHANGES_REQUESTED" ? "warning" : "info", timeout: 15000, ...(space ? { action: { name: "space.select", args: { id: space.id } } } : {}) });
+      mac.push([title, body]);
+    }
+    for (const [title, body] of mac.slice(0, 4)) this.banner(title, body);
+  }
+
+  select(w) {
+    const space = spaceOf(w);
+    if (space) run("space.select", { id: space.id }); else openWorktree(w);
+  }
+
+  /** A small badge that opens something of its own: the card under it must not get the click. */
+  badge(id, color, tip, url, ...children) {
+    return press(h_flex().id(id).flex_none().h(17).px(6).gap(4).items_center().rounded(9).bg(color + "22").text_size(10.5).font_medium().text_color(color).hover(s => s.bg(color + "44")).tooltip(tip).children(children),
+      (_e, cx) => { cx.stop_propagation(); openUrl(url); });
+  }
+
+  /** What a pull request needs, in one badge: its state's color, and how many replies wait on you. */
+  pull(pr, tickets, t) {
+    const [words, tone] = stateOf(pr), needs = needsOf(pr, tickets);
+    return this.badge(`pr-${pr.number}`, t[tone], `#${pr.number} ${pr.title}\n${words}${needs ? `, ${needs} waiting on your reply` : ""}`, pr.needs[0]?.url ?? pr.url,
+      icon("mods/canopy/pull-request.svg", 11, t[tone]), `#${pr.number}`, words);
+  }
+  /** The notification dot on a card's corner, with how many comments wait. Without a number it is only the AI tool that waits. */
+  dot(n, t) {
+    if (!n) return div().absolute().top(-5).right(-4).w(14).h(14).rounded(7).bg(t.blocked).border_2().border_color(HEADER);
+    return h_flex().absolute().top(-6).right(-5).h(18).min_w(18).px(5).items_center().justify_center().rounded(9).bg(t.blocked).border_2().border_color(HEADER)
+      .text_size(10).font_bold().text_color(t.chrome).child(n > 99 ? "99+" : String(n));
+  }
+  /** A card's place in the row. The dot sits on its corner, outside what the card itself may draw. */
+  place(x, width, needs, alert, faded, t, card) {
+    return div().absolute().left(x).top(TOP).w(width).h(CARD).opacity(faded ? 0.4 : 1).child(card).when(alert, el => el.child(this.dot(needs, t)));
+  }
+  waiting(n) { return n > 0 ? `\n${n} waiting on your reply` : ""; }
+
+  /** A worktree's dev stack: green while it serves the app. A click opens its controls. */
+  stack(w, t) {
+    const s = stackOf(w);
+    if (!s) return null;
+    const [words, tone] = stackState(s, stackTab(w)), color = t[tone];
+    return press(h_flex().id(`stack-${w.path}`).flex_none().w(18).h(18).items_center().justify_center().rounded(5).when(tone !== "dim", el => el.bg(color + "22")).hover(s => s.bg(color + "44")).tooltip(`Dev stack: ${words}`)
+      .child(icon("server", 12, color)), (_e, cx) => { cx.stop_propagation(); openStack(w); });
+  }
+
+  /** How wide a card would like to be: its branch name in full, next to what else it shows. */
+  want(branch, links, pr, rest) {
+    return Math.max(LEAST, Math.min(MOST, 46 + (branch?.length ?? 13) * 6.7 + links * 18 + (pr ? 48 + stateOf(pr)[0].length * 6 + String(pr.number).length * 6 : 0) + rest));
+  }
+
+  /** One row: the branch name as a badge in the worktree's color, its pull request, its uncommitted files. */
+  card(w, x, width, selected, t) {
+    const color = colorOf(w), owner = ownerOf(w), tickets = w.tickets ?? [], pr = prOf(w), needs = needsOf(pr, tickets), space = spaceOf(w), status = STATUS[space?.status];
+    const now = busy() ? job() : null, mine = Boolean(now) && (now.path === w.path || (now.kind === "create" && now.repo === w.repo && now.branch === w.branch)), alert = needs > 0 || status === "blocked";
+    const doing = mine ? (now.kind === "remove" ? "Removing" : "Opening") : status === "working" ? `${agentName()} is working` : null;
+    const about = [w.branch, owner && `${owner}'s work, here for your review`, ...tickets.map(k => ticketOf(k)?.summary), w.path, doing, status === "blocked" ? `${agentName()} is asking you something` : null].filter(Boolean).join("\n");
+    return this.place(x, width, needs, alert, now && !mine, t, press(h_flex().id(`wt-${w.path}`).size_full().pl(5).pr(6).gap(6).items_center().rounded(9).overflow_hidden()
+      .bg(selected ? color + "26" : t.background).when(alert, el => el.border_2().border_color(t.blocked)).when(!alert, el => el.border_1().border_color(selected ? color : t.input)).when(Boolean(owner), el => el.border_dashed())
+      .when(!now, el => el.hover(s => s.bg(selected ? color + "30" : t.hover))).tooltip(about + this.waiting(needs)), () => this.select(w))
+      .child(h_flex().min_w(0).flex_shrink_1().h(21).pl(7).pr(tickets.length ? 3 : 8).gap(6).items_center().rounded(6).overflow_hidden().bg(color + (selected ? "40" : "22"))
+        .child(doing ? icon("spinner", 11, color).spin(900) : owner ? icon(EYE, 12, color) : press(div().id(`swatch-${w.path}`).w(9).h(9).flex_none().rounded(5).bg(color).tooltip("Change color"), (_e, cx) => {
+          cx.stop_propagation();
+          const all = shared("canopy.colors") ?? {};
+          setShared("canopy.colors", { ...all, [w.path]: ((all[w.path] ?? 0) + 1) % PALETTE.length });
+        }))
+        .child(div().min_w(0).flex_shrink_1().truncate().text_size(12.5).font_semibold().text_color(selected ? t.foreground : color).child(w.main && (shared("canopy.local")?.repos ?? []).length > 1 ? `${w.repo.split("/").pop()} ${w.branch ?? ""}` : w.branch ?? "detached HEAD"))
+        .children(tickets.map(key => press(h_flex().id(`ticket-${w.path}-${key}`).flex_none().w(16).h(16).items_center().justify_center().rounded(4).hover(s => s.bg(color + "44"))
+          .tooltip(`${ticketName(key)} ${ticketOf(key)?.summary ?? ""}\nOpen in ${trackerName()}`).child(icon("mods/canopy/external.svg", 11, color)), (_e, cx) => { cx.stop_propagation(); openUrl(ticketUrl(key)); }))))
+      .when(Boolean(owner), el => el.child(div().flex_none().max_w(110).truncate().text_size(11).text_color(REVIEW).child(owner)))
+      .child(div().flex_1())
+      .when(Boolean(pr), el => el.child(this.pull(pr, tickets, t)))
+      .children([this.stack(w, t)].filter(Boolean))
+      .when(w.dirty > 0, el => el.child(div().flex_none().text_size(10.5).text_color(t.working).child(`±${w.dirty}`)))
+      .child(press(h_flex().id(`remove-${w.path}`).flex_none().w(17).h(17).items_center().justify_center().rounded(5).hover(s => s.bg(t.blocked + "44")).tooltip(w.main ? "Done with this branch…" : "Remove this worktree…")
+        .child(icon("x", 12, t.dim)), (_e, cx) => { cx.stop_propagation(); removeWorktree(w); })));
+  }
+
+  /** One of your open pull requests that isn't checked out: a click makes its worktree. */
+  ghost(pr, x, width, t) {
+    const needs = needsOf(pr, pr.tickets ?? []);
+    return this.place(x, width, needs, needs > 0, busy(), t, press(h_flex().id(`ghost-${pr.repo}-${pr.number}`).size_full().px(8).gap(6).items_center().rounded(9).overflow_hidden()
+      .when(needs > 0, el => el.border_2().border_color(t.blocked)).when(!needs, el => el.border_1().border_color(t.input)).border_dashed()
+      .hover(s => s.bg(t.hover)).tooltip(`${pr.branch}\n${pr.title}\nClick to check it out in its own worktree${this.waiting(needs)}`), () => newWorktree(pr.repo, pr.branch))
+      .child(icon("plus", 11, t.dim)).child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(pr.branch))
+      .child(this.pull(pr, pr.tickets ?? [], t)));
+  }
+
+  /** The worktree being made: it has no card of its own yet. The dialog tells the steps. */
+  coming(now, x, width, t) {
+    return h_flex().absolute().left(x).top(TOP).w(width).h(CARD).px(10).gap(6).items_center().rounded(9).overflow_hidden().bg(t.accent + "1A").border_1().border_color(t.accent)
+      .child(icon("spinner", 12, t.accent).spin(900)).child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(now.branch));
+  }
+
+  render() {
+    const t = theme(), every = worktrees(), all = [...every.filter(w => !ownerOf(w)), ...every.filter(ownerOf)], sel = current(all), asked = reviews().length, yours = reviews().filter(r => r.yours).length, repo = shared("canopy.local")?.repos?.[0]?.path;
+    const now = busy() ? job() : null, coming = now?.kind === "create" && !all.some(w => w.repo === now.repo && w.branch === now.branch) ? now : null;
+    const loose = prs().filter(p => p.mine !== false && !all.some(w => w.repo === p.repo && w.branch === p.branch) && !(coming?.repo === p.repo && coming.branch === p.branch));
+    const room = this.width - LEFT - PLUS - GEAR - GAP - (asked ? ASKED + GAP : 0) - 10 - GAP;
+    const wants = [...all.map(w => this.want(w.branch, w.tickets?.length ?? 0, prOf(w), 24 + (w.dirty > 0 ? 28 : 0) + (stackOf(w) ? 24 : 0) + (ownerOf(w) ? Math.min(110, ownerOf(w).length * 6.2) + 6 : 0))), ...loose.map(p => Math.min(300, this.want(p.branch, 0, p, 0))), ...(coming ? [this.want(coming.branch, 0, null, 0)] : [])];
+    const share = Math.min(1, (room - wants.length * GAP) / wants.reduce((sum, w) => sum + w, 0)), widths = wants.map(w => Math.max(LEAST, w * share)); // too many: all get narrower, then the row scrolls
+    const at = widths.map((_, n) => widths.slice(0, n).reduce((sum, w) => sum + w + GAP, 0)), total = widths.reduce((sum, w) => sum + w + GAP, 0);
+    const i = all.findIndex(w => w.path === sel?.path);
+    if (coming) this.offset = total - room; // the one being made is last
+    if (i >= 0 && this.shown !== sel.path) { // bring a newly selected card into view
+      this.shown = sel.path;
+      this.offset = Math.max(Math.min(this.offset, at[i]), at[i] + widths[i] + GAP - room);
+    }
+    this.offset = Math.max(0, Math.min(this.offset, total - room));
+    const empty = shared("canopy.config")?.repos?.length === 0, note = this.error ?? (empty ? "Add your repositories to start" : !all.length ? "Reading worktrees…" : null);
+    return div().id("canopy-strip").relative().size_full().overflow_hidden().bg(HEADER).border_b(1).border_color(t.input)
+      .on_size_change((size, cx) => { this.width = zoomed(size).w; cx.notify(); })
+      .on_scroll_wheel((e, cx) => { this.offset -= Math.abs(e.delta.x) > Math.abs(e.delta.y) ? e.delta.x : e.delta.y; cx.notify(); })
+      .child(div().absolute().left(LEFT).top(0).w(room).h(TOP + CARD).overflow_hidden()
+        .children(all.map((w, n) => this.card(w, at[n] - this.offset, widths[n], n === i, t)))
+        .children(loose.map((p, n) => this.ghost(p, at[all.length + n] - this.offset, widths[all.length + n], t)))
+        .when(Boolean(coming), el => el.child(this.coming(coming, at.at(-1) - this.offset, widths.at(-1), t)))
+        .when(Boolean(note), el => el.child(press(h_flex().id("strip-note").absolute().left(total).top(TOP).h(CARD).items_center().text_size(12).text_color(this.error ? t.blocked : empty ? t.accent : t.dim).child(note), () => { if (empty) openSetup(); }))))
+      .when(asked > 0, el => el.child(press(h_flex().id("reviews").absolute().right(10 + GEAR + GAP + PLUS + GAP).top(TOP).w(ASKED).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
+        .bg(REVIEW + "14").border_1().border_dashed().border_color(REVIEW + "66").text_size(12).font_medium().text_color(REVIEW).hover(s => s.bg(REVIEW + "2B")).tooltip(yours ? `${yours} of these ${yours === 1 ? "is" : "are"} assigned to you` : "Teammates' pull requests that wait for your review")
+        .child(icon(EYE, 13, REVIEW)).child(`Reviews ${asked}`), () => openReviews())
+        .when(yours > 0, el => el.child(div().absolute().top(-6).right(-5).min_w(15).h(15).px(4).rounded(8).bg(t.solid).text_size(9.5).line_height("15px").font_semibold().text_center().text_color(t.solid_foreground).child(String(yours))))))
+      .when(Boolean(repo), el => el.child(press(h_flex().id("wt-new").absolute().right(10 + GEAR + GAP).top(TOP).w(PLUS).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
+        .bg(t.accent + "1F").border_1().border_color(t.accent + "66").text_size(12).font_medium().text_color(t.accent).hover(s => s.bg(t.accent + "33")).tooltip(tracker() === "none" ? "New worktree" : "New worktree from a ticket")
+        .child(icon("plus", 14, t.accent)).child(tracker() === "none" ? "Task" : "Ticket"), () => newWorktree(sel?.repo ?? repo))))
+      .child(press(h_flex().id("setup").absolute().right(10).top(TOP).w(GEAR).h(CARD).items_center().justify_center().rounded(9).hover(s => s.bg(t.hover)).tooltip("Repositories, AI tool and sign-ins").child(icon("settings", 15, t.dim)), openSetup));
+  }
+}

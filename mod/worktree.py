@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""Canopy's new worktrees. Each call prints one JSON object.
+
+worktree.py ticket <config.json> <text> <repo>   {key, title, branch}: the ticket in a pasted link, key or text, and a branch name for it
+worktree.py create <config.json> <repo> <branch> {path, pushed, error}: the branch in its own worktree. A new branch starts at the
+                                                 latest default branch and is pushed; one that exists is checked out as it is.
+worktree.py inspect <config.json> <repo> <path>  what removing that worktree would take with it, and `seen`, which stands for that state
+worktree.py remove <config.json> <repo> <path> <seen> <discard 0|1> <drop branch 0|1>
+                                                 {branch_deleted, stashed}. Does nothing if the state is no longer the one in `seen`.
+                                                 The main checkout can't go: it is switched to the default branch, its changes stashed.
+The branch on the code host is never touched by a removal. Running create again after a failed push picks up where it stopped. Python 3.9 stdlib only.
+"""
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unicodedata
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+import issues
+import status
+from status import sh
+
+os.environ["PATH"] += ":" + os.path.expanduser("~/.local/bin")
+os.environ["GIT_TERMINAL_PROMPT"] = "0"  # nobody sees a prompt here: fail and say why
+SMALL = set("a an and are as at be by can for from has in into is it not of on or so that the their then this to we when with should add update fix make".split())
+
+
+def words_of(title):
+    """The first three telling words of a title, for a branch name."""
+    text = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().lower().replace("'", "")
+    words = re.findall(r"[a-z0-9]+", text)
+    return "-".join(([w for w in words if w not in SMALL] or words)[:3])[:40].strip("-")
+
+
+def branch_for(key, title):
+    return "-".join(filter(None, [(key or "").rpartition("#")[2], words_of(title)]))  # an issue is only its number in a branch
+
+
+def title_of(cfg, key):
+    """The ticket's title: from GitHub Issues, or from Jira with the saved token, else by asking Claude, whose Jira connector is already signed in."""
+    if status.tracker(cfg) == "github":
+        slug, _, n = key.rpartition("#")
+        issue = issues.ask(slug, [n])[1][n]
+        if not issue:
+            raise RuntimeError(f"There is no issue #{n} in {slug}")
+        return issue["title"]
+    site = (cfg.get("jira") or {}).get("site")
+    if not site:
+        return ""
+    auth = status.jira_login()
+    if auth:
+        try:
+            return status.jira_get(site, auth, f"/rest/api/3/issue/{key}?fields=summary")["fields"]["summary"]
+        except Exception:
+            pass
+    if not status.by_agent(cfg):
+        raise RuntimeError("Jira isn't connected. Open Canopy's setup to sign in")
+    host = re.sub(r"^https?://|/.*$", "", site)
+    prompt = (f"Read the Jira issue {key} on the site {host} with the Atlassian tools. Reply with only its summary field, exactly as written, "
+              "and nothing else. If you can't read it, reply NONE.")
+    out = json.loads(sh(["claude", "-p", prompt, "--model", "haiku", "--allowedTools", status.claude_tools("getJiraIssue", "getAccessibleAtlassianResources"), "--no-session-persistence", "--output-format", "json"],
+                        tempfile.gettempdir(), 60))
+    title = " ".join(str(out.get("result") or "").split())
+    return "" if out.get("is_error") or title.strip(".").upper() == "NONE" or len(title) > 300 else title
+
+
+def key_in(cfg, text, repo):
+    if status.tracker(cfg) != "github":
+        return next(iter(status.tickets_of(text, cfg)), None)
+    slug, n = issues.pasted(text)
+    home = status.place_of(repo)
+    if not n or home["host"] != "github":
+        return None
+    if slug and slug.lower() != home["slug"].lower():
+        raise RuntimeError(f"That issue is in {slug}, and this repository is {home['slug']}")
+    return f"{home['slug']}#{n}"
+
+
+def ticket(cfg, text, repo=None):
+    key = key_in(cfg, text, repo)
+    rest = re.sub(r"https?://\S+", " ", text)
+    line = next((l.strip(" :-–\t") for l in re.sub(rf"#?{re.escape(key.rpartition('#')[2])}\b" if key else "\0", " ", rest).split("\n") if re.search(r"\w", l)), "")
+    title, error = "", None
+    if key:
+        try:
+            title = title_of(cfg, key)
+        except Exception as e:
+            error = str(e)
+    title = title or line[:200]
+    return {"key": key, "title": title, "branch": branch_for(key, title), "error": error if not title else None}
+
+
+def root():
+    home = Path(__file__).resolve().parents[2]
+    where = (status.load(home / "settings.json", {}).get("worktrees") or {}).get("directory") or "~/.herdr/worktrees"
+    return Path(os.path.expanduser(where))
+
+
+def folder_of(branch):
+    return re.sub(r"[^\w.-]+", "-", unicodedata.normalize("NFC", branch)).strip("-") or "branch"
+
+
+def has(repo, ref):
+    return subprocess.run(["git", "show-ref", "--verify", "--quiet", ref], cwd=repo).returncode == 0
+
+
+def default_ref(git):
+    try:
+        return git("symbolic-ref", "--short", "refs/remotes/origin/HEAD").strip()
+    except RuntimeError:
+        return "origin/main"
+
+
+def create(repo, branch, base_dir, say=lambda step: None, existing=False):
+    git = lambda *a, cwd=repo: sh(["git", *a], cwd, 600)
+    if subprocess.run(["git", "check-ref-format", "--branch", branch], capture_output=True).returncode or branch.startswith("-"):
+        raise RuntimeError(f"“{branch}” can't be a branch name")
+    trees = status.parse_worktrees(git("worktree", "list", "--porcelain"))
+    say("Getting the latest")
+    git("fetch", "origin", "--quiet")
+    say("Checking out the files")
+    remote = f"refs/remotes/origin/{branch}"
+    there = next((w["path"] for w in trees if w["branch"] == branch), None)
+    path = there or str(Path(base_dir) / os.path.basename(trees[0]["path"]) / folder_of(branch))
+    if there:
+        pass
+    elif has(repo, f"refs/heads/{branch}"):
+        git("worktree", "add", path, branch)
+    elif has(repo, remote):
+        git("worktree", "add", "--track", "-b", branch, path, f"origin/{branch}")
+    elif existing:  # a pull request's branch: never make up an empty one with its name
+        raise RuntimeError(f"The remote has no branch “{branch}” in this repository. It may be merged, or in a fork.")
+    else:
+        git("worktree", "add", "--no-track", "-b", branch, path, default_ref(git))
+    if has(repo, remote):
+        return {"path": path, "pushed": True, "error": None}
+    say("Pushing the branch")
+    try:
+        git("push", "--quiet", "-u", "origin", f"refs/heads/{branch}:refs/heads/{branch}", cwd=path)
+    except Exception as e:
+        return {"path": path, "pushed": False, "error": str(e)}
+    return {"path": path, "pushed": True, "error": None}
+
+
+def inspect(repo, path):
+    git = lambda *a, cwd=path: sh(["git", "--no-optional-locks", *a], cwd, 120)
+    tree = next((w for w in status.parse_worktrees(git("worktree", "list", "--porcelain", cwd=repo)) if w["path"] == path), None)
+    if not tree:
+        raise RuntimeError("That worktree is already gone")
+    head, branch = git("rev-parse", "HEAD").strip(), tree["branch"]
+    changes = git("status", "--porcelain", "--no-renames", "--untracked-files=all")
+    # On a branch: commits the remote doesn't have. Without one: commits nothing else holds.
+    only_here = int(git("rev-list", "--count", "HEAD", "--not", "--remotes", *([] if branch else ["--branches"])))
+    return {"main": tree["main"], "branch": branch, "default": default_ref(git).split("/", 1)[-1],
+            "files": [l for l in changes.split("\n") if l], "commits": only_here,
+            "seen": hashlib.sha1("\0".join([head, branch or "", changes]).encode()).hexdigest()}
+
+
+def remove(repo, path, seen, discard=False, drop_branch=False):
+    git = lambda *a, cwd=repo: sh(["git", *a], cwd, 600)
+    now = inspect(repo, path)
+    branch, stashed = now["branch"], None
+    if now["seen"] != seen:
+        raise RuntimeError("Something changed in this worktree since you looked. Check it again.")
+    if now["main"]:
+        if branch == now["default"]:
+            raise RuntimeError(f"It is on {branch} already")
+        if not branch and now["commits"]:
+            raise RuntimeError("It has commits that are on no branch. Give them a branch first.")
+        if now["files"]:
+            stashed = f"canopy: {branch or 'detached HEAD'}"
+            git("stash", "push", "--quiet", "--include-untracked", "-m", stashed)
+        try:
+            git("switch", "--quiet", now["default"])
+        except Exception:
+            if stashed:
+                git("stash", "pop", "--quiet", "--index")
+            raise
+    else:
+        lost = bool(now["files"]) or (not branch and now["commits"] > 0)
+        if lost and not discard:
+            raise RuntimeError("It has work that exists nowhere else")
+        git("worktree", "remove", *(["--force"] if now["files"] else []), path)
+    gone = False
+    if drop_branch and branch and branch != now["default"] and not now["commits"]:
+        try:
+            git("branch", "--quiet", "-D", branch)
+            gone = True
+        except RuntimeError:
+            pass  # checked out somewhere else: it stays
+    return {"branch_deleted": gone, "stashed": stashed}
+
+
+def main():
+    mode, config, *args = sys.argv[1:]
+    cfg = status.config(config)
+    try:
+        if mode == "ticket":
+            out = ticket(cfg, *args[:2])
+        elif mode == "create":
+            steps = Path(config).parent / "canopy-data" / "step"  # what the window shows meanwhile
+            steps.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            out = create(args[0], args[1], root(), steps.write_text, "existing" in args[2:])
+        elif mode == "inspect":
+            out = inspect(args[0], args[1])
+        else:
+            out = remove(args[0], args[1], args[2], args[3] == "1", args[4] == "1")
+        print(json.dumps(out))
+    except RuntimeError as e:
+        raise SystemExit(str(e))
+
+
+if __name__ == "__main__":
+    main()

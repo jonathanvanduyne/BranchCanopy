@@ -1,0 +1,140 @@
+// The slow things: making, opening and removing a worktree. One at a time, run by the strip, which is always there;
+// what is going on is shared as `canopy.job`, and every dialog and card only shows that.
+import { div } from "gpui-kit";
+import { h_flex, v_flex } from "gpui-base";
+import { agents, closeOverlay, exec, notify, panes, props, readTextFile, run, setShared, shared, spaces, theme } from "herdr";
+import { CONFIG, DATA, HERE, PYTHON, agentName, busy, colorOf, holding, icon, job, press, spaceOf, stackOf, worktrees } from "./data.js";
+import { stopStack } from "./stack.js";
+
+export async function ask(...args) {
+  const r = await exec(PYTHON, [`${HERE()}/worktree.py`, args[0], CONFIG(), ...args.slice(1)], { timeout: 600000 });
+  if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || "That didn't work");
+  return JSON.parse(r.stdout);
+}
+
+/** The spaces that were made in a worktree. One that only walked into it is somebody else's. */
+export const madeIn = (path, all = worktrees()) => spaces().filter(s => !s.machine && holding(s.folder, all)?.path === path);
+
+export class Jobs {
+  constructor(reread) { this.reread = reread; this.mine = null; }
+
+  tick(cx) {
+    const j = job();
+    if (!busy() || j.id === this.mine) return;
+    // Not started by this copy: it was running when Canopy was reloaded or Herdr quit.
+    if (j.state === "running" || Date.now() - j.at > 10000) return this.fail(j, "This was interrupted. Try it again.");
+    this.mine = j.id;
+    setShared("canopy.job", { ...j, state: "running" });
+    cx.spawn(async cx => {
+      try { await this[j.kind](j, cx); setShared("canopy.job", null); }
+      catch (e) { this.fail(job() ?? j, String(e.message ?? e), e.made); }
+    });
+  }
+
+  fail({ argv: _prompt, ...j }, error, made = null) {
+    setShared("canopy.job", { ...j, state: "failed", error, made });
+    notify({ title: `Couldn't ${j.kind} ${j.name ?? "the worktree"}`, body: error, level: "error", timeout: 15000 });
+  }
+
+  say(step) {
+    const j = job();
+    if (step && j.steps.at(-1) !== step) setShared("canopy.job", { ...j, steps: [...j.steps, step] });
+  }
+
+  async create(j, cx) {
+    // worktree.py writes the step it is at next to its data.
+    const file = `${DATA()}/step`, before = await readTextFile(file).catch(() => null);
+    let over = false, moved = false;
+    this.say("Getting the latest");
+    const work = ask("create", j.repo, j.branch, ...(j.existing ? ["existing"] : [])).finally(() => { over = true; });
+    work.catch(() => null);
+    while (!over) {
+      await cx.sleep(200);
+      const step = await readTextFile(file).catch(() => null);
+      moved ||= step !== before || step === "Getting the latest"; // what the last run left there says nothing
+      if (moved && !over) this.say(step);
+    }
+    const made = await work;
+    if (!made.pushed) {
+      await this.reread(cx);
+      throw Object.assign(new Error(`The worktree is ready, but the branch isn't pushed yet: ${made.error}`), { made: made.path });
+    }
+    await this.open({ ...j, path: made.path }, cx);
+  }
+
+  /** Over when the window shows it: the agent is up, and the files are listed. */
+  async open(j, cx) {
+    this.say(`Starting ${agentName()}`);
+    await this.reread(cx); // so its card and color are there first
+    const w = worktrees().find(w => w.path === j.path);
+    if (!w) throw new Error("Its folder is no longer a worktree of this repository");
+    setShared("canopy.job", { ...job(), path: j.path });
+    const there = spaceOf(w);
+    if (there) run("space.select", { id: there.id });
+    else run("space.new", { name: j.name, folder: j.path, argv: j.argv, focus: true });
+    for (const until = Date.now() + 20000; Date.now() < until; await cx.sleep(150)) {
+      const space = spaceOf(w), tabs = new Set(space?.tabs.map(t => t.id)), up = agents().some(a => a.space === space?.id) || panes().some(p => tabs.has(p.tab) && p.program?.agent);
+      if (up) this.say("Loading the files");
+      if (up && shared("canopy.git")?.folder === j.path) return;
+    }
+    // A slow agent isn't an error: its terminal is on screen, and it may be asking something.
+    if (!spaceOf(w)) throw new Error("Herdr didn't open a space for it");
+  }
+
+  async remove(j, cx) {
+    this.say("Checking it once more");
+    if ((await ask("inspect", j.repo, j.path)).seen !== j.seen) throw new Error("Something changed in this worktree since you looked. Check it again.");
+    if (!j.main && stackOf({ path: j.path })?.running) {
+      this.say("Stopping its dev stack");
+      await stopStack({ path: j.path });
+    }
+    const open = madeIn(j.path);
+    if (open.length) {
+      this.say("Closing its chats and terminals");
+      for (const s of open) run("space.close", { id: s.id, confirmed: true });
+      for (const until = Date.now() + 8000; madeIn(j.path).length && Date.now() < until;) await cx.sleep(100);
+      if (madeIn(j.path).length) throw new Error("Its terminals didn't close, so nothing was removed");
+    }
+    this.say(j.main ? `Switching to ${j.to}` : "Deleting the folder");
+    const done = await ask("remove", j.repo, j.path, j.seen, j.discard ? "1" : "0", j.drop ? "1" : "0");
+    if (!j.main) {
+      const { [j.path]: _free, ...colors } = shared("canopy.colors") ?? {};
+      setShared("canopy.colors", colors);
+    }
+    await this.reread(cx);
+    notify({
+      title: j.main ? `The main checkout is on ${j.to}` : `Removed ${j.name}`, level: "success",
+      body: [done.stashed && `Your changes are in the stash “${done.stashed}”.`, done.branch_deleted ? "The local branch is deleted too." : j.name && "The local branch is still there."].filter(Boolean).join(" "),
+    });
+  }
+}
+
+/** How far the job is: what is done, and what it does now. */
+export function progress(t) {
+  const j = job(), steps = j?.steps.length ? j.steps : ["Starting"];
+  return v_flex().flex_none().gap(8)
+    .child(div().truncate().text_size(13).font_semibold().text_color(t.foreground).child(j?.name ?? ""))
+    .children(steps.map((step, n) => h_flex().h(20).gap(8).items_center().text_size(12.5).text_color(n === steps.length - 1 ? t.foreground : t.dim)
+      .child(n === steps.length - 1 ? icon("spinner", 14, t.accent).spin(900) : icon("circle-check", 14, t.done)).child(n === steps.length - 1 ? `${step}…` : step)))
+    .child(div().text_size(11.5).text_color(t.dim).child("The rest of the window is locked until this is done."));
+}
+
+/** The dialog over a worktree that is being opened. Gone when it's done. */
+export class Progress {
+  init(_props, cx) {
+    this.handle = cx.focus_handle();
+    if (!props()?.overlay) return;
+    this.handle.focus();
+    this.id = job()?.id;
+    cx.timer.every(150, () => { if (job()?.id !== this.id) this.close(); });
+  }
+  close() { closeOverlay(props().overlay); }
+  render() {
+    const t = theme(), j = job(), failed = j?.state === "failed", w = worktrees().find(w => w.path === j?.path);
+    return v_flex().id("canopy-progress").track_focus(this.handle).size_full().p(18).gap(12).bg(t.popover).text_size(13).text_color(t.foreground)
+      .on_key_down((e, cx) => { if (!busy() && e.key === "escape") this.close(); cx.stop_propagation(); })
+      .child(h_flex().flex_none().gap(8).items_center().child(div().w(9).h(9).rounded(5).bg(w ? colorOf(w) : t.accent)).child(div().text_size(14).font_semibold().child(failed ? "Couldn't open it" : "Opening worktree")))
+      .child(failed ? div().text_size(12).text_color(t.blocked).child(j.error ?? "") : progress(t))
+      .when(failed, el => el.child(div().flex_1()).child(h_flex().justify_end().child(press(h_flex().id("progress-close").h(30).px(14).items_center().rounded(8).bg(t.raised).text_size(12.5).child("Close"), () => this.close()))));
+  }
+}
