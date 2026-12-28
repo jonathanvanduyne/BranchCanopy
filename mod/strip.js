@@ -150,7 +150,7 @@ export class Strip {
   }
 
   banner(title, body) {
-    exec("/usr/bin/osascript", ["-e", "on run argv", "-e", 'display notification (item 2 of argv) with title (item 1 of argv) sound name "Glass"', "-e", "end run", title, body]).catch(() => null);
+    exec("/usr/bin/osascript", ["-e", "on run argv", "-e", 'display notification (item 2 of argv) with title (item 1 of argv) sound name "Glass"', "-e", "end run", "--", title, body]).catch(() => null);
   }
 
   keep(tickets, at) { setShared("canopy.tickets", { ...(shared("canopy.tickets") ?? {}), ...Object.fromEntries(Object.entries(tickets).map(([k, v]) => [k, { ...v, at }])) }); }
