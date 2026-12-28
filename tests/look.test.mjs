@@ -1,16 +1,13 @@
 // Run: node --test tests/*.mjs
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import test from "node:test";
 import { mergeLook } from "../mod/look.js";
+import { TALK, openIn, promptFor } from "../mod/todo.js";
 
-const source = fs.readFileSync(new URL("../mod/todo.js", import.meta.url), "utf8")
-  .replace(/^import .*$/m, "const prPage = () => '', ticketName = k => k, ticketOf = k => globalThis.tickets?.[k], ticketUrl = () => '';");
-const { TALK, openOn } = await import("data:text/javascript," + encodeURIComponent(source));
 const COLORS = { blocked: "red", working: "yellow", accent: "blue" };
 const comment = { id: "c1", kind: "thread", author: "sam", text: "rename this", url: "u", at: "2026-12-28", path: "a.ts", line: 3 };
 const pull = more => ({ number: 1, mine: true, needs: [], unresolved: [], checks: {}, reviewers: [{ name: "x", state: "ASKED" }], tickets: [], base: "main", ...more });
-const badge = (pr, own = []) => { const { count, color, words } = openOn(pr, own, COLORS); return { count, color, words }; };
+const badge = (pr, tickets = []) => { const { count, color, words } = openIn(pr, tickets, () => "", COLORS); return { count, color, words }; };
 
 test("a comment that waits for a reply counts once, in the color of comments", () => {
   assert.deepEqual(badge(pull({ needs: [comment], unresolved: [comment] })), { count: 1, color: TALK, words: "1 unresolved comment" });
@@ -23,8 +20,12 @@ test("only something to do keeps the to-do's color", () => {
   assert.equal(badge(pull()).count, 0);
 });
 test("a ticket's comment counts once too", () => {
-  globalThis.tickets = { "AB-1": { needs: [{ ...comment, id: "j1" }], status: "In Progress" } };
-  assert.equal(badge(pull(), ["AB-1"]).count, 1);
+  assert.equal(badge(pull(), [["AB-1", { needs: [{ ...comment, id: "j1" }], status: "In Progress" }]]).count, 1);
+});
+test("the AI tool never changes code on a teammate's branch", () => {
+  const { rows } = openIn(pull({ mine: false, author: "sam", asked: true, url: "u" }), [], () => "", COLORS);
+  assert.deepEqual(rows.map(r => r.id), ["review-it"]);
+  assert.match(promptFor(rows[0], { number: 1, author: "sam" }), /change no code here/);
 });
 test("a repository that failed keeps its last pull requests, the others are renewed", () => {
   const before = { me: "me", prs: [{ repo: "/a", number: 1 }, { repo: "/b", number: 2 }], reviews: [{ repo: "/a", number: 3 }] };

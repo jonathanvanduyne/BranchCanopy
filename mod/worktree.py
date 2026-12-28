@@ -11,6 +11,7 @@ worktree.py remove <config.json> <repo> <path> <seen> <discard 0|1> <drop branch
 The branch on the code host is never touched by a removal. Running create again after a failed push picks up where it stopped. Python 3.9 stdlib only.
 """
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -115,6 +116,13 @@ def folder_of(branch):
     return re.sub(r"[^\w.-]+", "-", unicodedata.normalize("NFC", branch)).strip("-") or "branch"
 
 
+def free_path(path, trees):
+    """`path`, or the first of path-2, path-3… when that folder is taken: two branch names can give the same one."""
+    known = {os.path.realpath(w["path"]) for w in trees}
+    free = lambda p: os.path.realpath(p) not in known and (not os.path.lexists(p) or os.path.isdir(p) and not os.listdir(p))
+    return next(p for p in itertools.chain([path], (f"{path}-{n}" for n in itertools.count(2))) if free(p))
+
+
 def has(repo, ref):
     return subprocess.run(["git", "show-ref", "--verify", "--quiet", ref], cwd=repo).returncode == 0
 
@@ -144,7 +152,7 @@ def create(repo, branch, base_dir, say=lambda step: None, existing=False):
     say("Checking out the files")
     remote = f"refs/remotes/origin/{branch}"
     there = next((w["path"] for w in trees if w["branch"] == branch), None)
-    path = there or str(Path(base_dir) / os.path.basename(trees[0]["path"]) / folder_of(branch))
+    path = there or free_path(str(Path(base_dir) / os.path.basename(trees[0]["path"]) / folder_of(branch)), trees)
     if there:
         pass
     elif has(repo, f"refs/heads/{branch}"):

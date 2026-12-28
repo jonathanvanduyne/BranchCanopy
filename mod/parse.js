@@ -1,0 +1,62 @@
+// Reads what git prints, and finds paths by name. Without Herdr's modules, so that Node can test it.
+
+export const MAX_HITS = 2000, PER_FILE = 200, MAX_LINE = 2000;
+
+/** `git status --porcelain=v1 -z --no-renames` and `git diff --numstat -z` as [{path, status, fresh, conflict, staged,
+ *  unstaged, add, del, binary}]. A file can be both staged and unstaged; one with a conflict is neither until it is resolved. */
+export function parseStatus(status, numstat) {
+  const stats = {};
+  for (const entry of numstat.split("\0")) {
+    const [add, del, ...path] = entry.split("\t");
+    if (path.length) stats[path.join("\t")] = { add: Number(add) || 0, del: Number(del) || 0, binary: add === "-" };
+  }
+  return status.split("\0").filter(Boolean).map(entry => {
+    const xy = entry.slice(0, 2), path = entry.slice(3), fresh = xy === "??";
+    const letter = xy.includes("U") || xy === "AA" || xy === "DD" ? "U" : xy.includes("D") ? "D" : fresh || xy.includes("A") ? "A" : "M";
+    const conflict = letter === "U", staged = !conflict && !" ?".includes(xy[0]), unstaged = !conflict && xy[1] !== " ";
+    return { path, status: letter, fresh, conflict, staged, unstaged, ...(stats[path] ?? { add: 0, del: 0, binary: false }) };
+  });
+}
+
+/** `git grep -z -n` output as {files: [{path, hits: [{line, text}], more}], count}. `more`: git stopped at PER_FILE, so the file may hold more. */
+export function parseHits(out) {
+  const files = new Map();
+  let count = 0;
+  for (const row of out.split("\n")) {
+    const [path, line, ...text] = row.split("\0");
+    if (!text.length || count >= MAX_HITS) continue;
+    count++;
+    if (!files.has(path)) files.set(path, []);
+    files.get(path).push({ line: Number(line), text: text.join("").slice(0, MAX_LINE).replaceAll("\t", "    ").trim() });
+  }
+  return { files: [...files].map(([path, hits]) => ({ path, hits, more: hits.length >= PER_FILE })), count };
+}
+
+/** Tabs as spaces, up to the next fourth column. */
+export const untab = text => text.replace(/[^\t]*\t/g, s => s.slice(0, -1).padEnd((s.length - 1) - (s.length - 1) % 4 + 4));
+
+/** Unified diff lines, from the first hunk on, as rows: {kind: "@" "+" "-" " ", text, old, now}. */
+export function diffRows(lines) {
+  let old = 0, now = 0;
+  const rows = [];
+  for (const line of lines) {
+    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)/.exec(line);
+    if (hunk) { old = Number(hunk[1]); now = Number(hunk[2]); rows.push({ kind: "@", text: hunk[3].trim(), now }); continue; }
+    const kind = line[0], text = untab(line.slice(1, MAX_LINE));
+    if (kind === "+") rows.push({ kind, text, now: now++ });
+    else if (kind === "-") rows.push({ kind, text, old: old++ });
+    else if (kind === " ") rows.push({ kind, text, old: old++, now: now++ });
+  }
+  return rows;
+}
+
+/** {found, more}: the paths holding every word of `query`, hits in the file name first, then the shortest. `more`: there are more than `most`. */
+export function find(paths, query, most) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const all = paths.filter(p => { const l = p.toLowerCase(); return words.every(w => l.includes(w)); })
+    .map(p => { const name = p.slice(p.lastIndexOf("/") + 1).toLowerCase(); return [words.filter(w => name.includes(w)).length, p]; })
+    .sort((a, b) => b[0] - a[0] || a[1].length - b[1].length || a[1].localeCompare(b[1])).map(x => x[1]);
+  return { found: all.slice(0, most), more: all.length > most };
+}
+/** The folders above a path, the outermost first. */
+export const ancestors = path => path.split("/").slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join("/"));

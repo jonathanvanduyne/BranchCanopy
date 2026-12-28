@@ -3,6 +3,7 @@ import { div, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, checking, panes, run, setShared, shared, spaces, theme } from "herdr";
 import { agentName, agentOf, argv, busy, frameColor, icon, press, worktreeOf, worktrees } from "./data.js";
+import { closeTab } from "./close.js";
 
 const SHELL = "#8BD49C"; // a chat and a terminal keep their colors in the tabs and the buttons
 const WORDS = { working: "Working", blocked: "Needs you", done: "Done" };
@@ -17,6 +18,7 @@ function startAgent(space) {
 export class Chat {
   init(_props, cx) {
     if (checking()) return;
+    this.closing = new Set(); // tabs whose programs are being ended
     this.since = new Map(); // when each space was first seen shown without an agent
     this.known = null;      // the spaces that were there before this layout opened
     cx.timer.every(500, () => this.keep());
@@ -48,6 +50,16 @@ export class Chat {
     startAgent(space);
   }
 
+  close(tab, cx) {
+    if (this.closing.has(tab.id)) return;
+    this.closing.add(tab.id);
+    cx.notify();
+    cx.spawn(async cx => {
+      try { await closeTab(tab); }
+      finally { this.closing.delete(tab.id); cx.notify(); }
+    });
+  }
+
   /** Working and waiting show by color; a quiet agent needs no words. */
   tab(tab, space, agent, t) {
     const program = panes().find(p => p.tab === tab.id && p.program)?.program, tone = agent && agent.status !== "idle" ? t[agent.status] : null;
@@ -57,7 +69,8 @@ export class Chat {
       .child(program?.icon && !program.tint ? image(program.icon).w(14).h(14).flex_none() : icon(program?.icon ?? (agent ? agentOf().icon : "icons/shell.svg"), 14, agent ? agentOf().color : SHELL))
       .child(div().min_w(0).truncate().child(name))
       .when(Boolean(tone), el => el.child(h_flex().flex_none().gap(4).items_center().text_size(10.5).text_color(tone).child(div().w(6).h(6).rounded(3).bg(tone)).child(WORDS[agent.status] ?? agent.status)))
-      .when(space.tabs.length > 1, el => el.child(press(div().id(`chat-close-${tab.id}`).flex_none().hover(s => s.opacity(0.6)).tooltip("Close").child(icon("x", 12, t.dim)), (_e, cx) => { cx.stop_propagation(); run("tab.close", { id: tab.id }); })));
+      .when(space.tabs.length > 1, el => el.child(this.closing.has(tab.id) ? icon("spinner", 12, t.dim).spin(900)
+        : press(div().id(`chat-close-${tab.id}`).flex_none().hover(s => s.opacity(0.6)).tooltip("Stop what runs in it, and close it").child(icon("x", 12, t.dim)), (_e, cx) => { cx.stop_propagation(); this.close(tab, cx); })));
   }
 
   render() {

@@ -2,6 +2,10 @@
 import { svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { appHome, exec, openOverlay, panes, settings, setShared, shared, spaces } from "herdr";
+import { ago, checksOf, holding, prPage, reviewOf, stateOf, ticketName } from "./pulls.js";
+import { openIn } from "./todo.js";
+
+export { ago, checksOf, holding, prPage, reviewOf, stateOf, ticketName };
 
 export const PALETTE = ["#539AFC", "#43D08A", "#E0C285", "#C678DD", "#70E1E8", "#FF8A5C", "#F0719B", "#A3BE5C", "#9A8CFF", "#D0A98F"];
 export const PYTHON = "/usr/bin/python3";
@@ -9,13 +13,8 @@ export const HERE = () => `${appHome()}/mods/canopy`;
 export const DATA = () => `${appHome()}/canopy-data`;
 export const CONFIG = () => `${appHome()}/canopy.json`;
 
-const inside = (p, dir) => p === dir || p.startsWith(dir + "/");
-
 /** Every worktree of every configured repo, with its repo's path. */
 export const worktrees = () => (shared("canopy.local")?.repos ?? []).flatMap(r => r.worktrees.map(w => ({ ...w, repo: r.path })));
-
-/** The worktree a folder is in (the deepest wins: worktrees may sit inside the main checkout). */
-export const holding = (folder, all) => all.filter(w => folder && inside(folder, w.path)).sort((a, b) => b.path.length - a.path.length)[0] ?? null;
 
 /** A space belongs to the worktree it was made in, else to where its first terminal is now. */
 export function worktreeOf(space, all, live = panes()) {
@@ -65,14 +64,18 @@ export const tracker = () => { const c = shared("canopy.config"); return ["jira"
 export const trackerName = () => ({ github: "GitHub", azure: "Azure DevOps" })[tracker()] ?? "Jira";
 /** What it calls a ticket. */
 export const ticketWord = () => ({ github: "GitHub issue", azure: "Azure DevOps work item", none: "Task" })[tracker()] ?? "Jira ticket";
-export const ticketName = key => key.includes("#") ? key.slice(key.indexOf("#")) : key;
 export const ticketUrl = key => key.includes("#") ? tracker() === "azure" ? `https://dev.azure.com/${key.slice(0, key.lastIndexOf("#")).split("/").map(encodeURIComponent).join("/")}/_workitems/edit/${key.slice(key.lastIndexOf("#") + 1)}` : `https://github.com/${key.replace("#", "/issues/")}` : `${(shared("canopy.config")?.jira?.site ?? "").replace(/\/$/, "")}/browse/${key}`;
 
 /** The code host of a repo, as people call it. */
 export const HOSTS = { github: "GitHub", azure: "Azure DevOps" };
 export const hostName = repo => HOSTS[shared("canopy.local")?.repos?.find(r => r.path === repo)?.host] ?? "the remote";
-/** A pull request's own pages. Azure DevOps shows its checks and conflicts on the first one. */
-export const prPage = (pr, page) => pr.host !== "azure" ? `${pr.url}/${page}` : page === "files" ? `${pr.url}?_a=files` : pr.url;
+/** Is it on its repository's default branch? A clone may not know which that is: then main and master count. */
+export function isDefault(w) {
+  const name = shared("canopy.local")?.repos?.find(r => r.path === w.repo)?.default;
+  return name ? w.branch === name : /^(main|master)$/.test(w.branch ?? "");
+}
+/** What is open on a branch with these tickets, and with the ones of its pull request: see `openIn`. */
+export const openOn = (pr, own, t) => openIn(pr, [...new Set([...own, ...(pr?.tickets ?? [])])].map(k => [k, ticketOf(k)]).filter(([, k]) => k), ticketUrl, t);
 
 /** Opens a web page in the default browser. Nothing but http(s) gets through: links come from pull requests and tickets. */
 export function openUrl(url) {
@@ -97,7 +100,7 @@ export const removeWorktree = w => openOverlay({ mod: "canopy", kind: "dialog", 
 
 /** What is known about a worktree's dev stack (stack.py), or null when it can't have one. */
 export const stackOf = w => shared("canopy.stacks")?.stacks?.[w?.path] ?? null;
-export const openStack = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 500, height: 640, props: { part: "stack", path: w.path } });
+export const openStack = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 520, height: 640, props: { part: "stack", path: w.path } });
 
 export const openReviews = () => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 760, height: 560, props: { part: "reviews" } });
 
@@ -132,30 +135,7 @@ export function keepDraft(full, draft) {
   if (draft ? before?.text !== draft.text || before.base !== draft.base : before) setShared("canopy.drafts", draft ? { ...rest, [full]: draft } : rest);
 }
 
-const VERDICT = { APPROVED: ["Approved", "done"], CHANGES_REQUESTED: ["Changes requested", "blocked"], REVIEW_REQUIRED: ["Needs review", "accent"] };
-const CI = { SUCCESS: ["Checks pass", "done"], FAILURE: ["Checks fail", "blocked"], ERROR: ["Checks fail", "blocked"], PENDING: ["Checks running", "working"], EXPECTED: ["Checks running", "working"] };
-/** Once everyone who asked for changes is asked to look again, it's their turn: the code host keeps saying "changes requested". */
-export function reviewOf(pr) {
-  const again = pr.reviewers?.some(r => r.state === "AGAIN") && !pr.reviewers.some(r => r.state === "CHANGES_REQUESTED");
-  return pr.review === "CHANGES_REQUESTED" && again ? ["In review again", "accent"] : VERDICT[pr.review] ?? ["No review yet", "muted"];
-}
-export const checksOf = pr => CI[pr.ci] ?? ["No checks", "muted"];
-/** The one thing to know about a pull request, as [words, theme color]: what blocks it first. */
-export function stateOf(pr) {
-  if (pr.conflict) return ["Conflicts", "blocked"];
-  if (checksOf(pr)[1] === "blocked") return checksOf(pr);
-  if (pr.review === "CHANGES_REQUESTED") return reviewOf(pr);
-  if (pr.draft) return ["Draft", "muted"];
-  if (checksOf(pr)[1] === "working") return checksOf(pr);
-  return pr.review ? reviewOf(pr) : ["Open", "accent"];
-}
-
 export const zoomed = size => ({ w: size.width / (settings().zoom || 1), h: size.height / (settings().zoom || 1) });
-
-export function ago(iso) {
-  const m = Math.max(0, (Date.now() - Date.parse(iso)) / 60000);
-  return m < 1 ? "now" : m < 60 ? `${Math.floor(m)}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
-}
 
 export const chip = (text, color, t) => h_flex().flex_none().h(18).px(6).items_center().rounded(5).bg(color + "22").text_size(10.5).text_color(color).whitespace_nowrap().child(text);
 /** A clickable that never starts a window drag or a text selection, and does nothing while a worktree is being opened or removed. */

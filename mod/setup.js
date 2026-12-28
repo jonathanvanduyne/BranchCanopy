@@ -11,7 +11,7 @@ const ACCENT = "#B794F6";
 export class Setup {
   init(_props, cx) {
     this.handle = cx.focus_handle();
-    this.state = null; this.error = null; this.busy = null; this.changes = 0;
+    this.state = null; this.error = null; this.busy = null; this.changes = 0; this.queue = [];
     this.site = InputState.new({ placeholder: "yourcompany.atlassian.net", value: "" });
     this.project = InputState.new({ placeholder: "dev.azure.com/organization/project", value: "" });
     this.other = InputState.new({ placeholder: "The command that starts it", value: "" });
@@ -29,7 +29,11 @@ export class Setup {
     this.look(cx);
     cx.timer.every(3000, cx => this.look(cx)); // a sign-in in the terminal shows here by itself
   }
-  close() { setShared("canopy.refresh", Date.now()); closeOverlay(props().overlay); }
+  /** What was changed last is saved first. */
+  close() {
+    if (this.busy && this.queue.length) { this.closing = true; return; }
+    setShared("canopy.refresh", Date.now()); closeOverlay(props().overlay);
+  }
 
   async tool(mode, ...args) {
     const r = await exec(PYTHON, [`${HERE()}/setup.py`, mode, CONFIG(), DATA(), ...args], { timeout: 900000 });
@@ -55,10 +59,16 @@ export class Setup {
     setShared("canopy.config", JSON.parse(text));
   }
 
-  /** Changes a setting, or opens a sign-in. `busy` names what it waits for. */
+  /** Changes a setting, or opens a sign-in. `busy` names what it waits for. One at a time: what is asked meanwhile comes after it. */
   act(cx, busy, mode, ...args) {
-    if (this.busy) return;
-    this.busy = busy; this.error = null; this.changes++;
+    const step = [busy, mode, ...args], same = other => other.join("\0") === step.join("\0");
+    if (!this.busy) { this.error = null; return this.work(cx, step); }
+    if (mode === "set") this.queue = this.queue.filter(q => !(q[1] === "set" && q[2] === args[0])); // only its last value counts
+    if (!same(this.running) && !this.queue.some(same)) this.queue.push(step);
+  }
+  work(cx, step) {
+    const [busy, mode, ...args] = step;
+    this.busy = busy; this.running = step; this.changes++;
     cx.notify();
     cx.spawn(async cx => {
       try {
@@ -66,7 +76,14 @@ export class Setup {
         await this.reread();
         if (mode === "open") notify({ title: "Continue in the Terminal window", body: "Canopy notices by itself when you are signed in.", timeout: 8000 });
       } catch (e) { this.error = String(e.message ?? e); }
-      finally { this.busy = null; cx.notify(); }
+      finally {
+        const next = this.queue.shift();
+        this.busy = null;
+        if (next) this.work(cx, next);
+        else if (this.closing && !this.error) this.close();
+        else this.closing = false;
+        cx.notify();
+      }
     });
   }
   saveSite(cx) {

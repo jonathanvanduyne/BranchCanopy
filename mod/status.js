@@ -3,8 +3,8 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { notify, setShared, shared, theme } from "herdr";
-import { EYE, HOSTS, REVIEW, agentName, agentOf, ago, checksOf, chip, current, frameColor, hostName, icon, openSetup, openUrl, ownerOf, press, prOf, prPage, reviewOf, ticketName, ticketOf, ticketUrl, tracker, trackerName, zoomed } from "./data.js";
-import { TALK, openOn, promptFor, todoColor } from "./todo.js";
+import { EYE, HOSTS, REVIEW, agentName, agentOf, ago, checksOf, chip, current, frameColor, hostName, icon, isDefault, openOn, openSetup, openUrl, ownerOf, press, prOf, prPage, reviewOf, ticketName, ticketOf, ticketUrl, tracker, trackerName, zoomed } from "./data.js";
+import { TALK, promptFor, todoColor } from "./todo.js";
 import { askAgent, fixConflicts, openPr } from "./work.js";
 
 const TICKET = "#4C9AFF", PULL = "#B794F6"; // where a line comes from keeps its color everywhere in the island
@@ -202,7 +202,7 @@ export class Status {
       .child((this.narrow ? v_flex() : h_flex()).flex_none().p(8).pb(6).gap(8)
         .when(tracker() !== "none", el => el.child(keys.length ? this.ticket(keys, t) : this.empty("no-ticket", "file-text", `${unplaced ? "No Azure DevOps project" : `No ${{ github: "issue number", azure: "work item number" }[tracker()] ?? "Jira ticket"} in the branch name`}`, unplaced ? "Set it" : "", unplaced ? openSetup : null, t)))
         .child(pr ? this.pull(pr, t) : !data ? this.empty("no-pr", PR, "Loading…", "", null, t)
-          : this.empty("no-pr", PR, "No open pull request", "Open one", sel.branch && !/^(main|master)$/.test(sel.branch) ? () => openPr(sel) : null, t)))
+          : this.empty("no-pr", PR, "No open pull request", "Open one", sel.branch && !isDefault(sel) ? () => openPr(sel) : null, t)))
       .child(h_flex().flex_none().h(32).px(8).gap(2).items_center().border_b(1).border_color(t.input)
         .child(pick("details", "Details", 0, t.dim)).child(pick("todo", "To do", rows.length, todoColor(rows, t))).child(pick("talk", "Unresolved comments", open.length, TALK))
         .child(div().flex_1())

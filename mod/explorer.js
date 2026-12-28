@@ -4,6 +4,7 @@ import { Input, InputState, Scrollbar, VirtualListScrollHandle, h_flex, v_flex, 
 import { checking, exec, setShared, shared, theme } from "herdr";
 import { MARK, drafts, frameColor, icon, openFile, opened, press, zoomed } from "./data.js";
 import { Repo, git } from "./git.js";
+import { ancestors, find } from "./parse.js";
 import { Search } from "./search.js";
 import { ROW, Source, pathRow } from "./source.js";
 
@@ -17,17 +18,9 @@ async function directory(path) {
   if (r.code !== 0) throw new Error(r.stderr || "Cannot list this folder");
   const fields = r.stdout.split("\0"), out = [];
   for (let i = 0; i + 1 < fields.length && out.length < PER_FOLDER; i += 2) out.push({ name: fields[i + 1], dir: fields[i] === "d" });
+  if (fields.length > 2 * PER_FOLDER + 1) out.more = true;
   return out.sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
 }
-
-/** The paths holding every word of `query`: hits in the file name first, then the shortest. */
-export function find(paths, query) {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  return paths.filter(p => { const l = p.toLowerCase(); return words.every(w => l.includes(w)); })
-    .map(p => { const name = p.slice(p.lastIndexOf("/") + 1).toLowerCase(); return [words.filter(w => name.includes(w)).length, p]; })
-    .sort((a, b) => b[0] - a[0] || a[1].length - b[1].length || a[1].localeCompare(b[1])).slice(0, FOUND).map(x => x[1]);
-}
-const ancestors = path => path.split("/").slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join("/"));
 
 export class Explorer {
   init(_props, cx) {
@@ -111,7 +104,7 @@ export class Explorer {
   look(cx) {
     const query = this.filter.value().trim(), folder = this.folder;
     if (!query) { this.found = null; return; }
-    if (this.paths) { this.found = find(this.paths, query); return; }
+    if (this.paths) { ({ found: this.found, more: this.more } = find(this.paths, query, FOUND)); return; }
     if (this.listing) return;
     this.listing = true;
     cx.spawn(async cx => {
@@ -126,11 +119,13 @@ export class Explorer {
   }
 
   rows(prefix = "", depth = 0, out = []) {
-    for (const e of this.entries.get(prefix) ?? []) {
+    const list = this.entries.get(prefix) ?? [];
+    for (const e of list) {
       const path = prefix ? `${prefix}/${e.name}` : e.name;
       out.push({ path, name: e.name, dir: e.dir, depth });
       if (e.dir && this.folders.has(path) && depth < 40) this.rows(path, depth + 1, out);
     }
+    if (list.more) out.push({ path: `${prefix}/\0more`, note: `Only ${PER_FOLDER} of its entries are shown`, depth });
     return out;
   }
 
@@ -156,7 +151,7 @@ export class Explorer {
       .when(Boolean(unsaved[`${this.root}/${path}`]), el => el.child(div().w(7).h(7).rounded(4).bg(t.foreground))).child(changed.get(path) ?? "");
     const body = this.found
       ? this.list("explorer-found", this.found, path => pathRow(path, t, shown).child(letter(path)), path => this.open(path))
-      : this.list("explorer-tree", this.rows(), r => h_flex().id(`file-${r.path}`).relative().cursor_pointer().w_full().h(ROW).pl(10 + r.depth * 14).pr(12).gap(6).items_center().text_size(12.5)
+      : this.list("explorer-tree", this.rows(), r => r.note ? h_flex().w_full().h(ROW).pl(28 + r.depth * 14).items_center().text_size(11.5).text_color(t.dim).child(r.note) : h_flex().id(`file-${r.path}`).relative().cursor_pointer().w_full().h(ROW).pl(10 + r.depth * 14).pr(12).gap(6).items_center().text_size(12.5)
         .bg(shown === r.path ? t.selected : t.background).hover(s => s.bg(t.hover))
         .children(Array.from({ length: r.depth }, (_, d) => div().absolute().top(0).left(16 + d * 14).w(1).h(ROW).bg(t.input)))
         .child(r.dir ? icon(`mods/files/chevron-${this.folders.has(r.path) ? "down" : "right"}.svg`, 12, t.dim) : div().w(12).flex_none())
@@ -164,8 +159,8 @@ export class Explorer {
         .child(div().flex_1().min_w(0).truncate().text_color(r.dir ? above.has(r.path) ? t.working : t.muted : paint(r.path)).child(r.name))
         .when(r.dir && above.has(r.path), el => el.child(div().flex_none().w(6).h(6).rounded(3).bg(t.working)))
         .when(!r.dir, el => el.child(letter(r.path))),
-      (r, cx) => r.dir ? this.toggle(r.path, cx) : this.open(r.path), this.tree);
-    const note = this.error ?? (this.found ? !this.found.length && "No file with that name" : !this.entries.get("") ? "Loading files…" : !this.entries.get("").length && "Empty folder");
+      (r, cx) => r.note ? null : r.dir ? this.toggle(r.path, cx) : this.open(r.path), this.tree);
+    const note = this.error ?? (this.found ? this.found.length ? this.more && `The ${FOUND} best matches. Type more to narrow it down.` : "No file with that name" : !this.entries.get("") ? "Loading files…" : !this.entries.get("").length && "Empty folder");
     return v_flex().flex_1().min_h(0)
       .child(div().flex_none().px(10).pt(10).pb(8).child(this.box(this.filter, this.filtering, t, icon("search", 13, t.dim))))
       .when(Boolean(note), el => el.child(div().flex_none().px(14).py(4).text_size(12).text_color(t.dim).child(note)))

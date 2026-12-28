@@ -78,6 +78,11 @@ class Create(unittest.TestCase):
     def branches(self):
         return self.git("branch", "--format=%(refname:short)").split()
 
+    def test_a_folder_in_use_is_not_taken(self):
+        os.mkdir(self.base + "/x"); Path(self.base, "x", "f").touch()
+        self.assertEqual(worktree.free_path(self.base + "/x", []), self.base + "/x-2")
+        self.assertEqual(worktree.free_path(self.base + "/y", []), self.base + "/y")
+
     def test_steps_are_told(self):
         said = []
         worktree.create(self.repo, "AB-3-c", os.path.join(self.base, "wt"), said.append)

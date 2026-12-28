@@ -42,7 +42,7 @@ Canopy has no server and sends nothing anywhere else.
 
 ## What is where
 
-- **Worktrees**, along the top. One color each, with the branch name, links to its ticket and pull request, and a numbered badge when something is open on it: in the color and with the number of `To do` or `Unresolved comments` under Updates, or in red with the two added up when there is something to do besides answering comments. A comment that waits for your reply is in both lists and counts once. A red dot without a number means the AI tool asks you something. Click a card to open it. Dashed cards are your open pull requests without a worktree; a click checks one out.
+- **Worktrees**, along the top. One color each, with the branch name, small links to its ticket and pull request, and a numbered badge when something is open on it: in the color and with the number of `To do` or `Unresolved comments` under Updates, or in red with the two added up when there is something to do besides answering comments. A comment that waits for your reply is in both lists and counts once. A red dot without a number means the AI tool asks you something. Click a card to open it. Dashed cards are your open pull requests without a worktree; a click checks one out.
 - **Reviews**, beside `+ Ticket`: teammates' pull requests that wait for your review, those that ask you by name first. A click checks one out. Work that isn't yours is silver with an eye and its author's name, and committing and pushing are off there.
 - **Updates**, top left: where the ticket and the pull request stand. `Details` has the facts, `To do` only what is yours to act on, `Unresolved comments` what still needs an answer. A button on a line hands it to the AI chat, which drafts and posts nothing by itself.
 - **AI chat and terminals**, below it, in the selected worktree.
@@ -62,7 +62,7 @@ The `×` on a card first shows what would go. Uncommitted files need a tick of t
 
 ### Dev stacks
 
-Canopy can start each worktree's app on a port of its own. Tell it how in the settings file, for each repository:
+Canopy can start each worktree's app on a port of its own. Click the server icon on a card: it suggests commands from the project's own files (package.json, Taskfile, Makefile, justfile, `bin/dev`, manage.py, Docker Compose, Cargo, Go). Check them, change what isn't right, and start. They are saved for every worktree of that repository, and can also be written in the settings file:
 
 ```json
 "stacks": {
@@ -75,7 +75,11 @@ Canopy can start each worktree's app on a port of its own. Tell it how in the se
 }
 ```
 
-Only `start` is needed. `setup` runs once per worktree. The commands run in the worktree with `CANOPY_PORT` (from 4100, ten apart, always the same for a worktree), `CANOPY_NAME` (a name for containers) and `CANOPY_MAIN` (the main checkout, to copy an `.env` from). The worktree's card then gets a server icon that starts, opens and stops it.
+Only `start` is needed. `setup` runs once per worktree. The commands run in the worktree with `CANOPY_PORT` (from 4100, ten apart, always the same for a worktree), `CANOPY_NAME` (a name for containers) and `CANOPY_MAIN` (the main checkout, to copy an `.env` from). The server icon is green while the app answers.
+
+It runs in a tab named “Dev stack”. Ctrl+C there, or closing the tab, ends it and then runs `stop`. The `×` on any tab of the chat island ends what runs in it before the tab closes. Closing the dialog leaves it running.
+
+If an app can only use one port, give that as the `url`. Then one worktree at a time can run it, and the others show that the address is taken.
 
 ## Settings
 

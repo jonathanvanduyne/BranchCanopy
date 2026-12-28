@@ -1,6 +1,7 @@
 // Reads the shown worktree's git state for the explorer and the viewer, which share it as `canopy.git`.
 import { exec, focused, panes, setShared, spaces, watchFolder, window } from "herdr";
 import { current, prOf } from "./data.js";
+import { parseStatus } from "./parse.js";
 
 // Reads write nothing under .git: the folder watch would see it, and every refresh would start the next one.
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
@@ -13,22 +14,6 @@ export function folderNow() {
   if (w) return w.path;
   const space = spaces().find(s => s.active);
   return space?.machine ? null : panes().find(p => p.pane === focused()?.pane)?.cwd ?? space?.folder ?? null;
-}
-
-/** `git status --porcelain=v1 -z --no-renames` and `git diff --numstat -z` as [{path, status, fresh, conflict, staged,
- *  unstaged, add, del, binary}]. A file can be both staged and unstaged; one with a conflict is neither until it is resolved. */
-export function parseStatus(status, numstat) {
-  const stats = {};
-  for (const entry of numstat.split("\0")) {
-    const [add, del, ...path] = entry.split("\t");
-    if (path.length) stats[path.join("\t")] = { add: Number(add) || 0, del: Number(del) || 0, binary: add === "-" };
-  }
-  return status.split("\0").filter(Boolean).map(entry => {
-    const xy = entry.slice(0, 2), path = entry.slice(3), fresh = xy === "??";
-    const letter = xy.includes("U") || xy === "AA" || xy === "DD" ? "U" : xy.includes("D") ? "D" : fresh || xy.includes("A") ? "A" : "M";
-    const conflict = letter === "U", staged = !conflict && !" ?".includes(xy[0]), unstaged = !conflict && xy[1] !== " ";
-    return { path, status: letter, fresh, conflict, staged, unstaged, ...(stats[path] ?? { add: 0, del: 0, binary: false }) };
-  });
 }
 
 /** Where the checked out branch stands, from what is known here without asking the remote: {branch, base, home, ahead, theirs, behind, merging}.

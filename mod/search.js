@@ -3,26 +3,11 @@ import { div } from "gpui-kit";
 import { Input, InputState, Scrollbar, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { exec } from "herdr";
 import { press } from "./data.js";
+import { MAX_HITS, PER_FILE, parseHits } from "./parse.js";
 
-const MAX_BYTES = 600000, MAX_HITS = 2000, ROW = 24;
+const MAX_BYTES = 600000, ROW = 24;
 // The exit code goes to stderr: the pipe hides it, and cutting a flood of results short must not look like a failure.
 const SCRIPT = `{ git --no-optional-locks grep "$@"; echo "$?" >&2; } | head -c ${MAX_BYTES}`;
-
-const untab = s => s.replaceAll("\t", "    ");
-
-/** `git grep -z -n` output as [{path, hits: [{line, text}]}]. */
-export function parse(out) {
-  const files = new Map();
-  let count = 0;
-  for (const row of out.split("\n")) {
-    const [path, line, ...text] = row.split("\0");
-    if (!text.length || count >= MAX_HITS) continue;
-    count++;
-    if (!files.has(path)) files.set(path, []);
-    files.get(path).push({ line: Number(line), text: untab(text.join("").slice(0, 2000)).trim() });
-  }
-  return { files: [...files].map(([path, hits]) => ({ path, hits })), count };
-}
 
 export class Search {
   /** `open(path, line)` shows a hit. */
@@ -50,15 +35,15 @@ export class Search {
       try {
         await cx.sleep(wait);
         if (id !== this.run) return;
-        const flags = ["-n", "-z", "-I", "--no-color", "--untracked", "-m", "200", this.regex ? "-E" : "-F", ...(this.matchCase ? [] : ["-i"]), "-e", query];
+        const flags = ["-n", "-z", "-I", "--no-color", "--untracked", "-m", String(PER_FILE), this.regex ? "-E" : "-F", ...(this.matchCase ? [] : ["-i"]), "-e", query];
         const r = await exec("sh", ["-c", SCRIPT, "search", ...flags], { cwd });
         if (id !== this.run) return;
         const err = r.stderr.trim().split("\n"), code = Number(err.pop());
         if (code > 1 && code !== 141) throw new Error(/not a git repository/i.test(r.stderr) ? "Open a worktree to search in it" : err.join(" ").replace(/^fatal: /, "") || "Search failed");
-        const { files, count } = parse(r.stdout);
-        this.rows = files.flatMap(f => [{ path: f.path, n: f.hits.length }, ...f.hits.map(h => ({ ...h, file: f.path }))]);
+        const { files, count } = parseHits(r.stdout);
+        this.rows = files.flatMap(f => [{ path: f.path, n: `${f.hits.length}${f.more ? "+" : ""}` }, ...f.hits.map(h => ({ ...h, file: f.path }))]);
         this.count = count; this.files = files.length;
-        this.limited = count >= MAX_HITS || code === 141;
+        this.limited = count >= MAX_HITS || code === 141 || files.some(f => f.more);
       } catch (e) { if (id === this.run) { this.rows = []; this.count = 0; this.error = String(e.message ?? e); } }
       finally { if (id === this.run) this.busy = false; cx.notify(); }
     });
@@ -86,7 +71,7 @@ export class Search {
       return h_flex().w_full().h(ROW).px(12).gap(7).items_center().text_size(12.5)
         .child(div().flex_none().text_color(t.foreground).child(name))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(parts.join("/")))
-        .child(div().flex_none().px(6).rounded(8).bg(t.raised).text_size(10.5).text_color(t.muted).child(String(r.n)));
+        .child(div().flex_none().px(6).rounded(8).bg(t.raised).text_size(10.5).text_color(t.muted).child(r.n));
     }
     // No click handler here: a virtual list allows none in its rows and reports clicks itself.
     return h_flex().id(`hit-${i}`).cursor_pointer().w_full().h(ROW).pl(12).pr(12).gap(10).items_center().text_size(12).text_color(t.muted).bg(shown?.path === r.file && shown.line === r.line ? t.selected : t.background).hover(s => s.bg(t.hover))

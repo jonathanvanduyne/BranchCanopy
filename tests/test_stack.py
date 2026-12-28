@@ -1,10 +1,13 @@
 """Run: python3 -m unittest discover -s tests"""
 import io
 import os
+import json
+import signal
 import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -13,6 +16,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).parent.parent / "mod"))
 sys.dont_write_bytecode = True
 import stack
+import suggest
 
 
 class Stack(unittest.TestCase):
@@ -51,8 +55,66 @@ class Stack(unittest.TestCase):
         self.assertEqual(port(self.tree), "4120")
         self.assertTrue(stack.state(cfg, self.dir)["stacks"][self.tree]["setup"])
 
-    def test_repos_without_commands_have_none(self):
-        self.assertEqual(stack.state({"repos": [self.repo], "ticket": "x"}, self.dir), {"stacks": {}})
+    def test_repos_without_commands_can_be_given_some(self):
+        got = stack.state({"repos": [self.repo], "ticket": "x"}, self.dir)["stacks"]
+        self.assertEqual([(p, s["set"], s["running"]) for p, s in got.items()], [(self.repo, False, False), (self.tree, False, False)])
+
+    def test_commands_are_saved_and_nothing_else_changes(self):
+        file = self.dir + "/canopy.json"
+        Path(file).write_text(json.dumps({"repos": [self.repo], "ticket": "x", "mine": 1, "stacks": {"/other": {"start": "o"}}}))
+        put = lambda path, **spec: stack.change(file, self.dir, path, json.dumps(spec))
+        put(self.tree, start=" npm start ", setup="a", stop="", url="")
+        self.assertEqual(json.loads(Path(file).read_text()), {"repos": [self.repo], "ticket": "x", "mine": 1, "stacks": {"/other": {"start": "o"}, self.repo: {"setup": "a", "start": "npm start"}}})
+        ready = lambda: stack.load(stack.memory(self.dir), {}).get("ready")
+        stack.save(stack.memory(self.dir), {"ready": [self.tree, "/other"]})
+        put(self.tree, start="x", setup="a")
+        self.assertEqual(ready(), [self.tree, "/other"])
+        put(self.tree, start="x", setup="b")
+        self.assertEqual(ready(), ["/other"])
+        for path, spec in ((self.tree, {"start": ""}), (self.tree, {"start": "x", "url": "javascript:1"}), (self.dir, {"start": "x"})):
+            with self.assertRaises(SystemExit):
+                put(path, **spec)
+
+    def test_one_address_for_all_belongs_to_the_worktree_that_runs(self):
+        with mock.patch.object(stack, "listening", return_value=True), mock.patch.object(stack, "started", return_value={self.tree}):
+            got = stack.state(self.cfg(url="http://localhost:3000"), self.dir)["stacks"]
+            self.assertEqual([(got[p]["running"], got[p]["taken"]) for p in (self.repo, self.tree)], [(False, True), (True, False)])
+
+    def launch(self, **spec):
+        """The real thing: `stack.py run` in a process of its own."""
+        file = self.dir + "/canopy.json"
+        Path(file).write_text(json.dumps(self.cfg(**spec)))
+        self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))  # tests run with & would pass on "ignore Ctrl+C"
+        p = subprocess.Popen([sys.executable, stack.__file__, "run", file, self.dir, self.tree], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        self.addCleanup(lambda: (p.poll() is None and os.killpg(p.pid, signal.SIGKILL), p.stdout.close(), p.wait()))
+        return p
+
+    def until(self, ok):
+        end = time.time() + 15
+        while not ok():
+            self.assertLess(time.time(), end, "it took too long")
+            time.sleep(0.05)
+
+    def test_ctrl_c_and_a_closed_terminal_end_it_and_run_the_stop_command(self):
+        for sig, everyone in ((signal.SIGINT, True), (signal.SIGHUP, False)):
+            for f in ("up", "down"):
+                Path(self.tree, f).unlink(missing_ok=True)
+            p = self.launch(start="echo > up; exec sleep 60", stop="sleep 0.3; echo > down")
+            self.until(Path(self.tree, "up").exists)
+            self.assertIn(self.tree, stack.started())
+            (os.killpg if everyone else os.kill)(p.pid, sig)
+            p.wait(15)
+            self.assertTrue(Path(self.tree, "down").exists(), sig)
+            self.assertNotIn(self.tree, stack.started())
+
+    def test_what_goes_to_the_background_is_stopped_from_its_terminal(self):
+        p = self.launch(start="echo > up", stop="echo > down")
+        self.until(Path(self.tree, "up").exists)
+        time.sleep(1)
+        self.assertIsNone(p.poll())
+        os.killpg(p.pid, signal.SIGINT)
+        p.wait(15)
+        self.assertTrue(Path(self.tree, "down").exists())
 
     def test_running_is_whether_its_address_answers(self):
         with socket.socket() as s:
@@ -63,10 +125,10 @@ class Stack(unittest.TestCase):
     def test_setup_runs_once_and_then_start_takes_over(self):
         cfg = self.cfg(setup='echo "$CANOPY_PORT" >> setup.txt')
         for _ in range(2):
-            with mock.patch.object(stack.os, "execvpe") as start, mock.patch.object(stack.os, "chdir"), redirect_stdout(io.StringIO()):
+            with mock.patch.object(stack, "serve") as serve, redirect_stdout(io.StringIO()):
                 stack.run(cfg, self.dir, self.tree)
-            self.assertEqual(start.call_args[0][1][-1], "true")
-        self.assertEqual(Path(self.tree, "setup.txt").read_text(), start.call_args[0][2]["CANOPY_PORT"] + "\n")
+            self.assertEqual(serve.call_args[0][0]["start"], "true")
+        self.assertEqual(Path(self.tree, "setup.txt").read_text(), serve.call_args[0][2]["CANOPY_PORT"] + "\n")
         self.assertFalse(stack.state(cfg, self.dir)["stacks"][self.tree]["setup"])
 
     def test_a_failed_setup_is_tried_again(self):
@@ -79,6 +141,52 @@ class Stack(unittest.TestCase):
         self.assertTrue(os.path.exists(self.tree + "/stopped"))
         with self.assertRaises(SystemExit):
             stack.stop(self.cfg(stop="true"), self.dir, self.dir)
+
+
+class Suggest(unittest.TestCase):
+    def options(self, **files):
+        with tempfile.TemporaryDirectory() as d:
+            for name, text in files.items():
+                p = Path(d, name)
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(json.dumps(text) if isinstance(text, dict) else text)
+            return [(o["start"], o["setup"], o["stop"], o["url"]) for o in suggest.options(d)]
+
+    def script(self, line, **files):
+        return self.options(**{"package.json": {"scripts": {"dev": line}}, **files})[0]
+
+    def test_package_scripts(self):
+        own = "http://localhost:$CANOPY_PORT"
+        self.assertEqual(self.script("vite"), ("npm run dev -- --port $CANOPY_PORT", "npm install", "", own))
+        self.assertEqual(self.script("next dev", **{"pnpm-lock.yaml": ""}), ("pnpm run dev --port $CANOPY_PORT", "pnpm install", "", own))
+        self.assertEqual(self.script("node server.js", **{"yarn.lock": ""}), ("PORT=$CANOPY_PORT yarn run dev", "yarn install", "", own))
+        self.assertEqual(self.script("vite & node api.js")[0], "PORT=$CANOPY_PORT npm run dev")
+        self.assertEqual(self.script("vite --port 5174")[0::3], ("npm run dev", "http://localhost:5174"))
+        self.assertEqual(self.script("mkdir -p 2024 && node x")[0::3], ("PORT=$CANOPY_PORT npm run dev", own))
+        self.assertEqual(self.options(**{"package.json": {"scripts": {"build": "x"}}}), [])
+        self.assertEqual(self.options(**{"package.json": "{"}), [])
+
+    def test_an_app_in_a_folder(self):
+        got = self.options(**{"my app/package.json": {"scripts": {"start": "vite"}}, "node_modules/package.json": {"scripts": {"dev": "x"}}})
+        self.assertEqual([o[:2] for o in got], [("cd 'my app' && npm run start -- --port $CANOPY_PORT", "cd 'my app' && npm install")])
+        got = self.options(**{"web/package.json": {"scripts": {"dev": "vite"}}, "pnpm-lock.yaml": ""})
+        self.assertEqual(got[0][:2], ("cd web && pnpm run dev --port $CANOPY_PORT", "pnpm install"))
+
+    def test_other_ways_to_start(self):
+        for files, start in (
+            ({"Makefile": "dev := 1\nbuild:\n\tx\nrun: build\n\ty\n"}, "PORT=$CANOPY_PORT make run"),
+            ({"Taskfile.yml": "version: 3\ntasks:\n  build:\n    x\n  dev:\n    cmd: y\n"}, "PORT=$CANOPY_PORT task dev"),
+            ({"justfile": "dev port='1':\n  x\n"}, "PORT=$CANOPY_PORT just dev"),
+            ({"manage.py": "", "uv.lock": ""}, "uv run python manage.py runserver $CANOPY_PORT"),
+            ({"go.mod": "", "main.go": ""}, "PORT=$CANOPY_PORT go run ."),
+        ):
+            self.assertEqual([o[0] for o in self.options(**files)], [start])
+
+    def test_containers(self):
+        file = lambda *ports: {"compose.yml": "services:\n  a:\n    ports:\n" + "".join(f'      - "{p}"\n' for p in ports)}
+        down = "docker compose -p $CANOPY_NAME down"
+        self.assertEqual(self.options(**file("5432:5432", "${WEB_PORT:-8080}:80")), [("WEB_PORT=$CANOPY_PORT docker compose -p $CANOPY_NAME up", "", down, "http://localhost:$CANOPY_PORT")])
+        self.assertEqual(self.options(**file("127.0.0.1:8080:80")), [("docker compose -p $CANOPY_NAME up", "", down, "http://localhost:8080")])
 
 
 if __name__ == "__main__":

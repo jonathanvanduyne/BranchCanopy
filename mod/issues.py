@@ -5,6 +5,7 @@ import subprocess
 
 ISSUE = """number title url state stateReason updatedAt author{login} assignees(first:10){nodes{login}} labels(first:20){nodes{name}}
  milestone{title dueOn} comments(last:20){nodes{id url createdAt bodyText author{login __typename}}}"""
+PER_ASK = 40  # issues in one question, so that GitHub answers it in time
 
 
 def numbers(branch):
@@ -58,7 +59,8 @@ def tickets(keys, waiting):
         slug, _, n = key.rpartition("#")
         by.setdefault(slug, []).append(n)
     for slug, wanted in by.items():
-        me, found = ask(slug, wanted[:40])
-        for n, issue in found.items():
-            out[f"{slug}#{n}"] = ticket(issue, me, waiting) if issue else {"error": "There is no issue with this number"}
+        for at in range(0, len(wanted), PER_ASK):
+            me, found = ask(slug, wanted[at:at + PER_ASK])
+            for n, issue in found.items():
+                out[f"{slug}#{n}"] = ticket(issue, me, waiting) if issue else {"error": "There is no issue with this number"}
     return out

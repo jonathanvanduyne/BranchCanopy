@@ -6,26 +6,10 @@ import { MARK, chip, drafts, frameColor, icon, keepDraft, mono, openFile, opened
 import { CodeEditor } from "./editor.js";
 import { git } from "./git.js";
 import { RAINBOW, indentOf, stepOf } from "./indent.js";
+import { diffRows } from "./parse.js";
 import { colors, firstLineOf, highlightJob, highlightStep, langOf, renderLine } from "./syntax.js";
 
-const MAX_CHARS = 400000, MAX_ROWS = 4000, MAX_LINE = 2000;
-const untab = text => text.replace(/[^\t]*\t/g, s => s.slice(0, -1).padEnd((s.length - 1) - (s.length - 1) % 4 + 4));
-
-/** Unified diff lines, from the first hunk on, as rows: {kind: "@" "+" "-" " ", text, old, now}. */
-export function diffRows(lines) {
-  let old = 0, now = 0;
-  const rows = [];
-  for (const line of lines) {
-    const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)/.exec(line);
-    if (hunk) { old = Number(hunk[1]); now = Number(hunk[2]); rows.push({ kind: "@", text: hunk[3].trim(), now }); continue; }
-    const kind = line[0], text = untab(line.slice(1, MAX_LINE));
-    if (kind === "+") rows.push({ kind, text, now: now++ });
-    else if (kind === "-") rows.push({ kind, text, old: old++ });
-    else if (kind === " ") rows.push({ kind, text, old: old++, now: now++ });
-  }
-  return rows;
-}
-
+const MAX_CHARS = 400000, MAX_ROWS = 4000;
 export class Viewer {
   init(_props, cx) {
     this.list = VirtualListScrollHandle.new();
@@ -74,6 +58,7 @@ export class Viewer {
     let disk;
     try { disk = await readTextFile(full); } catch { throw new Error("No preview: this file is binary, too large, or can't be read"); }
     if (this.key !== key || (this.saving && this.full === full)) return;
+    if (this.full === full && this.locked && disk !== this.base) this.leave(); // only its start is shown: open it again
     if (this.full !== full) {
       const draft = drafts()[full], mine = draft && draft.text !== disk ? draft : null;
       if (disk === null && !mine) throw new Error("This file was deleted. Switch to Diff to see what it held.");

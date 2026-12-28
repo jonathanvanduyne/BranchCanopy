@@ -53,7 +53,8 @@ TALK = 20  # comments kept per ticket
 def sh(args, cwd=None, timeout=45):
     r = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
     if r.returncode:
-        raise RuntimeError((r.stderr or r.stdout).strip().split("\n")[0] or f"{args[0]} failed")
+        said = (r.stderr or r.stdout).strip().split("\n")
+        raise RuntimeError(next((l for l in said if l.startswith(("fatal:", "error:"))), said[0]) or f"{args[0]} failed")  # git may first say what it is doing
     return r.stdout
 
 
@@ -131,6 +132,14 @@ def place_of(path):
     return {"host": None, "slug": None}
 
 
+def default_of(path):
+    """The name of the default branch, as far as this clone noted it: nothing is asked over the network."""
+    try:
+        return sh(["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"], path).strip().partition("/")[2]
+    except RuntimeError:
+        return None
+
+
 def count_changes(w):
     """Sets how many files a worktree has changed. One that can't be read, such as one on a disk that isn't there, says so and leaves the others alone."""
     try:
@@ -145,11 +154,11 @@ def local(cfg, count=True):
     repos = []
     for raw in cfg.get("repos", []):
         path = os.path.expanduser(raw)
-        repo = {"path": path, "name": os.path.basename(path), "host": None, "slug": None, "worktrees": [], "error": None}
+        repo = {"path": path, "name": os.path.basename(path), "host": None, "slug": None, "default": None, "worktrees": [], "error": None}
         repos.append(repo)
         try:
             repo["worktrees"] = parse_worktrees(sh(["git", "worktree", "list", "--porcelain"], path))
-            repo.update(place_of(path))
+            repo.update(place_of(path), default=default_of(path))
             for w in repo["worktrees"]:
                 w["tickets"] = tickets_of(w["branch"], cfg, repo)
         except Exception as e:

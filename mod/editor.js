@@ -4,50 +4,14 @@
 import { div } from "gpui-kit";
 import { Editor, EditorState, h_flex } from "gpui-base";
 import { settings, shared, theme } from "herdr";
+import { PAD, TAB, carry, drawable, tabbed } from "./columns.js";
 import { mono, zoomed } from "./data.js";
 import { RAINBOW, indentOf, stepOf } from "./indent.js";
 import { colors, editorSyntax, highlightJob, highlightStep, renderLine } from "./syntax.js";
 
-const PAD = 6, TAB = 28, TABS = 12; // what Herdr's editor uses, in window pixels: its left margin, and macOS' tab stops
-const MAX_ROWS = 6000, MAX_LINE = 2000, BAR = 10;
+const BAR = 10;
 const PLAIN = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html" };
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
-
-/** Can the drawn text match the editor's? Not for huge files, endless lines, or tabs past macOS' last tab stop. */
-export const drawable = (lines, char) => lines.length <= MAX_ROWS && lines.every(l => {
-  const tab = l.lastIndexOf("\t");
-  if (tab < 0) return l.length <= MAX_LINE;
-  if (l.length > MAX_LINE || /[^\x00-\x7F]/.test(l.slice(0, tab))) return false;
-  let x = 0;
-  for (let i = 0; i <= tab; i++) x = l[i] === "\t" ? (Math.floor(x / TAB + 1e-6) + 1) * TAB : x + char;
-  return x <= TAB * TABS;
-});
-
-/** A line cut at its tabs: [{width, level}] for a tab, [{text, spans}] for what is between. `stop` and `char`: widths. */
-export function tabbed(text, spans, stop, char) {
-  const lead = text.search(/\S/), out = [];
-  for (let i = 0, x = 0, level = 0; i < text.length;) {
-    if (text[i] === "\t") {
-      const to = (Math.floor(x / stop + 1e-6) + 1) * stop;
-      out.push({ width: to - x, level: i < lead ? level++ : null });
-      x = to; i++;
-      continue;
-    }
-    const at = text.indexOf("\t", i), end = at < 0 ? text.length : at;
-    out.push({ text: text.slice(i, end), spans: spans.filter(s => s.end > i && s.start < end).map(s => ({ ...s, start: Math.max(0, s.start - i), end: Math.min(end, s.end) - i })) });
-    x += (end - i) * char; i = end;
-  }
-  return out;
-}
-
-/** The new lines' colors until they are worked out: unchanged lines above and below an edit keep theirs. */
-export function carry(before, after, spans) {
-  const most = Math.min(before.length, after.length);
-  let top = 0, end = 0;
-  while (top < most && before[top] === after[top]) top++;
-  while (end < most - top && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
-  return { top, end, spans: [...spans.slice(0, top), ...after.slice(top, after.length - end).map(() => []), ...(end ? spans.slice(-end) : [])] };
-}
 
 export class CodeEditor {
   /** `changed(cx)` is called when the user edits. */

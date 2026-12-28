@@ -3,13 +3,12 @@ import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, checking, exec, notify, readTextFile, run, setShared, shared, theme, window, writeTextFile } from "herdr";
 import {
-  CONFIG, DATA, EYE, HERE, PALETTE, PYTHON, REVIEW, agentName, assignColors, busy, colorOf, current, icon, job, keepOwners, needsOf, newWorktree, openReviews, openSetup, openStack, openUrl, openWorktree, ownerOf, press, prOf, prs,
+  CONFIG, DATA, EYE, HERE, PALETTE, PYTHON, REVIEW, agentName, assignColors, busy, colorOf, current, hostName, icon, job, keepOwners, needsOf, newWorktree, openOn, openReviews, openSetup, openStack, openUrl, openWorktree, ownerOf, press, prOf, prs,
   removeWorktree, reviews, spaceOf, stackOf, stateOf, ticketName, ticketOf, ticketUrl, tracker, trackerName, worktrees, zoomed,
 } from "./data.js";
 import { Jobs } from "./jobs.js";
 import { mergeLook } from "./look.js";
 import { stackState, stackTab, stackTool } from "./stack.js";
-import { openOn } from "./todo.js";
 
 const LEFT = 84, GAP = 8, CARD = 32, TOP = 8, PLUS = 92, ASKED = 104, GEAR = 30, LEAST = 190, MOST = 440; // LEFT clears the window buttons
 const HEADER = "#15171C"; // darker than anything in the theme: the row that picks the worktree stands above the windows showing it
@@ -113,10 +112,6 @@ export class Strip {
     const asked = shared("canopy.stacksAsk");
     if (this.stacking || (asked === this.stackAsked && Date.now() < (this.stackDue ?? 0))) return;
     this.stackAsked = asked;
-    if (!Object.keys(shared("canopy.config")?.stacks ?? {}).length) { // none to ask about
-      if (Object.keys(shared("canopy.stacks")?.stacks ?? {}).length) setShared("canopy.stacks", { stacks: {} });
-      return;
-    }
     this.stacking = true;
     cx.spawn(async cx => {
       try { setShared("canopy.stacks", await stackTool("state")); } catch { /* the last known state stays */ }
@@ -243,16 +238,16 @@ export class Strip {
     return Math.max(LEAST, Math.min(MOST, 46 + (branch?.length ?? 13) * 6.7 + links * 18 + (pr ? 48 + stateOf(pr)[0].length * 6 + String(pr.number).length * 6 : 0) + rest));
   }
 
-  /** One row: the branch name as a badge in the worktree's color, its pull request, its uncommitted files. */
+  /** One row: the branch name as a badge in the worktree's color, with small links to its ticket and pull request, then its dev stack and uncommitted files. */
   card(w, x, width, selected, t) {
     const color = colorOf(w), owner = ownerOf(w), tickets = w.tickets ?? [], pr = prOf(w), has = openOn(pr, tickets, t), space = spaceOf(w), status = STATUS[space?.status];
     const now = busy() ? job() : null, mine = Boolean(now) && (now.path === w.path || (now.kind === "create" && now.repo === w.repo && now.branch === w.branch)), alert = has.count > 0 || status === "blocked";
     const doing = mine ? (now.kind === "remove" ? "Removing" : "Opening") : status === "working" ? `${agentName()} is working` : null;
-    const about = [w.branch, owner && `${owner}'s work, here for your review`, ...tickets.map(k => ticketOf(k)?.summary), w.path, has.words, doing, status === "blocked" ? `${agentName()} is asking you something` : null].filter(Boolean).join("\n");
+    const about = [w.branch, owner && `${owner}'s work, here for your review`, ...tickets.map(k => ticketOf(k)?.summary), pr && `#${pr.number} ${stateOf(pr)[0]}`, w.path, has.words, doing, status === "blocked" ? `${agentName()} is asking you something` : null].filter(Boolean).join("\n");
     return this.place(x, width, has, alert, now && !mine, t, press(h_flex().id(`wt-${w.path}`).size_full().pl(5).pr(6).gap(6).items_center().rounded(9).overflow_hidden()
       .bg(selected ? color + "26" : t.background).when(selected, el => el.border_2().border_color(color)).when(!selected, el => el.border_1().border_color(t.input)).when(Boolean(owner), el => el.border_dashed())
       .when(!now, el => el.hover(s => s.bg(selected ? color + "30" : t.hover))).tooltip(about), () => this.select(w))
-      .child(h_flex().min_w(0).flex_shrink_1().h(21).pl(7).pr(tickets.length ? 3 : 8).gap(6).items_center().rounded(6).overflow_hidden().bg(color + (selected ? "40" : "22"))
+      .child(h_flex().min_w(0).flex_shrink_1().h(21).pl(7).pr(tickets.length || pr ? 3 : 8).gap(6).items_center().rounded(6).overflow_hidden().bg(color + (selected ? "40" : "22"))
         .child(doing ? icon("spinner", 11, color).spin(900) : owner ? icon(EYE, 12, color) : press(div().id(`swatch-${w.path}`).w(9).h(9).flex_none().rounded(5).bg(color).tooltip("Change color"), (_e, cx) => {
           cx.stop_propagation();
           const all = shared("canopy.colors") ?? {};
@@ -260,10 +255,11 @@ export class Strip {
         }))
         .child(div().min_w(0).flex_shrink_1().truncate().text_size(12.5).font_semibold().text_color(selected ? t.foreground : color).child(w.main && (shared("canopy.local")?.repos ?? []).length > 1 ? `${w.repo.split("/").pop()} ${w.branch ?? ""}` : w.branch ?? "detached HEAD"))
         .children(tickets.map(key => press(h_flex().id(`ticket-${w.path}-${key}`).flex_none().w(16).h(16).items_center().justify_center().rounded(4).hover(s => s.bg(color + "44"))
-          .tooltip(`${ticketName(key)} ${ticketOf(key)?.summary ?? ""}\nOpen in ${trackerName()}`).child(icon("mods/canopy/external.svg", 11, color)), (_e, cx) => { cx.stop_propagation(); openUrl(ticketUrl(key)); }))))
+          .tooltip(`${ticketName(key)} ${ticketOf(key)?.summary ?? ""}\nOpen in ${trackerName()}`).child(icon("mods/canopy/external.svg", 11, color)), (_e, cx) => { cx.stop_propagation(); openUrl(ticketUrl(key)); })))
+        .when(Boolean(pr), el => el.child(press(h_flex().id(`pr-${w.path}`).flex_none().w(16).h(16).items_center().justify_center().rounded(4).hover(s => s.bg(color + "44"))
+          .tooltip(`#${pr.number} ${pr.title}\n${stateOf(pr)[0]}\nOpen on ${hostName(w.repo)}`).child(icon("mods/canopy/pull-request.svg", 11, color)), (_e, cx) => { cx.stop_propagation(); openUrl(pr.url); }))))
       .when(Boolean(owner), el => el.child(div().flex_none().max_w(110).truncate().text_size(11).text_color(REVIEW).child(owner)))
       .child(div().flex_1())
-      .when(Boolean(pr), el => el.child(this.pull(pr, tickets, t)))
       .children([this.stack(w, t)].filter(Boolean))
       .when(w.dirty > 0, el => el.child(div().flex_none().text_size(10.5).text_color(t.working).child(`±${w.dirty}`)))
       .child(press(h_flex().id(`remove-${w.path}`).flex_none().w(17).h(17).items_center().justify_center().rounded(5).hover(s => s.bg(t.blocked + "44")).tooltip(w.main ? "Done with this branch…" : "Remove this worktree…")
@@ -291,7 +287,7 @@ export class Strip {
     const now = busy() ? job() : null, coming = now?.kind === "create" && !all.some(w => w.repo === now.repo && w.branch === now.branch) ? now : null;
     const loose = prs().filter(p => p.mine !== false && !all.some(w => w.repo === p.repo && w.branch === p.branch) && !(coming?.repo === p.repo && coming.branch === p.branch));
     const room = this.width - LEFT - PLUS - GEAR - GAP - (asked ? ASKED + GAP : 0) - 10 - GAP;
-    const wants = [...all.map(w => this.want(w.branch, w.tickets?.length ?? 0, prOf(w), 24 + (w.dirty > 0 ? 28 : 0) + (stackOf(w) ? 24 : 0) + (ownerOf(w) ? Math.min(110, ownerOf(w).length * 6.2) + 6 : 0))), ...loose.map(p => Math.min(300, this.want(p.branch, 0, p, 0))), ...(coming ? [this.want(coming.branch, 0, null, 0)] : [])];
+    const wants = [...all.map(w => this.want(w.branch, (w.tickets?.length ?? 0) + (prOf(w) ? 1 : 0), null, 24 + (w.dirty > 0 ? 28 : 0) + (stackOf(w) ? 24 : 0) + (ownerOf(w) ? Math.min(110, ownerOf(w).length * 6.2) + 6 : 0))), ...loose.map(p => Math.min(300, this.want(p.branch, 0, p, 0))), ...(coming ? [this.want(coming.branch, 0, null, 0)] : [])];
     const share = Math.min(1, (room - wants.length * GAP) / wants.reduce((sum, w) => sum + w, 0)), widths = wants.map(w => Math.max(LEAST, w * share)); // too many: all get narrower, then the row scrolls
     const at = widths.map((_, n) => widths.slice(0, n).reduce((sum, w) => sum + w + GAP, 0)), total = widths.reduce((sum, w) => sum + w + GAP, 0);
     const i = all.findIndex(w => w.path === sel?.path);

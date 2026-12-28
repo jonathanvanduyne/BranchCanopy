@@ -202,6 +202,18 @@ class Status(unittest.TestCase):
             self.assertEqual([e["id"] for e in out["new"]], ["c1"], "a look that was cut off must not swallow it")
             self.assertEqual(look(d, lambda *_: ("ok", {}))["new"], [])
 
+    def test_what_went_wrong_is_told_not_the_hint_after_it(self):
+        with self.assertRaisesRegex(RuntimeError, "fatal: no such branch"):
+            status.sh(["/bin/sh", "-c", "echo 'fatal: no such branch\nhint: try again' >&2; exit 1"])
+
+    def test_the_default_branch_is_what_the_clone_noted(self):
+        with tempfile.TemporaryDirectory() as d:
+            git = lambda *a: subprocess.run(["git", *a], cwd=d, check=True, capture_output=True)
+            git("init", "-b", "main")
+            self.assertIsNone(status.default_of(d))
+            git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release/next")
+            self.assertEqual(status.default_of(d), "release/next")
+
     def test_worktrees_of_a_real_repo(self):
         with tempfile.TemporaryDirectory() as d:
             git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=d + "/r", check=True, capture_output=True)

@@ -4,6 +4,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, closeOverlay, exec, notify, panes, props, readTextFile, run, setShared, shared, spaces, theme } from "herdr";
 import { CONFIG, DATA, HERE, PYTHON, agentName, busy, colorOf, holding, icon, job, press, spaceOf, stackOf, worktrees } from "./data.js";
+import { endPrograms } from "./close.js";
 import { stopStack } from "./stack.js";
 
 export async function ask(...args) {
@@ -84,13 +85,15 @@ export class Jobs {
   async remove(j, cx) {
     this.say("Checking it once more");
     if ((await ask("inspect", j.repo, j.path)).seen !== j.seen) throw new Error("Something changed in this worktree since you looked. Check it again.");
+    let left = false;
     if (!j.main && stackOf({ path: j.path })?.running) {
       this.say("Stopping its dev stack");
-      await stopStack({ path: j.path });
+      left = await stopStack({ path: j.path }) === false;
     }
     const open = madeIn(j.path);
     if (open.length) {
       this.say("Closing its chats and terminals");
+      await endPrograms(open.flatMap(s => s.tabs));
       for (const s of open) run("space.close", { id: s.id, confirmed: true });
       for (const until = Date.now() + 8000; madeIn(j.path).length && Date.now() < until;) await cx.sleep(100);
       if (madeIn(j.path).length) throw new Error("Its terminals didn't close, so nothing was removed");
@@ -104,7 +107,7 @@ export class Jobs {
     await this.reread(cx);
     notify({
       title: j.main ? `The main checkout is on ${j.to}` : `Removed ${j.name}`, level: "success",
-      body: [done.stashed && `Your changes are in the stash “${done.stashed}”.`, done.branch_deleted ? "The local branch is deleted too." : j.name && "The local branch is still there."].filter(Boolean).join(" "),
+      body: [done.stashed && `Your changes are in the stash “${done.stashed}”.`, done.branch_deleted ? "The local branch is deleted too." : j.name && "The local branch is still there.", left && "Its dev stack wasn't started by Canopy, so it may still run."].filter(Boolean).join(" "),
     });
   }
 }

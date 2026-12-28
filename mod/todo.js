@@ -1,12 +1,13 @@
 // What keeps a ticket from moving on that you can do something about. Everything else about it is under Details.
-import { prPage, ticketName, ticketOf, ticketUrl } from "./data.js";
+// Without Herdr's modules, so that Node can test it.
+import { prPage, ticketName } from "./pulls.js";
 
 const placeOf = n => n.path ? `${n.path.split("/").pop()}${n.line ? `:${n.line}` : ""}` : n.kind === "review" ? "review" : "conversation";
 const shortKey = key => key.includes("#") ? key.slice(key.indexOf("#")) : key; // a GitHub issue's key names its repo
 const HELD = /hold|block/i, BACK = /revision|reject|fail/i;
 
-/** [{id, group, from, title, where, text, at, url}]. `tickets`: [[key, ticket]]; `ticketUrl`: key -> its page, `prPage`: (pr, "files") -> its page. */
-function todo(pr, tickets, ticketUrl, prPage) {
+/** [{id, group, from, title, where, text, at, url}]. `tickets`: [[key, ticket]]; `ticketUrl`: key -> its page. */
+function todo(pr, tickets, ticketUrl) {
   const out = [], add = (group, from, id, title, text, url, more) => out.push({ group, from, id, title, text, url, ...more });
   const reply = (n, from, where) => add("reply", from, `need-${n.id}`, n.author, n.text || "(no text)", n.url, { where, at: n.at, author: n.author, path: n.path, line: n.line });
   for (const n of pr?.needs ?? []) reply(n, "pr", placeOf(n));
@@ -61,12 +62,12 @@ const todoColor = (rows, t) => rows.some(r => r.group === "reply") ? t.blocked :
 
 /** What is open on a branch, for its card and for the tabs of Updates alike: `rows` (To do), `open` (Unresolved comments), and the card's `count`, `color` and `words`.
  *  A comment that waits for your reply is in both lists: the card counts it once. Red is for comments with something else to do besides. */
-function openOn(pr, own, t) {
-  const tickets = [...new Set([...own, ...(pr?.tickets ?? [])])].map(k => [k, ticketOf(k)]).filter(([, k]) => k), rows = todo(pr, tickets, ticketUrl, prPage);
+function openIn(pr, tickets, ticketUrl, t) {
+  const rows = todo(pr, tickets, ticketUrl);
   const open = [...(pr?.unresolved ?? []).map(c => ({ ...c, from: "pr", where: placeOf(c) })), ...tickets.flatMap(([key, k]) => (k.needs ?? []).map(c => ({ ...c, from: "ticket", where: ticketName(key) })))].sort((a, b) => a.at < b.at ? 1 : -1);
   const talk = new Set(open.map(c => `need-${c.id}`)), rest = rows.filter(r => !talk.has(r.id));
   const words = [open.length && `${open.length} unresolved comment${open.length === 1 ? "" : "s"}`, rest.length && `${rest.length} ${open.length ? "more " : ""}to do`].filter(Boolean).join(", ");
   return { tickets, rows, open, words, count: rest.length + open.length, color: rest.length && open.length ? t.blocked : open.length ? TALK : todoColor(rows, t) };
 }
 
-export { TALK, openOn, placeOf, promptFor, todoColor };
+export { TALK, openIn, placeOf, promptFor, todoColor };
