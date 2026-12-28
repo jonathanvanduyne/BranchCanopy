@@ -238,7 +238,7 @@ export class Strip {
     const doing = mine ? (now.kind === "remove" ? "Removing" : "Opening") : status === "working" ? `${agentName()} is working` : null;
     const about = [w.branch, owner && `${owner}'s work, here for your review`, ...tickets.map(k => ticketOf(k)?.summary), w.path, has.words, doing, status === "blocked" ? `${agentName()} is asking you something` : null].filter(Boolean).join("\n");
     return this.place(x, width, has, alert, now && !mine, t, press(h_flex().id(`wt-${w.path}`).size_full().pl(5).pr(6).gap(6).items_center().rounded(9).overflow_hidden()
-      .bg(selected ? color + "26" : t.background).when(alert, el => el.border_2().border_color(has.count ? has.color : t.blocked)).when(!alert, el => el.border_1().border_color(selected ? color : t.input)).when(Boolean(owner), el => el.border_dashed())
+      .bg(selected ? color + "26" : t.background).when(selected, el => el.border_2().border_color(color)).when(!selected, el => el.border_1().border_color(t.input)).when(Boolean(owner), el => el.border_dashed())
       .when(!now, el => el.hover(s => s.bg(selected ? color + "30" : t.hover))).tooltip(about), () => this.select(w))
       .child(h_flex().min_w(0).flex_shrink_1().h(21).pl(7).pr(tickets.length ? 3 : 8).gap(6).items_center().rounded(6).overflow_hidden().bg(color + (selected ? "40" : "22"))
         .child(doing ? icon("spinner", 11, color).spin(900) : owner ? icon(EYE, 12, color) : press(div().id(`swatch-${w.path}`).w(9).h(9).flex_none().rounded(5).bg(color).tooltip("Change color"), (_e, cx) => {
@@ -262,7 +262,7 @@ export class Strip {
   ghost(pr, x, width, t) {
     const has = openOn(pr, [], t);
     return this.place(x, width, has, has.count > 0, busy(), t, press(h_flex().id(`ghost-${pr.repo}-${pr.number}`).size_full().px(8).gap(6).items_center().rounded(9).overflow_hidden()
-      .when(has.count > 0, el => el.border_2().border_color(has.color)).when(!has.count, el => el.border_1().border_color(t.input)).border_dashed()
+      .border_1().border_color(t.input).border_dashed()
       .hover(s => s.bg(t.hover)).tooltip(`${pr.branch}\n${pr.title}\nClick to check it out in its own worktree${has.words ? `\n${has.words}` : ""}`), () => newWorktree(pr.repo, pr.branch))
       .child(icon("plus", 11, t.dim)).child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(pr.branch))
       .child(this.pull(pr, pr.tickets ?? [], t)));

@@ -55,16 +55,16 @@ function promptFor(n, pr) {
   return null;
 }
 
-const TALK = "#FF7AC6", BOTH = "#A964FF"; // unresolved comments, and those together with to-dos: neither is a color of the to-dos
+const TALK = "#FF7AC6"; // unresolved comments: not a color of the to-dos
 /** The color of a list of to-dos: a reply first, then something to fix, then a next step. */
 const todoColor = (rows, t) => rows.some(r => r.group === "reply") ? t.blocked : rows.some(r => r.group === "fix") ? t.working : t.accent;
 
-/** What is open on a branch, for its card and for the tabs of Updates alike: `rows` (To do), `open` (Unresolved comments), and the card's `count`, `color` and `words`. */
+/** What is open on a branch, for its card and for the tabs of Updates alike: `rows` (To do), `open` (Unresolved comments), and the card's `count`, `color` (red when it has both) and `words`. */
 function openOn(pr, own, t) {
   const tickets = [...new Set([...own, ...(pr?.tickets ?? [])])].map(k => [k, ticketOf(k)]).filter(([, k]) => k), rows = todo(pr, tickets, ticketUrl, prPage);
   const open = [...(pr?.unresolved ?? []).map(c => ({ ...c, from: "pr", where: placeOf(c) })), ...tickets.flatMap(([key, k]) => (k.needs ?? []).map(c => ({ ...c, from: "ticket", where: ticketName(key) })))].sort((a, b) => a.at < b.at ? 1 : -1);
   const words = [rows.length && `${rows.length} to do`, open.length && `${open.length} unresolved comment${open.length === 1 ? "" : "s"}`].filter(Boolean).join(", ");
-  return { tickets, rows, open, words, count: rows.length + open.length, color: rows.length && open.length ? BOTH : open.length ? TALK : todoColor(rows, t) };
+  return { tickets, rows, open, words, count: rows.length + open.length, color: rows.length && open.length ? t.blocked : open.length ? TALK : todoColor(rows, t) };
 }
 
 export { TALK, openOn, placeOf, promptFor, todoColor };
