@@ -33,6 +33,8 @@ BranchCanopy opens and asks for what it needs, in four steps:
 
 Sign-ins run in a terminal window, through each tool's own sign-in. The dialog notices by itself when you are done. The gear at the top right opens it again.
 
+To use another account or service, click `Sign out` next to it in that dialog, then sign in again. GitHub, Claude Code, Codex and the Azure CLI are signed out for the whole computer. A saved Jira or Azure DevOps token is deleted. Your browser may offer the old account again: switch there first.
+
 To update: `git pull`, then install again the same way. Your settings are kept. Do that too when you have removed or moved the Python it was installed with.
 
 Inside Herdr it goes by the short name `canopy`: in the list of layouts, for its folder and for its settings (`canopy.json`).

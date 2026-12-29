@@ -41,6 +41,7 @@ export class Repo {
       this.visit?.watching?.cancel();
       this.visit = { folder, next: 0, poll: 0, dirty: true };
       this.data = null;
+      if (!folder) setShared("canopy.git", null); // else the viewer would keep the last worktree's file
       this.onVisit(folder, cx);
     }
     const v = this.visit, now = Date.now();

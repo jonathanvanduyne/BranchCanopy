@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { notify, setShared, shared, theme } from "herdr";
 import { INK, TINT } from "./colors.js";
-import { EYE, HOSTS, agentName, agentOf, ago, checksOf, chip, current, frameColor, hostName, icon, isDefault, openOn, openSetup, openUrl, ownerOf, press, prOf, prPage, reviewOf, ticketName, ticketOf, ticketUrl, tracker, trackerName, zoomed } from "./data.js";
+import { EYE, HOSTS, agentName, agentOf, ago, checksOf, chip, current, frameColor, hostName, icon, isDefault, nothingYet, openOn, openSetup, openUrl, ownerOf, press, prOf, prPage, reviewOf, ticketName, ticketOf, ticketUrl, tracker, trackerName, zoomed } from "./data.js";
 import { promptFor, todoColor } from "./todo.js";
 import { askAgent, fixConflicts, openPr } from "./work.js";
 
@@ -188,7 +188,7 @@ export class Status {
         this.width = zoomed(size).w;
         cx.notify();
       });
-    if (!sel) return root.child(div().p(14).text_size(12).text_color(t.dim).child("Select a worktree above to see its ticket and pull request"));
+    if (!sel) return root.child(div().p(14).text_size(12).text_color(t.muted).child(nothingYet()));
     const tab = this.tab;
     const unplaced = tracker() === "azure" && !shared("canopy.config")?.azure?.project && hostName(sel.repo) !== HOSTS.azure;
     const looking = Boolean(jira?.asking) || shared("canopy.looking") === true;
@@ -200,8 +200,8 @@ export class Status {
       .when(Boolean(owner), el => el.child(h_flex().flex_none().h(26).px(14).gap(7).items_center().bg(INK.review + TINT.soft).text_size(12).text_color(INK.review).child(icon(EYE, 12, INK.review))
         .child(div().min_w(0).truncate().child(`${owner}'s work. You are reviewing it.`))))
       .child((this.narrow ? v_flex() : h_flex()).flex_none().p(8).pb(6).gap(8)
-        .when(tracker() !== "none", el => el.child(keys.length ? this.ticket(keys, t) : this.empty("no-ticket", "file-text", `${unplaced ? "No Azure DevOps project" : `No ${{ github: "issue number", azure: "work item number" }[tracker()] ?? "Jira ticket"} in the branch name`}`, unplaced ? "Set it" : "", unplaced ? openSetup : null, t)))
-        .child(pr ? this.pull(pr, t) : !data ? this.empty("no-pr", PR, "Loading…", "", null, t)
+        .when(tracker() !== "none", el => el.child(keys.length ? this.ticket(keys, t) : this.empty("no-ticket", "file-text", `${unplaced ? "No Azure DevOps project" : `No ${{ github: "issue", azure: "work item" }[tracker()] ?? "ticket"} in branch name`}`, unplaced ? "Set it" : "", unplaced ? openSetup : null, t)))
+        .child(pr ? this.pull(pr, t) : !data ? this.empty("no-pr", PR, "Loading…", "", null, t) : data.failed?.includes(sel.repo) ? this.empty("no-pr", PR, "Couldn't read pull requests", "Check the sign-in", openSetup, t)
           : this.empty("no-pr", PR, "No open pull request", "Open one", sel.branch && !isDefault(sel) ? () => openPr(sel) : null, t)))
       .child(h_flex().flex_none().h(32).px(8).gap(2).items_center().border_b(1).border_color(t.input)
         .child(pick("details", "Details", 0, t.dim)).child(pick("todo", "To do", rows.length, todoColor(rows, t))).child(pick("talk", "Unresolved comments", open.length, INK.talk))

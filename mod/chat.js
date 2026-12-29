@@ -3,7 +3,7 @@ import { div, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, checking, panes, run, shared, spaces, theme } from "herdr";
 import { INK, TINT } from "./colors.js";
-import { agentName, agentOf, argv, busy, closeX, frameColor, icon, press, served, unsafe, warnUnsafe, worktreeOf, worktrees, zoomed } from "./data.js";
+import { agentName, agentOf, argv, busy, closeX, frameColor, icon, nothingYet, press, served, unsafe, warnUnsafe, worktreeOf, worktrees, zoomed } from "./data.js";
 import { closeTab } from "./close.js";
 
 const WORDS = { working: "Working", blocked: "Needs you", done: "Done" };
@@ -77,7 +77,8 @@ export class Chat {
       .text_size(12).font_medium().text_color(color).hover(s => s.bg(color + TINT.strong)).tooltip(tip).child(icon("plus", 12, color)).child(icon(name, 13, color)).when(roomy, el => el.child(label)), fn);
     return h_flex().id("canopy-chat").size_full().px(8).gap(12).items_center().border_t(2).border_l(2).border_r(2).rounded_tl(10).rounded_tr(10).border_color(frameColor(t)).overflow_hidden().opacity(busy() ? 0.45 : 1)
       .on_size_change((size, cx) => { this.width = zoomed(size).w; cx.notify(); })
-      .child(h_flex().flex_1().min_w(0).gap(6).overflow_hidden().children((space?.tabs ?? []).map(tab => this.tab(tab, space, live.find(a => a.tab === tab.id), t))))
+      .child(h_flex().flex_1().min_w(0).gap(6).overflow_hidden().children((space?.tabs ?? []).map(tab => this.tab(tab, space, live.find(a => a.tab === tab.id), t)))
+        .when(!space, el => el.child(div().px(6).min_w(0).truncate().text_size(12).text_color(t.muted).child(shared("canopy.config")?.repos?.length ? `Choose a card at the top to chat with ${agentName()}` : nothingYet()))))
       .when(Boolean(space), el => el.child(h_flex().flex_none().gap(6)
         .child(button("chat-new-agent", agentName(), agentOf().icon, agentOf().color, `New ${agentName()} chat in this worktree`, () => startAgent(space)))
         .child(button("chat-new-terminal", "Terminal", "icons/shell.svg", INK.shell, "New plain terminal in this worktree", () => {
