@@ -16,20 +16,20 @@ export class Drag {
   get on() { return Boolean(this.from); }
   start(e, cx) {
     cx.stop_propagation();
-    this.from = measured(layout(), shared("canopy.wide") ?? 0, shared("canopy.high") ?? 0);
-    this.at = e.position; this.last = "";
+    this.zoom = settings().zoom || 1; this.at = e.position; this.last = "";
+    this.from = measured(layout(), (shared("canopy.wide") ?? 0) / this.zoom, (shared("canopy.high") ?? 0) / this.zoom);
     cx.notify();
   }
   move(e, cx) {
     if (!this.from) return;
     if (e.pressed_button !== "left") { this.from = null; cx.notify(); return; }
-    const zoom = settings().zoom || 1, sizes = dragged(this.from, (e.position.x - this.at.x) / zoom, (e.position.y - this.at.y) / zoom, this.axes), now = JSON.stringify(sizes);
+    const sizes = dragged(this.from, (e.position.x - this.at.x) / this.zoom, (e.position.y - this.at.y) / this.zoom, this.axes), now = JSON.stringify(sizes);
     if (now === this.last) return;
     this.last = now;
     for (const size of sizes) run("layout.resize", size);
   }
   /** Makes an element what is dragged. */
-  hold(el) { return el.on_mouse_down("left", (e, cx) => this.start(e, cx)).on_window_mouse_move((e, cx) => this.move(e, cx)); }
+  hold(el) { return el.on_mouse_down("left", (e, cx) => this.start(e, cx)).when(this.on, el => el.on_window_mouse_move((e, cx) => this.move(e, cx))); }
 }
 
 /** Another order, with every island as big as it was. The chat, the terminals and the open file stay what they are. It goes into the layout's file, which Herdr reads again by itself:
@@ -54,9 +54,9 @@ export class Seam {
   }
 }
 
-/** How much room there is, for a drag to count with. */
+/** How much room there is, for a drag to count with: in pixels of the screen, which stay the same at every zoom. */
 export function remember(key, pixels) {
-  const now = Math.round(pixels / (settings().zoom || 1));
+  const now = Math.round(pixels);
   if (shared(key) !== now) setShared(key, now);
 }
 
