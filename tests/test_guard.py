@@ -16,7 +16,7 @@ import status
 import system
 
 ONE_SYSTEM = re.compile(r"""/usr/bin/(?!env )|/bin/(?:z|ba)?sh\b|osascript|\bsecurity\b.*password|secret-tool|xdg-open|powershell|winreg|ctypes|msvcrt|fcntl|homebrew|sys\.platform|os\.name|os\.uname|startfile|creationflags|system\.(?:WINDOWS|MAC)\b|getattr\(signal|\.(?:exe|cmd|bat)\b""", re.I)
-JS_ASKS = {"data.js", "close.js", "explorer.js", "strip.js", "viewer.js"}  # these may ask onWindows() or onMac(), for what Herdr does or draws differently
+JS_ASKS = {"bell.js", "data.js", "close.js", "explorer.js", "strip.js", "viewer.js"}  # these may ask onWindows() or onMac(), for what Herdr does or draws differently
 
 
 class Guard(unittest.TestCase):

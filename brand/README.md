@@ -105,4 +105,4 @@ So no worktree gets a color that could be taken for one that means something, an
 | What differs between systems | `system.py`, and nowhere else |
 | Rules without a window | a `.js` file without Herdr's modules, like `stuck.js` or `timeline.js`, so that Node can test it |
 
-What the parts of the window share is under `canopy.…` with `shared` and `setShared`. The header (`strip.js`) is always there, so it runs what has to go on after a dialog closes.
+What the parts of the window share is in `kept.js`, each thing with what it holds and which file may change it. What has to go on after a dialog closes runs in `background.js`, and what BranchCanopy tells you by itself is in `bell.js`.
