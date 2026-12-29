@@ -2,11 +2,12 @@
 // trust once for a project: every worktree of it then counts as trusted, whoever wrote the branch. Gemini CLI doesn't ask at all unless that is turned on.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, openOverlay, props, run, setShared, shared } from "herdr";
+import { checking, closeOverlay, openOverlay, props, run } from "herdr";
 import { button } from "./button.js";
 import { INK } from "./colors.js";
 import { EYE, agentName, busy, icon, openFile, ownerOf, press, tool, unsafe, warnUnsafe, worktrees } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
+import { kept } from "./kept.js";
 import { looking, wrong } from "./notice.js";
 import { heading, item } from "./row.js";
 import { ICON, ROUND, SPACE, TEXT } from "./sizes.js";
@@ -24,7 +25,7 @@ export async function startIn(w, spec) {
   if (unsafe(w)) { warnUnsafe(w); return false; }
   if (w && ownerOf(w)) {
     const found = await bring(w).catch(e => ({ error: String(e.message ?? e) }));
-    if (found.error || shared("canopy.allowed")?.[w.path] !== found.mark) {
+    if (found.error || kept.allowed.get()?.[w.path] !== found.mark) {
       openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 500, height: 600, props: { part: "allow", path: w.path, spec, found } });
       return false;
     }
@@ -44,7 +45,7 @@ export class Allow {
   /** Only worktrees that are still there are remembered. */
   go(w) {
     const { spec, found } = props(), here = new Set(worktrees().map(w => w.path));
-    if (found.mark) setShared("canopy.allowed", { ...Object.fromEntries(Object.entries(shared("canopy.allowed") ?? {}).filter(([path]) => here.has(path))), [w.path]: found.mark });
+    if (found.mark) kept.allowed.set({ ...Object.fromEntries(Object.entries(kept.allowed.get() ?? {}).filter(([path]) => here.has(path))), [w.path]: found.mark });
     start(spec);
     this.close();
   }

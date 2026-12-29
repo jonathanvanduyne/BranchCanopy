@@ -2,6 +2,7 @@
 import { agents, hc, notify, openOverlay, run, spaces } from "herdr";
 import { startIn } from "./allow.js";
 import { agentName, argvWith, hostName, report, spaceOf, tool, unsafe, worktreeOf, worktrees } from "./data.js";
+import { many } from "./words.js";
 
 export const branchTool = (...args) => tool("branch.py", args, 600000, { config: true, data: false });
 
@@ -44,7 +45,7 @@ export async function fixConflicts(w, base) {
     "Resolve them. Look at what each side was trying to do before you choose, and keep both where they fit together. Run the tests that cover these files. If the right result isn't clear, ask me instead of guessing.",
     "Then commit the merge, but don't push it. Tell me what you decided for each file.",
   ].join("\n\n"));
-  return sent ? `${agentName()} is working on ${r.files.length} ${r.files.length === 1 ? "conflict" : "conflicts"}` : "The merge is open, and its conflicts still need resolving";
+  return sent ? `${agentName()} is working on ${many(r.files.length, "conflict")}` : "The merge is open, and its conflicts still need resolving";
 }
 
 export const openPr = w => openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 600, height: 560, props: { part: "pr", repo: w.repo, path: w.path } });

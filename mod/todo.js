@@ -2,6 +2,7 @@
 // Without Herdr's modules, so that Node can test it.
 import { INK } from "./colors.js";
 import { prPage, ticketName } from "./pulls.js";
+import { many } from "./words.js";
 
 const placeOf = n => n.path ? `${n.path.split("/").pop()}${n.line ? `:${n.line}` : ""}` : n.kind === "review" ? "review" : "conversation";
 const HELD = /hold|block/i, BACK = /revision|reject|fail/i;
@@ -17,7 +18,7 @@ function todo(pr, tickets, ticketUrl) {
     if (pr.conflict) add("fix", "pr", "conflict", `Resolve the conflicts with ${pr.base ?? "the base branch"}`, null, prPage(pr, "conflicts"));
     const { bad = 0, failed = [] } = pr.checks ?? {};
     for (const c of failed) add("fix", "pr", `check-${c.name}`, `${c.name} fails`, null, c.url, { check: c.name });
-    if (bad && !failed.length) add("fix", "pr", "checks", `${bad} ${bad === 1 ? "check fails" : "checks fail"}`, null, prPage(pr, "checks"));
+    if (bad && !failed.length) add("fix", "pr", "checks", many(bad, "check fails", "checks fail"), null, prPage(pr, "checks"));
   }
   for (const [key, k] of tickets) if (k.mine && k.category !== "done" && BACK.test(k.status ?? "")) add("fix", "ticket", `state-${key}`, `${ticketName(key)} came back: ${k.status}`, null, ticketUrl(key), { key });
 
@@ -65,11 +66,10 @@ function openIn(pr, tickets, ticketUrl, t) {
   const rows = todo(pr, tickets, ticketUrl);
   const open = [...(pr?.unresolved ?? []).map(c => ({ ...c, from: "pr", where: placeOf(c) })), ...tickets.flatMap(([key, k]) => (k.needs ?? []).map(c => ({ ...c, from: "ticket", where: ticketName(key) })))].sort((a, b) => a.at < b.at ? 1 : -1);
   const talk = new Set(open.map(c => `need-${c.id}`)), rest = rows.filter(r => !talk.has(r.id));
-  const words = [open.length && `${open.length} unresolved comment${open.length === 1 ? "" : "s"}`, rest.length && `${rest.length} ${open.length ? "more " : ""}to do`].filter(Boolean).join(", ");
+  const words = [open.length && many(open.length, "unresolved comment"), rest.length && `${rest.length} ${open.length ? "more " : ""}to do`].filter(Boolean).join(", ");
   return { tickets, rows, open, words, count: rest.length + open.length, color: rest.length && open.length ? t.negative : open.length ? INK.talk : todoColor(rows, t) };
 }
 
-const many = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 /** [words, theme color] for a worktree's last test run. `stamp` is how its files are now: another one than the run's means they changed since. */
 function testState(r, stamp) {
   if (!r) return ["Not run yet", "neutral"];

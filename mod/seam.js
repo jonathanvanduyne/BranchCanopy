@@ -2,10 +2,11 @@
 // Herdr has lines of its own, but nothing can lie on those.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { appHome, layout, readTextFile, run, setShared, settings, shared, writeTextFile } from "herdr";
+import { appHome, layout, readTextFile, run, settings, shared, writeTextFile } from "herdr";
 import { dragged, measured, orderOf, turned } from "./arrange.js";
 import { INK } from "./colors.js";
 import { icon, press, report } from "./data.js";
+import { kept } from "./kept.js";
 import { HEIGHT, ICON, ROUND } from "./sizes.js";
 import { theme } from "./theme.js";
 
@@ -16,7 +17,7 @@ export class Drag {
   get on() { return Boolean(this.from); }
   start(e, cx) {
     cx.stop_propagation();
-    this.from = measured(layout(), shared("canopy.wide") ?? 0, shared("canopy.high") ?? 0);
+    this.from = measured(layout(), kept.wide.get() ?? 0, kept.high.get() ?? 0);
     this.at = e.position; this.last = "";
     cx.notify();
   }
@@ -47,7 +48,7 @@ export class Seam {
     const t = theme(), side = this.side, tall = side === "columns", { on } = this.drag, [mark, tip] = TIPS[side], lit = on || this.over;
     const root = div().id(`seam-${side}`).relative().size_full().on_hover((over, cx) => { this.over = over; cx.notify(); }), line = div().absolute().bg(lit ? t.accent : INK.clear);
     // The one between the columns is as high as both rows together.
-    return this.drag.hold(tall ? root.cursor_col_resize().on_size_change(size => remember("canopy.high", size.height)) : root.cursor_row_resize())
+    return this.drag.hold(tall ? root.cursor_col_resize().on_size_change(size => remember(kept.high, size.height)) : root.cursor_row_resize())
       .child(tall ? line.top(0).bottom(0).left(4).w(LINE) : line.left(0).right(0).top(4).h(LINE))
       .child(h_flex().absolute().inset_0().items_center().justify_center()
         .child(press(h_flex().id(`turn-${side}`).flex_none().w(tall ? 10 : HEIGHT.small).h(tall ? HEIGHT.small : 10).items_center().justify_center().rounded(ROUND.hair).bg(t.chrome).cursor_pointer().tooltip(tip).on_hover((over, cx) => { this.near = over; cx.notify(); }).child(icon(mark, ICON.mini, this.near ? t.foreground : t.dim)), () => turn(side))));
@@ -55,9 +56,9 @@ export class Seam {
 }
 
 /** How much room there is, for a drag to count with. */
-export function remember(key, pixels) {
+export function remember(room, pixels) {
   const now = Math.round(pixels / (settings().zoom || 1));
-  if (shared(key) !== now) setShared(key, now);
+  if (room.get() !== now) room.set(now);
 }
 
 /** The corner of the chat that touches the other islands: "top right", or another one in another order. */

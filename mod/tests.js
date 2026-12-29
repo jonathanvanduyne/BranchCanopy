@@ -1,12 +1,13 @@
 // The tests of what a branch changed: how they went, which failed and where, and which command runs them.
 import { div } from "gpui-kit";
 import { InputState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, props, readTextFile, run, setShared } from "herdr";
+import { checking, closeOverlay, props, readTextFile, run } from "herdr";
 import { button, closeX, otherOptions } from "./button.js";
 import { dot } from "./chip.js";
-import { CONFIG, agentName, agentOf, colorOf, icon, mono, openFile, openStack, openWorktree, press, spaceOf, stackOf, testsOf, tool, worktrees } from "./data.js";
+import { agentName, agentOf, colorOf, icon, mono, openFile, openStack, openWorktree, press, readSettings, spaceOf, stackOf, testsOf, tool, worktrees } from "./data.js";
 import { backdrop, gone, sheet } from "./dialog.js";
 import { field } from "./field.js";
+import { kept } from "./kept.js";
 import { wrong } from "./notice.js";
 import { ROUND, TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
@@ -15,7 +16,7 @@ import { askAgent } from "./work.js";
 
 export const testTool = (mode, ...args) => tool("testing.py", [mode, ...args], mode === "run" ? 3 * 3600 * 1000 : 60000, { config: true });
 /** Asks the top row, which is always there, to run them: a run outlives this dialog. */
-const ask = (w, all) => setShared("canopy.testAsk", { path: w.path, all, at: Date.now() });
+const ask = (w, all) => kept.testAsk.set({ path: w.path, all, at: Date.now() });
 
 export class Tests {
   init(_props, cx) {
@@ -54,7 +55,7 @@ export class Tests {
       try {
         const given = this.rows.map(r => ({ folder: r.folder.value(), command: r.command.value() })).filter(s => s.command.trim());
         await testTool("set", w.path, JSON.stringify(given));
-        setShared("canopy.config", JSON.parse(await readTextFile(CONFIG())));
+        await readSettings();
         this.now = given; this.editing = false;
         if (run && given.length) ask(w);
       } catch (e) { this.error = String(e.message ?? e); }

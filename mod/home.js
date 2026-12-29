@@ -1,6 +1,7 @@
 // The main checkouts: worktrees are made from them, and nobody works in them. `isHome` in data.js says which ones those are.
 import { run } from "herdr";
 import { agentName, asideOf, current, isHome, spaceOf, stackOf, worktreeOf, worktrees } from "./data.js";
+import { many } from "./words.js";
 
 /** Is this space one of a main checkout? */
 export const homeSpace = space => isHome(worktreeOf(space, worktrees()));
@@ -19,5 +20,5 @@ export function goHome(w) {
 /** What goes on in a main checkout, which has no card to show it: [words], or an empty list. */
 export function stirring(w) {
   const app = stackOf(w)?.running, asks = spaceOf(w)?.status === "blocked";
-  return [w.dirty > 0 && `${w.dirty} uncommitted ${w.dirty === 1 ? "file" : "files"}`, app && "its app is running", asks && `${agentName()} is asking you something`].filter(Boolean);
+  return [w.dirty > 0 && many(w.dirty, "uncommitted file"), app && "its app is running", asks && `${agentName()} is asking you something`].filter(Boolean);
 }

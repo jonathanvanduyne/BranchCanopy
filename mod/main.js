@@ -1,9 +1,10 @@
 // BranchCanopy: one mod, drawn in several places of layouts/BranchCanopy.json by its `part` prop.
 import { View } from "gpui-kit";
-import { props, shared } from "herdr";
+import { props } from "herdr";
 import { Allow } from "./allow.js";
 import { Chat } from "./chat.js";
 import { wear } from "./colors.js";
+import { kept } from "./kept.js";
 import { dress } from "./palette.js";
 import { theme } from "./theme.js";
 import { Edge } from "./edge.js";
@@ -33,5 +34,5 @@ export default class BranchCanopy extends View {
     this.part = new (PARTS[props()?.part] ?? Strip)();
     this.part.init?.(null, cx);
   }
-  render(cx) { wear(shared("canopy.config")); dress(theme()); return this.part.render(cx); }
+  render(cx) { wear(kept.config.get()); dress(theme()); return this.part.render(cx); }
 }

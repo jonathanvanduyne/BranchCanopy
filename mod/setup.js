@@ -2,12 +2,13 @@
 // so nothing secret passes through here; this only shows what is done.
 import { div } from "gpui-kit";
 import { InputState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, notify, pickFiles, pickFolder, props, readTextFile, setShared, shared } from "herdr";
+import { checking, closeOverlay, notify, pickFiles, pickFolder, props, readTextFile } from "herdr";
 import { button, closeX, option, tab } from "./button.js";
 import { INK, TINT } from "./colors.js";
-import { AGENTS, CONFIG, HERE, HOSTS, argv, icon, keepTheme, mono, prefers, press, programName, setupColor, tool, tracker } from "./data.js";
+import { AGENTS, CONFIG, HERE, HOSTS, argv, icon, keepTheme, lookAgain, mono, prefers, press, programName, setupColor, showSetting, takeSettings, tool, tracker } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
 import { field } from "./field.js";
+import { kept } from "./kept.js";
 import { legible, colorsIn, paletteOf } from "./palette.js";
 import { lookTab, noticesTab, ownPalettes } from "./preferences.js";
 import { ROUND, SPACE, TEXT, circle } from "./sizes.js";
@@ -37,15 +38,15 @@ export class Setup {
     this.custom = !AGENTS[programName(argv()[0])];
     if (this.custom) this.other.set_value(argv().join(" "));
     this.opener.set_value(prefers("editor_command"));
-    this.site.set_value((shared("canopy.config")?.jira?.site ?? "").replace(/^https:\/\//, ""));
-    this.project.set_value(shared("canopy.config")?.azure?.project ?? "");
+    this.site.set_value((kept.config.get()?.jira?.site ?? "").replace(/^https:\/\//, ""));
+    this.project.set_value(kept.config.get()?.azure?.project ?? "");
     this.look(cx);
     cx.timer.every(3000, cx => this.look(cx)); // a sign-in in the terminal shows here by itself
   }
   /** What was changed last is saved first. */
   close() {
     if (this.busy && this.queue.length) { this.closing = true; return; }
-    setShared("canopy.refresh", Date.now()); closeOverlay(props().overlay);
+    lookAgain(); closeOverlay(props().overlay);
   }
 
   tool(...args) { return tool("setup.py", args, 600000, { config: true }); }
@@ -64,8 +65,8 @@ export class Setup {
   take(state) {
     this.state = state;
     if (state.own_sites?.some(o => o.path === this.owner)) { this.owner = null; this.adding = false; this.own.set_value(""); } // it is on the list now
-    const done = progress(state, shared("canopy.config"));
-    if (JSON.stringify(done) !== JSON.stringify(shared("canopy.setup"))) setShared("canopy.setup", done);
+    const done = progress(state, kept.config.get());
+    if (JSON.stringify(done) !== JSON.stringify(kept.setup.get())) kept.setup.set(done);
   }
   /** The other islands read the settings from here. */
   async reread() {
@@ -73,7 +74,7 @@ export class Setup {
     if (text === null || text === this.text) return;
     this.text = text;
     const settings = { ...JSON.parse(text), ...this.preferred };
-    setShared("canopy.config", settings);
+    takeSettings(settings);
     await keepTheme(settings);
   }
 
@@ -94,7 +95,7 @@ export class Setup {
         if (mode === "prefer" && !this.queue.some(q => q[2] === args[0])) delete this.preferred[args[0]];
         await this.reread();
         if (state) this.take(state);
-        if (mode === "leave") setShared("canopy.refresh", Date.now()); // Esc closes the dialog without `close`
+        if (mode === "leave") lookAgain(); // Esc closes the dialog without `close`
         if (mode === "open") notify({ title: "Continue in the terminal window", body: "BranchCanopy notices by itself when you are signed in.", timeout: 8000 });
       } catch (e) {
         this.error = String(e.message ?? e);
@@ -112,14 +113,13 @@ export class Setup {
   /** Changes a preference. The window shows it at once, before it is saved. */
   prefer(cx, key, value) {
     this.preferred[key] = value;
-    const settings = { ...shared("canopy.config"), [key]: value };
-    setShared("canopy.config", settings);
+    const settings = showSetting(key, value);
     if (key === "palette" || key === "theme") cx.spawn(() => keepTheme(settings));
     this.act(cx, key, "prefer", key, JSON.stringify(value));
   }
   /** Changes to a theme as it is, without a palette of yours on top. */
   wear(cx, theme) {
-    if (shared("canopy.config")?.palette) this.prefer(cx, "palette", null);
+    if (kept.config.get()?.palette) this.prefer(cx, "palette", null);
     this.prefer(cx, "theme", theme);
   }
   /** The system's own folder picker. The folder may be anywhere in a repository, or hold several: then you say which. */
@@ -157,11 +157,11 @@ export class Setup {
       finally { this.choosing = false; cx.notify(); }
     });
   }
-  keepPalettes(all) { setShared("canopy.palettes", all); }
+  keepPalettes(all) { kept.palettes.set(all); }
   /** Takes one of your palettes off the list. The theme below it stays. */
   dropPalette(cx, name) {
     this.keepPalettes(ownPalettes().filter(p => p.name !== name));
-    if (shared("canopy.config")?.palette?.name === name) this.prefer(cx, "palette", null);
+    if (kept.config.get()?.palette?.name === name) this.prefer(cx, "palette", null);
   }
   async bring(cx, text, name) {
     const base = JSON.parse(await readTextFile(`${HERE()}/theme.json`)), found = paletteOf(colorsIn(text ?? ""), base.colors.background);
@@ -169,7 +169,7 @@ export class Setup {
     else { this.error = `No colors found${name === "Pasted colors" ? " in what you copied" : ` in ${name}`}. A list like #0B5FFF, #FF6B35 is enough.`; cx.notify(); }
   }
   saveSite(cx) {
-    const text = this.site.value().trim(), was = (shared("canopy.config")?.jira?.site ?? "").replace(/^https:\/\//, "");
+    const text = this.site.value().trim(), was = (kept.config.get()?.jira?.site ?? "").replace(/^https:\/\//, "");
     if (text.replace(/^https:\/\//, "").replace(/\/$/, "") !== was) this.act(cx, "site", "set", "jira.site", JSON.stringify(text));
   }
   /** `owner`: the repository that gets a site of its own. */
@@ -179,7 +179,7 @@ export class Setup {
   }
   saveProject(cx) {
     const text = this.project.value().trim();
-    if (text !== (shared("canopy.config")?.azure?.project ?? "")) this.act(cx, "project", "set", "azure.project", JSON.stringify(text));
+    if (text !== (kept.config.get()?.azure?.project ?? "")) this.act(cx, "project", "set", "azure.project", JSON.stringify(text));
   }
   saveOther(cx) {
     const text = this.other.value().trim();
@@ -258,7 +258,7 @@ export class Setup {
   }
 
   repos(s, t) {
-    const list = s?.repos ?? (shared("canopy.config")?.repos ?? []).map(path => ({ path, name: path.split("/").pop() })); // until the first answer: the names, so that nothing jumps
+    const list = s?.repos ?? (kept.config.get()?.repos ?? []).map(path => ({ path, name: path.split("/").pop() })); // until the first answer: the names, so that nothing jumps
     return this.step(1, this.done.repos, "Repositories", t,
       list.length > 0 && v_flex().gap(4).children(list.map(r => h_flex().id(`repo-${r.path}`).h(32).pl(10).pr(4).gap(8).items_center().rounded(ROUND.control).bg(t.background).text_size(TEXT.control)
         .child(icon("folder", 14, r.error ? t.negative : setupColor(t))).child(div().flex_none().font_medium().child(r.name))
@@ -281,7 +281,7 @@ export class Setup {
 
   /** The one host in use. Repositories on both: you choose. */
   hosts(s, t) {
-    if (!s && shared("canopy.config")?.repos?.length) return this.step(3, false, "Code host", t, this.line("hosts", undefined, "Checking…", null, t));
+    if (!s && kept.config.get()?.repos?.length) return this.step(3, false, "Code host", t, this.line("hosts", undefined, "Checking…", null, t));
     const both = new Set((s?.repos ?? []).map(r => r.host).filter(Boolean)).size > 1, lines = s?.host === "github" ? [this.signIn("github", "GitHub", s.github, t)]
       : Object.entries(s?.azure ?? {}).map(([org, { ok, who }]) => ok === null ? this.offline(`azure-${org}`, org, t)
         : this.line(`azure-${org}`, ok, ok ? `Signed in to Azure DevOps (${org}) as ${who}` : `Not signed in to Azure DevOps (${org})`, ok ? null : "Sign in", t, "azure", ok ? this.leaveAzure(org) : null));
@@ -300,7 +300,7 @@ export class Setup {
   /** How Claude's last look at Jira went. With several sites it isn't known which of them it was. */
   claudeReads() {
     if (this.state?.own_sites?.length) return "unknown";
-    return claudeReads(shared("canopy.jira"), shared("canopy.remote")?.ask, shared("canopy.tickets"));
+    return claudeReads(kept.jira.get(), kept.remote.get()?.ask, kept.tickets.get());
   }
   /** The sign-in of one Jira site. `what`: "jira", or "jira:<host>" for a repository's own. */
   jiraLine(s, what, name, token, t) {
@@ -310,7 +310,7 @@ export class Setup {
     const add = this.go(what, "Add a token", false, t, what), reads = this.claudeReads();
     if (what !== "jira") return h_flex().h(30).gap(8).items_center().text_size(TEXT.control).child(icon(AGENTS.claude.icon, 14, INK.claude)).child(div().flex_1().min_w(0).child("Through Claude")).child(add);
     const [mark, note, color] = {
-      works: [icon("circle-check", 14, t.positive), `Works. Looks every ${ticketMinutes(shared("canopy.config"))} minutes.`, t.dim],
+      works: [icon("circle-check", 14, t.positive), `Works. Looks every ${ticketMinutes(kept.config.get())} minutes.`, t.dim],
       reading: [icon("spinner", 13, t.dim).spin(900), "Reading your tickets…", t.dim],
       failed: [icon("clock", 14, t.warning), "Couldn't read Jira. Check Claude's Atlassian connector.", t.warning],
       unknown: [icon(AGENTS.claude.icon, 14, INK.claude), "Needs Claude's Atlassian connector", t.dim],
@@ -342,7 +342,7 @@ export class Setup {
 
   /** An organization or an account that step 3 already shows isn't shown again. */
   tickets(s, t) {
-    const set = shared("canopy.config") ?? {}, chosen = trackerChosen(set), kind = chosen ? tracker() : null, jira = kind === "jira", azure = kind === "azure", items = Object.entries(s?.boards ?? {});
+    const set = kept.config.get() ?? {}, chosen = trackerChosen(set), kind = chosen ? tracker() : null, jira = kind === "jira", azure = kind === "azure", items = Object.entries(s?.boards ?? {});
     return this.step(4, this.done.tickets && !(jira && s?.by_agent && !s.jira_token && this.claudeReads() === "failed"), "Tickets", t,
       h_flex().flex_wrap().gap(6).children(trackersFor(s?.host, set).map(id => this.pick(id, TRACKERS[id], null, INK.ticket, kind === id, t, (_e, cx) => this.act(cx, "tickets", "set", "tickets", JSON.stringify(id))))),
       ...(jira ? this.jiraRows(s, t) : azure ? this.azureRows(s, items, t) : kind === "github" ? [this.row("Sign-in", t, s?.host !== "github" ? this.signIn("github", "GitHub", s?.github, t)
@@ -374,7 +374,7 @@ export class Setup {
   }
   render() {
     const t = theme(), s = this.state;
-    this.done = s ? progress(s, shared("canopy.config")) : {};
+    this.done = s ? progress(s, kept.config.get()) : {};
     // The frame is grey: any other color could be a worktree's.
     return backdrop(this, "canopy-setup", t).child(sheet(this, {
       id: "setup", mark: "settings", title: "Settings", color: t.dim, fill: t.chrome, line: t.input, tip: null, beside: this.tabs(t), bar: true,

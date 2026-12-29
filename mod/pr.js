@@ -1,14 +1,15 @@
 // The dialog that opens a pull request: its title and text drafted from the commits, the ticket and the repo's template.
 import { div } from "gpui-kit";
 import { InputState, TextareaState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, notify, props, setShared } from "herdr";
+import { checking, closeOverlay, notify, props } from "herdr";
 import { button } from "./button.js";
-import { icon, press, ticketOf, worktrees } from "./data.js";
+import { icon, lookAgain, press, ticketOf, worktrees } from "./data.js";
 import { area, field } from "./field.js";
 import { looking, wrong } from "./notice.js";
 import { TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
 import { tick } from "./toggle.js";
+import { many } from "./words.js";
 import { branchTool } from "./work.js";
 
 export class Pull {
@@ -43,7 +44,7 @@ export class Pull {
     cx.spawn(async cx => {
       try {
         const r = await branchTool("pr", props().path, this.draft.base, this.title.value().trim(), this.body.value(), this.asDraft ? "1" : "0");
-        setShared("canopy.refresh", Date.now());
+        lookAgain();
         notify({ title: "Pull request opened", body: r.url, level: "success", timeout: 9000 });
         this.working = false;
         this.close();
@@ -53,7 +54,7 @@ export class Pull {
 
   render() {
     const t = theme(), d = this.draft, ready = this.ready;
-    const say = !d ? null : !d.commits ? `This branch has no commits that ${d.base} doesn't have.` : d.dirty ? `${d.dirty} uncommitted ${d.dirty === 1 ? "file" : "files"} won't be in it. Commit first if they belong.` : null;
+    const say = !d ? null : !d.commits ? `This branch has no commits that ${d.base} doesn't have.` : d.dirty ? `${many(d.dirty, "uncommitted file")} won't be in it. Commit first if they belong.` : null;
     return v_flex().id("canopy-pr").track_focus(this.handle).size_full().p(18).gap(10).bg(t.popover).text_size(TEXT.lead).text_color(t.foreground)
       .on_key_down((e, _cx) => { if (e.key === "escape") this.close(); })
       .child(h_flex().flex_none().gap(8).items_center().child(icon("mods/canopy/pull-request.svg", 16, t.accent)).child(div().flex_none().text_size(TEXT.title).font_semibold().child("Open a pull request")).child(div().flex_1())

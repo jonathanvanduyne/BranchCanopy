@@ -2,11 +2,12 @@
 // With a `branch` prop it checks that one out instead (a pull request without a worktree).
 import { div } from "gpui-kit";
 import { InputState, TextareaState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, props, shared } from "herdr";
+import { checking, closeOverlay, props } from "herdr";
 import { button, closeX } from "./button.js";
 import { agentName, argv, argvWith, busy, icon, job, press, prs, reviews, startJob, ticketName, ticketUrl, ticketWord, tracker } from "./data.js";
 import { area, field, labeled } from "./field.js";
 import { ask, progress } from "./jobs.js";
+import { kept } from "./kept.js";
 import { wrong } from "./notice.js";
 import { ROUND, TEXT } from "./sizes.js";
 import { steps } from "./steps.js";
@@ -102,7 +103,7 @@ export class New {
   close() { closeOverlay(props().overlay); }
 
   render() {
-    const t = theme(), working = busy(), repos = shared("canopy.local")?.repos ?? [], { pr, theirs } = this, f = this.found;
+    const t = theme(), working = busy(), repos = kept.local.get()?.repos ?? [], { pr, theirs } = this, f = this.found;
     return v_flex().id("canopy-new").track_focus(this.handle).size_full().p(18).gap(10).bg(t.popover).text_size(TEXT.lead).text_color(t.foreground)
       .on_key_down((e, cx) => { if (busy()) cx.stop_propagation(); else if (e.key === "escape") this.close(); else if (e.key === "enter" && this.branch) this.create(cx); })
       .child(h_flex().flex_none().gap(8).items_center().child(icon("git-branch", 16, t.accent)).child(div().flex_1().text_size(TEXT.title).font_semibold().child(this.branch ? theirs ? `Review ${pr.author}'s pull request` : "Check out a pull request" : tracker() === "none" ? "New worktree" : "New worktree from a ticket"))

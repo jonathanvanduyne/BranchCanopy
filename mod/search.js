@@ -6,6 +6,7 @@ import { nothingYet, press, script } from "./data.js";
 import { legible } from "./palette.js";
 import { MAX_HITS, PER_FILE, parseHits } from "./parse.js";
 import { ROUND, TEXT } from "./sizes.js";
+import { many } from "./words.js";
 
 const MAX_BYTES = 600000, ROW = 24;
 // The exit code goes to stderr: the pipe hides it, and cutting a flood of results short must not look like a failure.
@@ -86,7 +87,7 @@ export class Search {
     const toggle = (id, text, tip) => press(div().id(`search-${id}`).flex_none().px(5).py(2).rounded(ROUND.chip).text_size(TEXT.small).bg(this[id] ? t.accent + TINT.medium : t.canvas)
       .text_color(this[id] ? legible(t.accent, t, t.accent + TINT.medium) : t.dim).hover(s => s.text_color(t.foreground)).tooltip(tip).child(text), (_e, cx) => { this[id] = !this[id]; this.search(cx, 0); });
     const note = this.error ?? (this.busy && !this.rows.length ? "Searching…" : !at ? nothingYet() : this.query.trim().length < 2 ? "Type at least two characters"
-      : this.count ? `${this.count}${this.limited ? "+" : ""} result${this.count === 1 ? "" : "s"} in ${this.files} file${this.files === 1 ? "" : "s"}` : "No results");
+      : this.count ? `${this.count}${this.limited ? "+" : ""} ${this.count === 1 ? "result" : "results"} in ${many(this.files, "file")}` : "No results");
     return v_flex().id("canopy-search").flex_1().min_h(0)
       .child(h_flex().flex_none().mx(10).mt(10).h(30).pl(9).pr(5).gap(3).items_center().rounded(ROUND.control).bg(t.canvas).border_1().border_color(this.typing ? t.accent : t.outline)
         .child(div().id("search-box").flex_1().min_w(0).h_full().cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.input).h_full().text_size(TEXT.control).text_color(t.foreground)))

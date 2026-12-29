@@ -1,6 +1,7 @@
-// Reads the shown worktree's git state for the explorer and the viewer, which share it as `canopy.git`.
-import { exec, focused, panes, setShared, spaces, watchFolder, window } from "herdr";
+// Reads the shown worktree's git state for the explorer and the viewer, which share it as `kept.git`.
+import { exec, focused, panes, spaces, watchFolder, window } from "herdr";
 import { current, prOf } from "./data.js";
+import { kept } from "./kept.js";
 import { parseStatus } from "./parse.js";
 
 // Reads write nothing under .git: the folder watch would see it, and every refresh would start the next one.
@@ -28,7 +29,7 @@ async function standing(root) {
   return { branch, base, home, ahead, theirs, behind: Number(behind ?? 0), merging: Boolean(merge), stash };
 }
 
-/** Keeps `canopy.git` = {folder, root, repo, hasHead, head, files, limited, error, stamp} right for the shown folder. */
+/** Keeps `kept.git` = {folder, root, repo, hasHead, head, files, limited, error, stamp} right for the shown folder. */
 export class Repo {
   start(cx, onVisit, onRefresh) {
     this.onVisit = onVisit; this.onRefresh = onRefresh;
@@ -42,7 +43,7 @@ export class Repo {
       this.visit?.watching?.cancel();
       this.visit = { folder, next: 0, poll: 0, dirty: true };
       this.data = null;
-      if (!folder) setShared("canopy.git", null); // else the viewer would keep the last worktree's file
+      if (!folder) kept.git.set(null); // else the viewer would keep the last worktree's file
       this.onVisit(folder, cx);
     }
     const v = this.visit, now = Date.now();
@@ -63,7 +64,7 @@ export class Repo {
       this.watch(v, cx);
       this.data = data;
       // Every refresh is news to the viewer: a file can change again without its +/- counts changing.
-      setShared("canopy.git", { ...data, folder: v.folder, stamp: Date.now() });
+      kept.git.set({ ...data, folder: v.folder, stamp: Date.now() });
       await this.onRefresh(data, cx);
       cx.notify();
     });

@@ -2,12 +2,13 @@
 // same way, so nothing here asks for a confirmation. The dialog itself is setup.js; `prefer` and `bring` are its methods.
 import { div } from "gpui-kit";
 import { Popover, h_flex, v_flex } from "gpui-base";
-import { shared } from "herdr";
+
 import { button, closeX } from "./button.js";
 import { THEMES, TINT, themeOf } from "./colors.js";
 import { agentName, icon, inNoteFont, prefers, press } from "./data.js";
 import { CARD_ICONS, CODE_SIZES, EDITORS, NOTE_FONTS, editorsFound } from "./defaults.js";
 import { field } from "./field.js";
+import { kept } from "./kept.js";
 import { worktreeColors } from "./palette.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
 import { toggle } from "./toggle.js";
@@ -32,7 +33,7 @@ function setting(dialog, key, words, note, t) {
 
 /** The palettes you brought in. The one in use is always among them, also when it came with canopy.json. */
 export function ownPalettes() {
-  const all = shared("canopy.palettes") ?? [], now = shared("canopy.config")?.palette;
+  const all = kept.palettes.get() ?? [], now = kept.config.get()?.palette;
   return now && !all.some(p => p.name === now.name) ? [...all, now] : all;
 }
 
@@ -46,7 +47,7 @@ function swatch(id, name, settings, on, t, fn, remove) {
 
 /** Proton, Light or Dark, and palettes of your own from a file or from what you copied. Those go on top of the theme you are in. */
 function colors(dialog, t) {
-  const settings = shared("canopy.config"), palette = settings?.palette ?? null, now = themeOf(settings);
+  const settings = kept.config.get(), palette = settings?.palette ?? null, now = themeOf(settings);
   const small = (id, words, tip, fn) => button(id, words, "quiet", t, fn, { size: "compact", tip });
   const themes = Object.entries(THEMES).map(([id, theme]) => swatch(id, theme.name, { theme: id }, !palette && theme === now, t, (_e, cx) => dialog.wear(cx, id)));
   const own = ownPalettes().map((p, i) => swatch(`own-${i}`, p.name, { ...settings, palette: p }, p.name === palette?.name, t, (_e, cx) => dialog.prefer(cx, "palette", p),

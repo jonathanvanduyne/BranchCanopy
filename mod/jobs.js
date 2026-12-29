@@ -1,12 +1,13 @@
 // The slow things: making, opening and removing a worktree. One at a time, run by the strip, which is always there;
-// what is going on is shared as `canopy.job`, and every dialog and card only shows that.
+// what is going on is shared as `kept.job`, and every dialog and card only shows that.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, closeOverlay, notify, panes, props, readTextFile, run, setShared, shared, spaces, terminals } from "herdr";
+import { agents, closeOverlay, notify, panes, props, readTextFile, run, spaces, terminals } from "herdr";
 import { button } from "./button.js";
 import { dot } from "./chip.js";
 import { endPrograms, terminalsOf } from "./close.js";
-import { AGENTS, DATA, agentName, argv, busy, colorOf, holding, job, ownerOf, programName, report, served, spaceOf, stackOf, tool, unsafe, warnUnsafe, worktrees } from "./data.js";
+import { AGENTS, DATA, agentName, argv, busy, colorOf, forgetColor, holding, job, ownerOf, programName, report, served, spaceOf, stackOf, tool, unsafe, warnUnsafe, worktrees } from "./data.js";
+import { kept } from "./kept.js";
 import { locked, wrong } from "./notice.js";
 import { TEXT } from "./sizes.js";
 import { leaveHome } from "./home.js";
@@ -28,21 +29,21 @@ export class Jobs {
     // Not started by this copy: it was running when BranchCanopy was reloaded or Herdr quit.
     if (j.state === "running" || Date.now() - j.at > 10000) return this.fail(j, "This was interrupted. Try it again.");
     this.mine = j.id;
-    setShared("canopy.job", { ...j, state: "running" });
+    kept.job.set({ ...j, state: "running" });
     cx.spawn(async cx => {
-      try { await this[j.kind](j, cx); setShared("canopy.job", null); }
+      try { await this[j.kind](j, cx); kept.job.set(null); }
       catch (e) { this.fail(job() ?? j, String(e.message ?? e), e.made); }
     });
   }
 
   fail({ argv: _prompt, ...j }, error, made = null) {
-    setShared("canopy.job", { ...j, state: "failed", error, made });
+    kept.job.set({ ...j, state: "failed", error, made });
     report(`Couldn't ${j.kind} ${j.name ?? "the worktree"}`, error, worktrees().find(w => w.path === j.path));
   }
 
   say(step) {
     const j = job();
-    if (step && j.steps.at(-1) !== step) setShared("canopy.job", { ...j, steps: [...j.steps, step], times: [...(j.times ?? []), Date.now()] });
+    if (step && j.steps.at(-1) !== step) kept.job.set({ ...j, steps: [...j.steps, step], times: [...(j.times ?? []), Date.now()] });
   }
 
   async create(j, cx) {
@@ -74,7 +75,7 @@ export class Jobs {
     const w = worktrees().find(w => w.path === j.path);
     if (!w) throw new Error("Its folder is no longer a worktree of this repository");
     const waits = Boolean(j.plain || ownerOf(w)); // a teammate's: the AI tool starts there when you say so, see allow.js
-    setShared("canopy.job", { ...job(), path: j.path });
+    kept.job.set({ ...job(), path: j.path });
     const there = spaceOf(w), plain = waits || Boolean(unsafe(w)) || !AGENTS[programName(argv()[0])]; // Herdr may not know another tool as an agent: then its terminal is all to wait for
     if (there) run("space.select", { id: there.id });
     else if (unsafe(w)) { run("space.new", { name: j.name, folder: j.path, focus: true }); warnUnsafe(w); }
@@ -84,7 +85,7 @@ export class Jobs {
       const up = agents().some(a => a.space === space?.id) || own.some(p => plain || p.program?.agent);
       if (up) this.say("Loading the files");
       if (up && plain && !there) served(space.id, own.map(p => p.terminal)); // else chat.js would open another one beside it
-      if (up && shared("canopy.git")?.folder === j.path) return;
+      if (up && kept.git.get()?.folder === j.path) return;
     }
     // A slow agent isn't an error: its terminal is on screen, and it may be asking something.
     if (!spaceOf(w)) throw new Error("Herdr didn't open a space for it");
@@ -111,10 +112,7 @@ export class Jobs {
     }
     this.say(j.main ? `Switching to ${j.to}` : "Deleting the folder");
     const done = await ask("remove", j.repo, j.path, j.seen, j.discard ? "1" : "0", j.drop ? "1" : "0");
-    if (!j.main) {
-      const { [j.path]: _free, ...colors } = shared("canopy.colors") ?? {};
-      setShared("canopy.colors", colors);
-    }
+    if (!j.main) forgetColor(j.path);
     await this.reread(cx);
     leaveHome();
     notify({

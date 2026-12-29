@@ -1,8 +1,9 @@
 // What the parts of BranchCanopy share: which worktree is shown, its color, its pull request, and small drawing helpers.
 import { svg } from "gpui-kit";
-import { appHome, exec, notify, openOverlay, panes, readTextFile, run, setShared, settings, shared, spaces, window, writeTextFile } from "herdr";
+import { appHome, exec, notify, openOverlay, panes, readTextFile, run, settings, spaces, window, writeTextFile } from "herdr";
 import { INK, themeOf } from "./colors.js";
 import { DEFAULTS, NOTE_FONTS } from "./defaults.js";
+import { kept } from "./kept.js";
 import { withError } from "./mistakes.js";
 import { themeWith, worktreeColors } from "./palette.js";
 import { ago, checksOf, forGitSh, holding, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "./pulls.js";
@@ -43,10 +44,10 @@ export function script(lines, args, options) {
 }
 
 /** Every worktree of every configured repo, with its repo's path. */
-export const worktrees = () => (shared("canopy.local")?.repos ?? []).flatMap(r => r.worktrees.map(w => ({ ...w, repo: r.path })));
+export const worktrees = () => (kept.local.get()?.repos ?? []).flatMap(r => r.worktrees.map(w => ({ ...w, repo: r.path })));
 
 /** What a part of the window says while there is nothing it could show. The viewer has the steps to change that. */
-export const nothingYet = () => shared("canopy.config")?.repos?.length ? "No worktree selected" : "No repositories yet";
+export const nothingYet = () => kept.config.get()?.repos?.length ? "No worktree selected" : "No repositories yet";
 
 /** A space belongs to the worktree it was made in, else to where its first terminal is now. */
 export function worktreeOf(space, all, live = panes()) {
@@ -57,44 +58,48 @@ export function worktreeOf(space, all, live = panes()) {
 export const spaceOf = (w, all = worktrees(), live = panes()) => spaces().find(s => worktreeOf(s, all, live)?.path === w.path);
 export const current = (all = worktrees()) => worktreeOf(spaces().find(s => s.active), all);
 
-export const reviews = () => shared("canopy.remote")?.reviews ?? [];
+export const reviews = () => kept.remote.get()?.reviews ?? [];
 const branchKey = w => `${w.repo}\n${w.branch}`;
 /** Whose work a worktree holds, when it isn't yours: the pull request's author, also after it is merged. Null for your own. */
 export function ownerOf(w) {
   if (!w?.branch) return null;
   const pr = prOf(w), review = reviews().find(r => r.repo === w.repo && r.branch === w.branch);
-  return pr ? (pr.mine === false ? pr.author : null) : review?.author ?? shared("canopy.owners")?.[branchKey(w)] ?? null;
+  return pr ? (pr.mine === false ? pr.author : null) : review?.author ?? kept.owners.get()?.[branchKey(w)] ?? null;
 }
 /** Remembers the owners, since a merged pull request is no longer in the answer. */
 export function keepOwners(all) {
-  const before = shared("canopy.owners") ?? {}, now = Object.fromEntries(all.map(w => [branchKey(w), ownerOf(w)]).filter(([, who]) => who));
-  if (JSON.stringify(before) !== JSON.stringify(now)) setShared("canopy.owners", now);
+  const before = kept.owners.get() ?? {}, now = Object.fromEntries(all.map(w => [branchKey(w), ownerOf(w)]).filter(([, who]) => who));
+  if (JSON.stringify(before) !== JSON.stringify(now)) kept.owners.set(now);
 }
 /** Work of a teammate is silver everywhere: no worktree of yours ever gets that color. */
 export const EYE = "mods/canopy/eye.svg";
 /** A preference from the settings, or what it is until someone sets it. */
-export const prefers = key => shared("canopy.config")?.[key] ?? DEFAULTS[key];
+export const prefers = key => kept.config.get()?.[key] ?? DEFAULTS[key];
 /** The settings' own color, which gives way to a palette of yours. */
-export const setupColor = t => shared("canopy.config")?.palette ? t.accent : INK.setup;
+export const setupColor = t => kept.config.get()?.palette ? t.accent : INK.setup;
 
 /** The colors for worktrees: those of your palette, if you chose one. */
-const palette = () => worktreeColors(shared("canopy.config"));
+const palette = () => worktreeColors(kept.config.get());
 const at = i => { const all = palette(); return all[i % all.length]; };
 /** The color after the one a worktree has. */
-export const nextColor = w => ((shared("canopy.colors")?.[w.path] ?? 0) + 1) % palette().length;
-export const colorOf = w => ownerOf(w) ? INK.review : at(shared("canopy.colors")?.[w?.path] ?? 0);
+const nextColor = w => ((kept.colors.get()?.[w.path] ?? 0) + 1) % palette().length;
+export const colorOf = w => ownerOf(w) ? INK.review : at(kept.colors.get()?.[w?.path] ?? 0);
 /** What a window of the selected worktree is outlined in. */
 export const frameColor = t => { const w = current(); return w && !isHome(w) && prefers("colored_frames") ? colorOf(w) : t.input; };
+/** The next color for a worktree, when you click its dot. */
+export const recolor = w => kept.colors.set({ ...kept.colors.get(), [w.path]: nextColor(w) });
+/** After it is removed: another one may get its color, and its folder. */
+export function forgetColor(path) { const { [path]: _free, ...rest } = kept.colors.get() ?? {}; kept.colors.set(rest); }
 /** Gives every new worktree the least used color, and keeps it. */
 export function assignColors(all) {
-  const colors = { ...(shared("canopy.colors") ?? {}) };
+  const colors = { ...(kept.colors.get() ?? {}) };
   let changed = false;
   for (const w of all) if (colors[w.path] === undefined && !isHome(w)) {
     const used = palette().map((_, i, all) => Object.values(colors).filter(c => c % all.length === i).length);
     colors[w.path] = used.indexOf(Math.min(...used));
     changed = true;
   }
-  if (changed) setShared("canopy.colors", colors);
+  if (changed) kept.colors.set(colors);
 }
 
 /** Writes the theme from the settings, in the colors of your palette if you chose one. Herdr takes it over by itself. An update brings BranchCanopy's own back, so this runs at every start. */
@@ -105,23 +110,23 @@ export async function keepTheme(settings) {
   if (text !== now) await writeTextFile(file, text, now);
 }
 
-export const prs = () => shared("canopy.remote")?.prs ?? [];
+export const prs = () => kept.remote.get()?.prs ?? [];
 export const prOf = w => (w?.branch && prs().find(p => p.repo === w.repo && p.branch === w.branch)) || null;
-export const ticketOf = key => shared("canopy.tickets")?.[key] ?? null;
+export const ticketOf = key => kept.tickets.get()?.[key] ?? null;
 export const needsOf = (pr, tickets) => (pr?.needs.length ?? 0) + tickets.reduce((n, k) => n + (ticketOf(k)?.needs?.length ?? 0), 0);
 /** Where tickets live. The key of a GitHub issue is "owner/repo#123", of an Azure DevOps work item "organization/project#123". */
-export const tracker = () => trackerOf(shared("canopy.config"));
+export const tracker = () => trackerOf(kept.config.get());
 export const trackerName = () => ({ github: "GitHub", azure: "Azure DevOps" })[tracker()] ?? "Jira";
 /** What it calls a ticket. */
 export const ticketWord = () => ({ github: "GitHub issue", azure: "Azure DevOps work item", none: "Task" })[tracker()] ?? "Jira ticket";
-export const ticketUrl = key => key.includes("#") ? tracker() === "azure" ? `https://dev.azure.com/${key.slice(0, key.lastIndexOf("#")).split("/").map(encodeURIComponent).join("/")}/_workitems/edit/${key.slice(key.lastIndexOf("#") + 1)}` : `https://github.com/${key.replace("#", "/issues/")}` : key.includes("/") ? `https://${key.replace("/", "/browse/")}` : `${(shared("canopy.config")?.jira?.site ?? "").replace(/\/$/, "")}/browse/${key}`;
+export const ticketUrl = key => key.includes("#") ? tracker() === "azure" ? `https://dev.azure.com/${key.slice(0, key.lastIndexOf("#")).split("/").map(encodeURIComponent).join("/")}/_workitems/edit/${key.slice(key.lastIndexOf("#") + 1)}` : `https://github.com/${key.replace("#", "/issues/")}` : key.includes("/") ? `https://${key.replace("/", "/browse/")}` : `${(kept.config.get()?.jira?.site ?? "").replace(/\/$/, "")}/browse/${key}`;
 
 /** The code host of a repo, as people call it. */
 export const HOSTS = { github: "GitHub", azure: "Azure DevOps" };
-export const hostName = repo => HOSTS[shared("canopy.local")?.repos?.find(r => r.path === repo)?.host] ?? "the remote";
+export const hostName = repo => HOSTS[kept.local.get()?.repos?.find(r => r.path === repo)?.host] ?? "the remote";
 /** Is it on its repository's default branch? A clone may not know which that is: then main and master count. */
 export function isDefault(w) {
-  const name = shared("canopy.local")?.repos?.find(r => r.path === w.repo)?.default;
+  const name = kept.local.get()?.repos?.find(r => r.path === w.repo)?.default;
   return name ? w.branch === name : /^(main|master)$/.test(w.branch ?? "");
 }
 /** A repository's main checkout while it is on the default branch: worktrees are made from it, and nobody works in it. So it has no card. On another branch it is work like any other. */
@@ -136,8 +141,8 @@ export function signsOf(w) {
   return signs(w, pr, tickets, { labels: prefers("stuck_labels"), days: prefers("stale_days"), ticketUrl });
 }
 /** Is it on hold? That only takes its card out of the header: everything else still works on it, and still tells you. */
-export const asideOf = w => isAside(shared("canopy.aside"), w);
-export const setAside = (w, aside) => setShared("canopy.aside", decide(shared("canopy.aside"), w, aside));
+export const asideOf = w => isAside(kept.aside.get(), w);
+export const setAside = (w, aside) => kept.aside.set(decide(kept.aside.get(), w, aside));
 /** Puts a worktree on hold. If you are in it, the window goes to another one that is open: the card of the one you are in always shows. */
 export function hold(w) {
   const all = worktrees(), here = current(all)?.path === w.path;
@@ -147,10 +152,10 @@ export function hold(w) {
 }
 /** After a look at the worktrees. When a repository couldn't be read, its worktrees aren't gone. */
 export function tidyAside() {
-  const kept = shared("canopy.aside"), repos = shared("canopy.local")?.repos ?? [];
-  if (!kept || repos.some(r => r.error)) return;
-  const left = pruned(kept, worktrees());
-  if (Object.keys(left).length !== Object.keys(kept).length) setShared("canopy.aside", left);
+  const all = kept.aside.get(), repos = kept.local.get()?.repos ?? [];
+  if (!all || repos.some(r => r.error)) return;
+  const left = pruned(all, worktrees());
+  if (Object.keys(left).length !== Object.keys(all).length) kept.aside.set(left);
 }
 /** Does somebody wait for you in it: a comment to answer, or a question of the AI tool? */
 export const calls = w => needsOf(prOf(w), w.tickets ?? []) > 0 || spaceOf(w)?.status === "blocked";
@@ -161,12 +166,12 @@ export function openUrl(cx, url) {
 }
 /** The one slow thing going on: {id, kind: "create"|"open"|"remove", state: "asked"|"running"|"failed", steps, …}. The strip runs it
  *  (jobs.js), so it survives its dialog. While it runs, nothing in BranchCanopy that goes through `press` reacts. */
-export const job = () => shared("canopy.job") ?? null;
+export const job = () => kept.job.get() ?? null;
 export const busy = () => ["asked", "running"].includes(job()?.state);
 export function startJob(spec) {
   if (busy()) return null;
   const id = `${Date.now()}-${Math.random()}`;
-  setShared("canopy.job", { ...spec, id, state: "asked", steps: [], at: Date.now() });
+  kept.job.set({ ...spec, id, state: "asked", steps: [], at: Date.now() });
   return id;
 }
 /** Opens a worktree in a new space, behind a small dialog that shows how far it is. */
@@ -179,13 +184,13 @@ export const removeWorktree = w => openOverlay({ mod: "canopy", kind: "dialog", 
 
 /** What is known about a worktree's dev stack (stack.py), or null when it can't have one. */
 export function stackOf(w) {
-  const s = shared("canopy.stacks")?.stacks?.[w?.path];
-  return s ? { ...s, stopping: Boolean(shared("canopy.stops")?.[w.path]?.busy) } : null;
+  const s = kept.stacks.get()?.stacks?.[w?.path];
+  return s ? { ...s, stopping: Boolean(kept.stops.get()?.[w.path]?.busy) } : null;
 }
 export const openStack = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 520, height: 640, props: { part: "stack", path: w.path } });
 
 /** What the last run of a worktree's tests came to, or null: see testing.py. */
-export const testsOf = w => shared("canopy.tests")?.[w?.path] ?? null;
+export const testsOf = w => kept.tests.get()?.[w?.path] ?? null;
 export const openTests = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 620, height: 640, props: { part: "tests", path: w.path } });
 
 /** What came before in a worktree: undo a request, or go on with an earlier chat. */
@@ -204,24 +209,34 @@ export const AGENTS = {
   codex: { name: "Codex", title: "Codex", get color() { return INK.codex; }, icon: "icons/agent.svg" },
   gemini: { name: "Gemini", title: "Gemini CLI", get color() { return INK.gemini; }, icon: "icons/gemini.svg", ask: ["-i"] },
 };
-export const argv = () => { const a = shared("canopy.config")?.agent; return a?.length ? a : ["claude"]; };
+export const argv = () => { const a = kept.config.get()?.agent; return a?.length ? a : ["claude"]; };
 export function agentOf() {
   const n = programName(argv()[0]);
   return AGENTS[n] ?? { name: n[0].toUpperCase() + n.slice(1), color: INK.agent, icon: "icons/agent.svg" };
 }
 export const agentName = () => agentOf().name;
+/** Takes one error off the Errors tab, or all of them. */
+export const forgetErrors = (id = null) => kept.errors.set(id === null ? [] : (kept.errors.get() ?? []).filter(e => e.id !== id));
 /** Puts what went wrong on the Errors tab, where it stays until you clear it. `w` is the worktree it happened in, if any. */
-export const report = (title, e, w = null) => setShared("canopy.errors", withError(shared("canopy.errors") ?? [], { title, text: e?.message ?? e, path: w?.path, branch: w?.branch }, Date.now()));
+export const report = (title, e, w = null) => kept.errors.set(withError(kept.errors.get() ?? [], { title, text: e?.message ?? e, path: w?.path, branch: w?.branch }, Date.now()));
 /** Why the AI tool isn't started in a worktree, or null. See `impostor` in system.py. */
 export const unsafe = w => w?.impostor ? `This branch has a file ${w.impostor} that Windows would run in place of Node.js. Look at it first. If it's harmless, start ${agentName()} yourself.` : null;
 export const warnUnsafe = w => notify({ title: `${agentName()} wasn't started`, body: unsafe(w), level: "warning", timeout: 20000 });
 /** Terminals that need no agent opened next to them: they have one, or had one that you quit. */
 export function served(space, ids) {
-  const live = new Set(spaces().map(s => s.id)), before = Object.entries(shared("canopy.served") ?? {}).filter(([id]) => live.has(id));
-  setShared("canopy.served", { ...Object.fromEntries(before), [space]: ids });
+  const live = new Set(spaces().map(s => s.id)), before = Object.entries(kept.served.get() ?? {}).filter(([id]) => live.has(id));
+  kept.served.set({ ...Object.fromEntries(before), [space]: ids });
 }
 /** The command that starts a chat with `text` as its first message, and stays open. */
 export const argvWith = text => [...argv(), ...(agentOf().ask ?? []), text];
+
+/** Has everything looked up right now: worktrees, pull requests and tickets. */
+export const lookAgain = () => kept.refresh.set(Date.now());
+/** Has the settings here as they are on the disk, after one of the helpers changed them. */
+export async function readSettings() { takeSettings(JSON.parse(await readTextFile(CONFIG()))); }
+/** Shows these settings from now on. `showSetting`: with one of them changed, before it is saved. */
+export const takeSettings = settings => kept.config.set(settings);
+export function showSetting(key, value) { const settings = { ...kept.config.get(), [key]: value }; takeSettings(settings); return settings; }
 
 export const openSetup = () => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 600, height: 760, props: { part: "setup" } });
 
@@ -229,17 +244,17 @@ export const openSetup = () => openOverlay({ mod: "canopy", kind: "dialog", fram
 export const newWorktree = (repo, branch) => openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 540, height: branch ? 388 : 452, props: { part: "new", repo, ...(branch ? { branch } : {}) } });
 
 /** The file the viewer shows, kept per worktree. mode: "file" or "diff". */
-export const opened = root => shared("canopy.open")?.[root] ?? null;
-export const openFile = (root, path, mode = "file", line = null) => setShared("canopy.open", { ...(shared("canopy.open") ?? {}), [root]: { path, mode, line, at: Date.now() } });
+export const opened = root => kept.open.get()?.[root] ?? null;
+export const openFile = (root, path, mode = "file", line = null) => kept.open.set({ ...(kept.open.get() ?? {}), [root]: { path, mode, line, at: Date.now() } });
 
 /** Closes it: the viewer shows none for this worktree. Edits that aren't saved stay in `drafts`. */
-export function closeFile(root) { const { [root]: _closed, ...rest } = shared("canopy.open") ?? {}; setShared("canopy.open", rest); }
+export function closeFile(root) { const { [root]: _closed, ...rest } = kept.open.get() ?? {}; kept.open.set(rest); }
 
 /** Edits in the viewer that aren't saved yet, by the file's full path: {base: the file they started from, text}. */
-export const drafts = () => shared("canopy.drafts") ?? {};
+export const drafts = () => kept.drafts.get() ?? {};
 export function keepDraft(full, draft) {
   const { [full]: before, ...rest } = drafts();
-  if (draft ? before?.text !== draft.text || before.base !== draft.base : before) setShared("canopy.drafts", draft ? { ...rest, [full]: draft } : rest);
+  if (draft ? before?.text !== draft.text || before.base !== draft.base : before) kept.drafts.set(draft ? { ...rest, [full]: draft } : rest);
 }
 
 export const zoomed = size => ({ w: size.width / (settings().zoom || 1), h: size.height / (settings().zoom || 1) });

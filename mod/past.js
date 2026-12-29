@@ -1,20 +1,22 @@
 // What came before in a worktree's chats: undo what a request changed, or go on with an earlier chat.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, checking, closeOverlay, notify, props, run, setShared, shared } from "herdr";
+import { agents, checking, closeOverlay, notify, props, run } from "herdr";
 import { startIn } from "./allow.js";
 import { button, tab } from "./button.js";
 import { AGENTS, agentName, ago, argv, colorOf, icon, openFile, press, programName, spaceOf, tool, worktrees } from "./data.js";
 import { backdrop, gone, sheet } from "./dialog.js";
+import { kept } from "./kept.js";
 import { looking, nothing, wrong } from "./notice.js";
 import { ROUND, TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
+import { many } from "./words.js";
 import { chatsOf } from "./work.js";
 
 const undoTool = (mode, ...args) => tool("undo.py", [mode, ...args], 400000, { data: true });
 const busy = a => a.status === "working" || a.status === "blocked"; // one that waits for an answer is still in the middle of it
 /** The worktrees with a request under way, by path. Shared, so that one that outlives a restart of the window is still one request. */
-const asked = () => shared("canopy.asked") ?? {};
+const asked = () => kept.asked.get() ?? {};
 
 /** Has the files remembered whenever a chat gets to work, and when it is done. The top row looks every second: it is always there. */
 export class Requests {
@@ -38,8 +40,8 @@ export class Requests {
   /** One after the other for each worktree. A failure only means that this request can't be undone, which the list shows by not having it. */
   tell(mode, path) {
     const { [path]: _was, ...others } = asked();
-    setShared("canopy.asked", mode === "begin" ? { ...others, [path]: Date.now() } : others);
-    this.queue.set(path, (this.queue.get(path) ?? Promise.resolve()).then(() => undoTool(mode, path)).catch(e => console.warn(`undo ${mode}: ${e.message ?? e}`)).then(() => setShared("canopy.undone", Date.now())));
+    kept.asked.set(mode === "begin" ? { ...others, [path]: Date.now() } : others);
+    this.queue.set(path, (this.queue.get(path) ?? Promise.resolve()).then(() => undoTool(mode, path)).catch(e => console.warn(`undo ${mode}: ${e.message ?? e}`)).then(() => kept.undone.set(Date.now())));
   }
 }
 
@@ -49,7 +51,7 @@ function resume({ agent, id }) {
   return agent === "codex" ? [...own, "resume", id] : [...own, "--resume", id];
 }
 const CHANGE = { A: ["Added", "positive"], M: ["Changed", "warning"], D: ["Deleted", "negative"], T: ["Changed", "warning"] };
-const files = n => `${n} file${n === 1 ? "" : "s"}`;
+const files = n => many(n, "file");
 
 export class Past {
   init(_props, cx) {
@@ -57,10 +59,10 @@ export class Past {
     this.tab = "undo"; this.requests = null; this.chats = null; this.error = null; this.shown = null;
     if (checking()) return;
     this.handle.focus();
-    this.seen = shared("canopy.undone");
+    this.seen = kept.undone.get();
     this.load(cx);
     cx.timer.every(500, cx => {
-      if (shared("canopy.undone") !== this.seen) { this.seen = shared("canopy.undone"); this.load(cx); }
+      if (kept.undone.get() !== this.seen) { this.seen = kept.undone.get(); this.load(cx); }
       cx.notify();
     });
   }

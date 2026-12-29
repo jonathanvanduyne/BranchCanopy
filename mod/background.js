@@ -1,0 +1,195 @@
+// Everything that runs while the window is open, without any drawing: it looks at the worktrees, the pull requests, the tickets, the dev stacks and the tests, runs the jobs and what was asked for, and puts what it
+// finds into kept.js, where the parts of the window read it. The header starts it, since that is always there. Every look is one of the timers in `start`.
+import { notify, readTextFile, window, writeTextFile } from "herdr";
+import { Bell } from "./bell.js";
+import { CONFIG, HERE, assignColors, keepOwners, keepTheme, openSetup, prs, takeSettings, testsOf, ticketOf, tidyAside, tool, worktrees } from "./data.js";
+import { leaveHome } from "./home.js";
+import { Jobs } from "./jobs.js";
+import { kept } from "./kept.js";
+import { mergeLook } from "./look.js";
+import { Requests } from "./past.js";
+import { forgetStops, readStacks, stopAndTell, stopOf } from "./stack.js";
+import { ticketMinutes } from "./start.js";
+import { testTool } from "./tests.js";
+import { testState } from "./todo.js";
+
+export class Background {
+  constructor() {
+    this.error = null; // why the worktrees couldn't be read, for the header
+    this.jobs = new Jobs(cx => this.reread(cx));
+    this.bell = new Bell(); this.requests = new Requests();
+    this.testing = new Set(); // paths whose tests run right now
+  }
+
+  start(cx) {
+    kept.jira.set({ asking: false, error: null }); // a lookup that was cut off by closing Herdr
+    kept.looking.set(false);
+    forgetStops();
+    this.testAsked = kept.testAsk.get()?.at; this.stopAsked = kept.stopAsk.get()?.at; this.asked = kept.refresh.get(); // what was asked for before isn't done now
+    this.loadConfig().then(() => { this.local(cx); this.remote(cx); if (kept.config.get()?.repos?.length === 0) openSetup(); });
+    this.testsAre();
+    const every = (ms, look) => cx.timer.every(ms, look);
+    every(150, cx => this.jobs.tick(cx));
+    every(200, cx => this.stop(cx));
+    every(300, cx => this.again(cx));
+    every(500, cx => this.tests(cx));
+    every(1000, cx => this.stacks(cx));
+    every(1000, () => { this.bell.chats(); this.requests.look(); });
+    every(5000, cx => { if (this.awake || Date.now() >= (this.localDue ?? 0)) this.local(cx); });
+    every(5000, cx => { if (Date.now() >= (this.due ?? Infinity)) this.remote(cx); });
+    every(5000, cx => this.jira(cx));
+  }
+  /** Looks right now, when somebody asked for that. It waits for a look that is running: that one may have read the list already. */
+  again(cx) {
+    const asked = kept.refresh.get();
+    if (asked !== this.asked) { this.asked = asked; this.remoteNow = this.jiraNow = true; }
+    if (this.remoteNow) this.remote(cx);
+    if (this.jiraNow) this.jira(cx, true);
+  }
+
+  /** In the background everything is looked at less often. */
+  get awake() { return window()?.active !== false; }
+
+  async loadConfig() {
+    try {
+      let text = await readTextFile(CONFIG());
+      if (text === null) {
+        text = await readTextFile(`${HERE()}/config.default.json`);
+        await writeTextFile(CONFIG(), text, null);
+      }
+      if (text !== this.configText) {
+        const settings = JSON.parse(text);
+        takeSettings(settings);
+        await keepTheme(settings);
+      }
+      this.configText = text;
+      this.configError = null;
+    } catch (e) { this.configError = `canopy.json: ${e.message ?? e}`; }
+  }
+
+  ask(...args) { return tool("status.py", args, 90000, { config: true }); }
+
+  local(cx) { if (!this.reading) cx.spawn(cx => this.read(cx)); }
+  /** Reads now, for sure from after this call. */
+  async reread(cx) { while (this.reading) await cx.sleep(50); await this.read(cx); }
+
+  async read(cx) {
+    this.reading = true;
+    try {
+      await this.loadConfig();
+      const data = await this.ask("local"), text = JSON.stringify(data);
+      const branches = worktrees().map(w => w.branch).join("\n");
+      if (text !== this.localText) {
+        this.localText = text;
+        kept.local.set(data);
+        assignColors(worktrees());
+        tidyAside();
+        if (!this.placed && !data.repos.some(r => r.error)) { this.placed = true; leaveHome(); }
+        if (branches && branches !== worktrees().map(w => w.branch).join("\n")) this.remoteNow = true; // a new branch: look for its PR now
+      }
+      this.error = this.configError ?? data.repos.find(r => r.error)?.error ?? null;
+    } catch (e) { this.error = this.configError ?? String(e.message ?? e); }
+    finally { this.reading = false; this.localDue = Date.now() + 30000; cx.notify(); }
+  }
+
+  remote(cx) {
+    if (this.fetching) return;
+    this.fetching = true; this.remoteNow = false;
+    kept.looking.set(true);
+    cx.spawn(async cx => {
+      try {
+        const { new: fresh, tickets, ...data } = await this.ask("remote");
+        this.bell.checks(prs(), data.prs);
+        if (data.tracker === "ok") this.keep(tickets, data.at);
+        kept.remote.set(mergeLook(kept.remote.get(), data));
+        if (worktrees().length) keepOwners(worktrees());
+        if (fresh.length) this.bell.comments(fresh);
+      } catch (e) { kept.remote.set({ ...(kept.remote.get() ?? { prs: [] }), error: String(e.message ?? e) }); }
+      finally {
+        this.fetching = false;
+        kept.looking.set(false);
+        this.due = Date.now() + Math.max(20, kept.config.get()?.poll_seconds ?? 60) * 1000;
+        cx.notify();
+      }
+    });
+  }
+
+  /** Which dev stacks run: every ten seconds, less often in the background, and right after one was started or stopped here. */
+  stacks(cx) {
+    const asked = kept.stacksAsk.get();
+    if (this.stacking || (asked === this.stackAsked && Date.now() < (this.stackDue ?? 0))) return;
+    this.stackAsked = asked;
+    this.stacking = true;
+    cx.spawn(async cx => {
+      try { await readStacks(); } catch { /* the last known state stays */ }
+      finally { this.stacking = false; this.stackDue = Date.now() + (this.awake ? 10000 : 60000); cx.notify(); }
+    });
+  }
+
+  async testsAre(path) { try { const now = await testTool("state", ...(path ? [path] : [])); kept.tests.set({ ...(path ? kept.tests.get() : {}), ...now }); } catch { /* the last known results stay */ } }
+  /** Runs the tests somebody asked for, one run per worktree, and looks again at results whose files may have changed since. */
+  tests(cx) {
+    const asked = kept.testAsk.get(), put = (path, result) => kept.tests.set({ ...(kept.tests.get() ?? {}), [path]: result });
+    if (asked && asked.at !== this.testAsked) {
+      this.testAsked = asked.at;
+      if (!this.testing.has(asked.path)) {
+        this.testing.add(asked.path);
+        put(asked.path, { ...(testsOf(asked) ?? {}), path: asked.path, running: true, error: null });
+        cx.spawn(async cx => {
+          const branch = worktrees().find(w => w.path === asked.path)?.branch ?? asked.path;
+          try {
+            const r = await testTool("run", asked.path, ...(asked.all ? ["all"] : []));
+            put(asked.path, r);
+            if (r.state === "failed" || r.state === "passed") notify({ title: testState(r)[0], body: branch, level: r.state === "failed" ? "warning" : "success", timeout: 9000 });
+          } catch (e) { await this.testsAre(asked.path); put(asked.path, { ...(testsOf(asked)?.state ? testsOf(asked) : { failures: [], ran: [], alone: [], state: "stopped" }), running: false, error: String(e.message ?? e) }); }
+          finally { this.testing.delete(asked.path); cx.notify(); }
+        });
+      }
+    }
+    if (Date.now() - (this.testLook ?? 0) > 5000) { // a run that began before this window was reloaded
+      this.testLook = Date.now();
+      const left = worktrees().find(w => testsOf(w)?.running && !this.testing.has(w.path));
+      if (left) { this.testsAre(left.path); return; }
+    }
+    const due = worktrees().find(w => { const r = testsOf(w); return r && !r.running && !r.old && w.stamp && r.stamp !== w.stamp && !this.testing.has(w.path) && this.testSeen?.[w.path] !== w.stamp; });
+    if (!due) return;
+    this.testSeen = { ...(this.testSeen ?? {}), [due.path]: due.stamp };
+    cx.spawn(async cx => { await this.testsAre(due.path); cx.notify(); });
+  }
+
+  /** Stops the app that somebody asked to stop. What goes wrong shows in its dialog, and is told where that may be closed. */
+  stop(cx) {
+    const asked = kept.stopAsk.get(), w = worktrees().find(w => w.path === asked?.path);
+    if (!asked || asked.at === this.stopAsked) return;
+    this.stopAsked = asked.at;
+    if (!w || stopOf(w)?.busy) return;
+    cx.spawn(async cx => { await stopAndTell(w, ms => cx.sleep(ms)); cx.notify(); });
+  }
+
+  keep(tickets, at) { kept.tickets.set({ ...(kept.tickets.get() ?? {}), ...Object.fromEntries(Object.entries(tickets).map(([k, v]) => [k, { ...v, at }])) }); }
+
+  /** Without a saved token, tickets come through Claude's Jira connector. That takes seconds and some of Claude's usage: all keys in
+   *  one go, and again only after `jira_minutes`, or when you press refresh. */
+  jira(cx, now = false) {
+    const keys = kept.remote.get()?.ask ?? [], every = ticketMinutes(kept.config.get()) * 60000;
+    if (this.asking || (!now && Date.now() < (this.jiraDue ?? 0))) return;
+    if (now) this.jiraNow = false;
+    const age = k => Date.now() - Date.parse(ticketOf(k)?.at ?? 0), old = keys.filter(k => now || age(k) > every / 2);
+    if (!old.length || !(now || old.some(k => age(k) > every))) return;
+    this.asking = true;
+    kept.jira.set({ asking: true, error: null });
+    cx.spawn(async cx => {
+      let error = null;
+      try {
+        const { at, tickets } = await this.ask("tickets", ...old);
+        this.keep({ ...Object.fromEntries(old.filter(k => !ticketOf(k)).map(k => [k, { error: "Jira didn't return this ticket" }])), ...tickets }, at);
+      } catch (e) { error = String(e.message ?? e); }
+      finally {
+        this.asking = false;
+        this.jiraDue = Date.now() + (error ? every : 60000);
+        kept.jira.set({ asking: false, error });
+        cx.notify();
+      }
+    });
+  }
+}

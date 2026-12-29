@@ -2,16 +2,16 @@
 // worktree's chat, or cleared. `report` in data.js puts them here.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { setShared, shared } from "herdr";
+
 import { closeX } from "./button.js";
 import { TINT } from "./colors.js";
-import { agentOf, ago, colorOf, current, icon, mono, press, worktrees } from "./data.js";
+import { agentOf, ago, colorOf, current, forgetErrors, icon, mono, press, worktrees } from "./data.js";
+import { kept } from "./kept.js";
 import { errorPrompt, errorText, gist } from "./mistakes.js";
 import { ROUND, TEXT } from "./sizes.js";
 import { askAgent } from "./work.js";
 
-export const mistakes = () => shared("canopy.errors") ?? [];
-const drop = id => setShared("canopy.errors", mistakes().filter(e => e.id !== id));
+export const mistakes = () => kept.errors.get() ?? [];
 
 export class Errors {
   constructor() { this.done = new Map(); this.open = new Set(); } // error id -> "copied", "busy" or "sent"; the ones shown in full
@@ -56,7 +56,7 @@ export class Errors {
             : this.tool(`error-ask-${e.id}`, state === "busy" ? "spinner" : ai.icon, ai.color, `Ask ${ai.name} about it`, t, (_e, cx) => this.send(e, cx)))
           .child(state === "copied" ? this.tool(`error-copy-${e.id}`, "check", t.positive, "Copied", t, () => {})
             : this.tool(`error-copy-${e.id}`, "mods/canopy/copy.svg", t.dim, "Copy", t, (_e, cx) => { cx.write_to_clipboard(errorText(e)); this.mark(e, "copied", cx); }))
-          .child(closeX(`error-clear-${e.id}`, 20, "Clear", t, () => drop(e.id)))))
+          .child(closeX(`error-clear-${e.id}`, 20, "Clear", t, () => forgetErrors(e.id)))))
       .when(open, el => el.child(div().id(`error-text-${e.id}`).ml(29).mr(8).mb(8).max_h(200).overflow_y_scroll().font_family(mono()).text_size(TEXT.badge).line_height("15px").text_color(t.muted).child(e.text || "It gave no reason.")));
   }
 
@@ -65,6 +65,6 @@ export class Errors {
     const all = mistakes();
     if (!all.length) return [h_flex().h(40).px(14).gap(8).items_center().text_size(TEXT.control).text_color(t.positive).child(icon("circle-check", 15, t.positive)).child("No errors")];
     return [h_flex().flex_none().h(24).pl(14).pr(8).items_center().text_size(TEXT.note).text_color(t.dim).child(div().flex_1().child("From every worktree, newest first"))
-      .child(press(h_flex().id("errors-clear").h(20).px(6).items_center().rounded(ROUND.chip).hover(s => s.bg(t.negative + TINT.strong).text_color(t.negative)).tooltip("Empty this list"), () => setShared("canopy.errors", [])).child("Clear all")), ...all.map(e => this.row(e, t))];
+      .child(press(h_flex().id("errors-clear").h(20).px(6).items_center().rounded(ROUND.chip).hover(s => s.bg(t.negative + TINT.strong).text_color(t.negative)).tooltip("Empty this list"), () => forgetErrors()).child("Clear all")), ...all.map(e => this.row(e, t))];
   }
 }

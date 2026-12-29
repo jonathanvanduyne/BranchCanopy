@@ -1,13 +1,14 @@
 // How the Source Control tab looks, from top to bottom: the branch with its next step, the message and Commit, then what changed. What it does is in source.js.
 import { div } from "gpui-kit";
 import { Popover, Textarea, h_flex, v_flex } from "gpui-base";
-import { setShared, shared } from "herdr";
+
 import { TINT } from "./colors.js";
 import { MARK, agentName, ago, current, icon, nothingYet, openPast, ownerOf, press, prOf } from "./data.js";
+import { kept } from "./kept.js";
 import { legible } from "./palette.js";
 import { treeRows } from "./parse.js";
-import { counted } from "./pulls.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
+import { many } from "./words.js";
 import { openPr } from "./work.js";
 
 export const ROW = 25;
@@ -47,7 +48,7 @@ function button(self, id, label, what, tip, t, fn, strong = true) {
 
 /** The one thing the branch needs next. Everything else is in the menu. */
 function next(self, d, w, pr, t) {
-  const home = d.branch === d.home, mine = self.mine, commits = n => counted(n, "commit");
+  const home = d.branch === d.home, mine = self.mine, commits = n => many(n, "commit");
   if (!d.branch || d.merging) return null;
   if (d.theirs > 0) return button(self, "pull", `Pull ${d.theirs}`, "update", `The remote has ${commits(d.theirs)} on this branch that ${d.theirs === 1 ? "isn't" : "aren't"} here`, t, cx => self.update(d.branch, cx));
   if (!mine) return null;
@@ -65,7 +66,7 @@ function standing(d) {
 }
 
 function header(self, d, w, pr, t) {
-  const mine = self.mine, rest = d.files.filter(f => f.unstaged && !f.conflict), staged = d.files.filter(f => f.staged), tree = shared("canopy.tree") === true, home = d.branch === d.home, idle = fn => cx => { if (!self.doing) fn(cx); };
+  const mine = self.mine, rest = d.files.filter(f => f.unstaged && !f.conflict), staged = d.files.filter(f => f.staged), tree = kept.tree.get() === true, home = d.branch === d.home, idle = fn => cx => { if (!self.doing) fn(cx); };
   const sections = [
     ["Remote", [
       { id: "fetch", text: "Check for new commits", about: "Fetch", fn: idle(cx => self.fetch(cx)) },
@@ -83,7 +84,7 @@ function header(self, d, w, pr, t) {
     ] : []],
     ["Branch", mine ? [{ id: "branches", text: "Switch, create or rename…", fn: cx => { if (!self.picking) self.pick(cx); } }] : []],
     ["View", [
-      { id: "view", text: tree ? "Show as a list" : "Show as folders", fn: () => setShared("canopy.tree", !tree) },
+      { id: "view", text: tree ? "Show as a list" : "Show as folders", fn: () => kept.tree.set(!tree) },
       w && { id: "past", text: "Looking back…", tip: "Every request to the chat and everything you discarded, to bring back", fn: () => openPast(w) },
     ]],
   ];
@@ -183,7 +184,7 @@ function dirRow(self, r, group, t) {
 function files(self, id, words, some, color, t, shown, acts = []) {
   if (!some.length) return [];
   return section(self, id, words, some.length, color, t, () => {
-    const rows = shared("canopy.tree") === true ? treeRows(some, dir => self.open.has(`${id}/${dir}`)) : some.map(file => ({ file, depth: null }));
+    const rows = kept.tree.get() === true ? treeRows(some, dir => self.open.has(`${id}/${dir}`)) : some.map(file => ({ file, depth: null }));
     return [...rows.slice(0, SHOWN).map(r => r.dir ? dirRow(self, r, id, t) : fileRow(self, r.file, id, t, shown, r.depth)),
       ...(rows.length > SHOWN ? [div().flex_none().px(22).py(5).text_size(TEXT.small).text_color(t.dim).child(`And ${rows.length - SHOWN} more`)] : [])];
   }, { acts });
