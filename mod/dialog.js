@@ -4,10 +4,10 @@ import { h_flex, v_flex } from "gpui-base";
 import { TINT } from "./colors.js";
 import { closeX, icon } from "./data.js";
 
-/** The whole dialog window. `self` is its part of the window: it has a `handle` for the keyboard, a `menu` that Escape closes first, and close(). */
+/** The whole dialog window. It stops Escape only: a key that is stopped is not typed into a field either. `self` is its part of the window: it has a `handle` for the keyboard, a `menu` that Escape closes first, and close(). */
 export function backdrop(self, id, t) {
   return v_flex().id(id).track_focus(self.handle).size_full().p(16).justify_center().text_size(13).text_color(t.foreground)
-    .on_key_down((e, cx) => { if (e.key === "escape") { if (self.menu) self.menu = false; else self.close(); cx.notify(); } cx.stop_propagation(); });
+    .on_key_down((e, cx) => { if (e.key === "escape") { if (self.menu) self.menu = false; else self.close(); cx.notify(); cx.stop_propagation(); } });
 }
 export const gone = (text, t) => div().p(16).rounded(12).bg(t.popover).text_color(t.dim).child(text);
 

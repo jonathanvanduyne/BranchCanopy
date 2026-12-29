@@ -298,7 +298,7 @@ export class Setup {
     const t = theme(), s = this.state;
     this.done = s ? progress(s, shared("canopy.config")) : {};
     return v_flex().id("canopy-setup").track_focus(this.handle).size_full().p(16).text_size(13).text_color(t.foreground)
-      .on_key_down((e, cx) => { if (e.key === "escape") this.close(); cx.stop_propagation(); })
+      .on_key_down((e, cx) => { if (e.key === "escape") { this.close(); cx.stop_propagation(); } }) // a key that is stopped here is not typed either
       .child(v_flex().w_full().max_h_full().overflow_hidden().rounded(12).border_2().border_color(setupColor(t)).bg(t.popover).shadow_lg()
         .child(h_flex().flex_none().h(48).px(18).gap(10).items_center().bg(setupColor(t) + TINT.wash)
           .child(icon("settings", 16, setupColor(t))).child(div().flex_none().text_size(14).font_semibold().child("Settings")).child(div().flex_1()).child(this.tabs(t)))

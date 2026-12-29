@@ -99,7 +99,7 @@ export class Notes {
     const t = theme(), w = worktrees().find(w => w.path === this.path);
     const line = w ? colorOf(w) : t.border;
     return div().id("canopy-notes").relative().size_full().track_focus(this.handle).text_color(t.foreground)
-      .on_key_down((e, cx) => { if (e.key === "escape") this.close(cx); cx.stop_propagation(); })
+      .on_key_down((e, cx) => { if (e.key === "escape") { this.close(cx); cx.stop_propagation(); } }) // a key that is stopped here is not typed either
       .child(div().id("notes-away").absolute().left(0).right(0).top(HEADER + HEIGHT).bottom(0).on_click((_e, cx) => this.close(cx)))
       .child(div().id("notes-header").absolute().left(0).right(0).top(0).h(HEADER).on_click((_e, cx) => this.close(cx)))
       .child(div().absolute().left(0).right(0).top(HEADER).h(HEIGHT).overflow_hidden()
