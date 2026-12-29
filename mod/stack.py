@@ -25,7 +25,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import system
-from status import config, load, local, save
+from base import load, save
+from settings import config
+from status import local
 
 ROOMS = dict(count=False, about=False)  # which worktrees there are is all it takes from `local`
 

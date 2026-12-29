@@ -5,7 +5,7 @@ import re
 import subprocess
 import sys
 
-import status
+import settings
 import system
 
 AT_LINE = ["$FILE:$LINE"]
@@ -87,7 +87,7 @@ def open_file(cfg, folder, path, line):
 
 
 def main():
-    print(json.dumps(open_file(status.config(sys.argv[2]), *sys.argv[3:])))
+    print(json.dumps(open_file(settings.config(sys.argv[2]), *sys.argv[3:])))
 
 
 if __name__ == "__main__":

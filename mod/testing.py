@@ -20,8 +20,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import system
-from status import config, count_changes, default_of, load, save, sh
+from base import load, save, sh
+from settings import config
 from stack import key_of, name_of, ports, repo_of, values
+from status import count_changes, default_of
 
 LONGEST = 45 * 60  # seconds
 KEEP = 20 << 20  # bytes of output that are read

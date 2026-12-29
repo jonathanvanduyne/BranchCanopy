@@ -1,4 +1,4 @@
-"""Azure DevOps pull requests, in the shape status.py reads GitHub's in. Python 3.9 stdlib only.
+"""Azure DevOps pull requests, in the shape GitHub gives them. The same functions as github.py has: `slug_of`, `prs_of`, `failing` and `open_pr`. Python 3.9 stdlib only.
 
 Signs in with a personal access token from the system's password store (saved by setup.py), else with the Azure CLI's own sign-in (`az login`).
 A repository is named "organization/project/repository".
@@ -8,6 +8,7 @@ import re
 from urllib.parse import quote, unquote
 
 import system
+from base import sh
 
 KEYCHAIN = "canopy-azure"
 RESOURCE = "499b84ac-1321-427f-aa17-267ca6975798"  # Azure DevOps itself, as `az` names it
@@ -33,16 +34,16 @@ def split(slug):
     return org, project, repo
 
 
-def token(sh, org):
-    """The Authorization header for an organization. `sh` runs a program and returns what it printed."""
+def token(org):
+    """The Authorization header for an organization."""
     saved = system.secret(KEYCHAIN, org)
     if not saved:
-        return browser_token(sh)
+        return browser_token()
     import web
     return web.basic("", saved[1])
 
 
-def browser_token(sh):
+def browser_token():
     """The same from the Azure CLI's sign-in alone."""
     try:
         return "Bearer " + sh(["az", "account", "get-access-token", "--resource", RESOURCE, "--query", "accessToken", "-o", "tsv"]).strip()
@@ -180,10 +181,10 @@ def node(pr, slug, name, threads=(), evaluations=(), statuses=(), labels=()):
 
 # --- asking it ------------------------------------------------------------------------
 
-def prs_of(sh, slug, branches):
-    """(your name, open pull requests that are yours or on `branches`, those that wait for your review), like status.prs_of."""
+def prs_of(slug, branches, state_dir=None):
+    """(your name, open pull requests that are yours or on `branches`, those that wait for your review)."""
     org, project, repo = split(slug)
-    auth, home = token(sh, org), f"{quote(org)}/{quote(project)}/_apis"
+    auth, home = token(org), f"{quote(org)}/{quote(project)}/_apis"
     here = f"{home}/git/repositories/{quote(repo)}"
     me = whoami(auth, org)
     name, active = naming(me), []
@@ -214,10 +215,15 @@ def prs_of(sh, slug, branches):
         return me["name"], list(pool.map(full, wanted)), [node(pr, slug, name) for pr in waiting]
 
 
-def open_pr(sh, slug, source, base, title, body, draft, items=()):
+def failing(_slug, pr, _count):
+    """[{name, url}] of its failing checks: they came with it."""
+    return pr["failing"]
+
+
+def open_pr(slug, source, base, title, body, draft, items=(), path=None):
     """`items`: the numbers of the work items it is for."""
     org, project, repo = split(slug)
-    made = call(token(sh, org), f"{quote(org)}/{quote(project)}/_apis/git/repositories/{quote(repo)}/pullrequests?api-version=7.1", {
+    made = call(token(org), f"{quote(org)}/{quote(project)}/_apis/git/repositories/{quote(repo)}/pullrequests?api-version=7.1", {
         "sourceRefName": f"refs/heads/{source}", "targetRefName": f"refs/heads/{base}", "title": title, "description": body[:4000], "isDraft": draft,
         **({"workItemRefs": [{"id": n} for n in items]} if items else {})})
     return f"https://dev.azure.com/{quote(org)}/{quote(project)}/_git/{quote(repo)}/pullrequest/{made['pullRequestId']}"

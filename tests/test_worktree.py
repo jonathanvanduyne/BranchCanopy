@@ -34,7 +34,7 @@ class Ticket(unittest.TestCase):
 
 
     def test_claude_gets_the_lookup_and_no_other_tool(self):
-        with mock.patch.object(worktree.status, "jira_login", return_value=None), mock.patch.object(worktree.status, "sh", return_value='{"result": "Slow"}') as sh:
+        with mock.patch.object(worktree.status.jira, "login", return_value=None), mock.patch.object(worktree.status.jira, "sh", return_value='{"result": "Slow"}') as sh:
             worktree.title_of({**CFG, "tickets": "jira", "agent": ["claude"]}, "AB-1")
         args = sh.call_args[0][0]
         self.assertEqual(args[args.index("--tools") + 1], "ToolSearch")

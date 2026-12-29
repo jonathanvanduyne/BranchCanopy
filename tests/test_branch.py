@@ -104,7 +104,7 @@ class Branch(unittest.TestCase):
 
     def test_opening_a_pull_request_pushes_first(self):
         self.commit(self.path, "a", "mine")
-        with mock.patch.object(branch.status, "place_of", return_value={"host": "github", "slug": "x/y"}), mock.patch.object(branch.status, "sh", return_value="note\nhttps://github.com/x/y/pull/4\n") as sh:
+        with mock.patch.object(branch.status, "place_of", return_value={"host": "github", "slug": "x/y"}), mock.patch.object(branch.status.github, "sh", return_value="note\nhttps://github.com/x/y/pull/4\n") as sh:
             self.assertEqual(branch.open_pr(CFG, self.path, "main", "T", "B", True), {"url": "https://github.com/x/y/pull/4"})
         self.assertEqual(self.on_github("AB-7-a"), self.head())
         self.assertIn("--draft", sh.call_args[0][0])

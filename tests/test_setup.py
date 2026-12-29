@@ -115,15 +115,15 @@ class Setup(unittest.TestCase):
     def test_writing_keeps_what_canopy_does_not_know(self):
         path = self.dir + "/canopy.json"
         Path(path).write_text('{"repos": ["é"], "mine": 1}', encoding="utf-8")
-        setup.write(path, setup.change(setup.status.load(path, {}), "tickets", "none"))
+        setup.write(path, setup.change(setup.load(path, {}), "tickets", "none"))
         self.assertEqual(json.loads(Path(path).read_text(encoding="utf-8")), {"repos": ["é"], "mine": 1, "tickets": "none"})
 
     def test_settings_saved_at_the_same_time_are_all_kept(self):
         path = self.dir + "/canopy.json"
         Path(path).write_text('{"repos": []}', encoding="utf-8")
         wanted = {"notes": False, "code_size": 14, "indent_rainbow": False, "stale_days": 3, "review_bots": True}
-        real = setup.status.config
-        with mock.patch.object(setup.status, "config", lambda p: (real(p), setup.time.sleep(0.05))[0]):  # long enough for the others to read it too
+        real = setup.settings.config
+        with mock.patch.object(setup.settings, "config", lambda p: (real(p), setup.time.sleep(0.05))[0]):  # long enough for the others to read it too
             setup.system.together([lambda k=k, v=v: setup.edit(path, lambda cfg: setup.change(cfg, k, v)) for k, v in wanted.items()])
         saved = json.loads(Path(path).read_text(encoding="utf-8"))
         self.assertEqual({k: saved.get(k) for k in wanted}, wanted)
@@ -240,7 +240,7 @@ class Setup(unittest.TestCase):
         def forget(service, account):
             calls.append(["forget", service, account])
             kept.pop(service)
-        with mock.patch.object(setup.status, "sh", sh), mock.patch.object(setup.system, "forget_secret", forget), mock.patch.object(setup.system, "secret", lambda service, account=None: kept.get(service)), \
+        with mock.patch.object(setup, "sh", sh), mock.patch.object(setup.system, "forget_secret", forget), mock.patch.object(setup.system, "secret", lambda service, account=None: kept.get(service)), \
                 mock.patch.object(setup, "who", lambda _: next(names)), mock.patch.object(setup, "signed", lambda _: still):
             setup.leave({"jira": {"site": "https://a.atlassian.net", "sites": {"/r": "https://b.atlassian.net"}}}, what)
         return calls
@@ -277,7 +277,7 @@ class Setup(unittest.TestCase):
 
     def test_who_is_signed_in(self):
         for tool, said, name in (("claude", '{"loggedIn": true, "email": "a@b.c"}', "a@b.c"), ("claude", "Logged in", None), ("gh", "sam\n", "sam"), ("gh", "\n", None), ("codex", "x", None)):
-            with mock.patch.object(setup.status, "sh", return_value=said):
+            with mock.patch.object(setup, "sh", return_value=said):
                 self.assertEqual(setup.who(tool), name)
 
     def test_the_sign_in_opens_in_a_terminal(self):
@@ -291,7 +291,7 @@ class Setup(unittest.TestCase):
     def test_a_window_that_would_close_by_itself_waits_and_says_what_went_wrong(self):
         told = []
         with mock.patch.multiple(setup.system, KEEPS_WINDOW=False, colors=lambda: None), mock.patch.object(setup, "connect", side_effect=RuntimeError("no luck")), \
-                mock.patch.object(setup, "say", told.append), mock.patch.object(setup.status, "config", return_value={}), \
+                mock.patch.object(setup, "say", told.append), mock.patch.object(setup.settings, "config", return_value={}), \
                 mock.patch("builtins.input", lambda *_: told.append("waited")), mock.patch.object(sys, "argv", ["setup.py", "connect", "c", "d", "jira"]), self.assertRaises(SystemExit) as ended:
             setup.main()
         self.assertEqual((told, ended.exception.code), (["\nThat didn't work: no luck", "waited"], 1))

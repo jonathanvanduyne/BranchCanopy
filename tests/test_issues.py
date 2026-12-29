@@ -28,9 +28,9 @@ class Issues(unittest.TestCase):
 
     def test_ticket(self):
         said = {"id": "1", "url": "u", "createdAt": "2026-01-02", "bodyText": "@me why?", "author": {"login": "ann", "__typename": "User"}}
-        got = issues.ticket(issue(labels={"nodes": [{"name": "blocked"}]}, comments={"nodes": [said]}), "me", status.waiting)
+        got = issues.ticket(issue(labels={"nodes": [{"name": "blocked"}]}, comments={"nodes": [said]}), "me")
         self.assertEqual((got["status"], got["mine"], [n["id"] for n in got["needs"]]), ("Blocked", True, ["1"]))
-        self.assertEqual(issues.ticket(issue(state="CLOSED"), "me", status.waiting)["category"], "done")
+        self.assertEqual(issues.ticket(issue(state="CLOSED"), "me")["category"], "done")
 
     def test_many_issues_are_asked_in_parts(self):
         asked = []
@@ -38,7 +38,7 @@ class Issues(unittest.TestCase):
             asked.append(len(wanted))
             return "me", {n: issue(number=int(n)) for n in wanted}
         with mock.patch.object(issues, "ask", ask):
-            got = issues.tickets([f"a/b#{n}" for n in range(1, 96)], status.waiting)
+            got = issues.tickets([f"a/b#{n}" for n in range(1, 96)])
         self.assertEqual((asked, len(got)), ([40, 40, 15], 95))
 
     def test_a_new_worktree_from_an_issue(self):

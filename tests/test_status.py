@@ -1,4 +1,5 @@
 """Run: python3 -m unittest discover -s tests"""
+import inspect
 import json
 import os
 import shutil
@@ -14,6 +15,11 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "mod"))
 sys.dont_write_bytecode = True
+import base
+import github
+import jira
+import pulls
+import settings
 import status
 
 CFG = {"tickets": "jira", "ticket": r"\b[A-Z][A-Z0-9]+-\d+"}
@@ -31,8 +37,16 @@ def pull(comments=(), reviews=(), threads=()):
 
 class Status(unittest.TestCase):
     def needs(self, **kw):
-        pr, events = status.summarize(pull(**kw), "me")
+        pr, events = pulls.summarize(pull(**kw), "me")
         return [n["id"] for n in pr["needs"]], [e["id"] for e in events], pr["waiting"]
+
+    def test_every_service_has_the_same_functions(self):
+        takes = lambda f: [(p.name.lstrip("_"), p.default) for p in inspect.signature(f).parameters.values()]
+        for services, names in ((status.CODE, ("slug_of", "prs_of", "failing", "open_pr")), (status.TICKETS, ("keys_in", "look", "title"))):
+            first, *others = services.values()
+            for service in others:
+                for name in names:
+                    self.assertEqual(takes(getattr(service, name)), takes(getattr(first, name)), f"{service.__name__}.{name}")
 
     def test_tickets(self):
         self.assertEqual(status.tickets_of("AB-8347-AB-7631/menu", CFG), ["AB-8347", "AB-7631"])
@@ -42,30 +56,30 @@ class Status(unittest.TestCase):
         self.assertEqual(status.tickets_of("AB-1", {**CFG, "tickets": "none"}), [])
 
     def test_where_tickets_live(self):
-        self.assertEqual([status.tracker(c) for c in ({}, {"jira": {"site": ""}}, {"jira": {"site": "https://x"}}, {"tickets": "github", "jira": {"site": "https://x"}})], ["none", "none", "jira", "github"])
+        self.assertEqual([settings.tracker(c) for c in ({}, {"jira": {"site": ""}}, {"jira": {"site": "https://x"}}, {"tickets": "github", "jira": {"site": "https://x"}})], ["none", "none", "jira", "github"])
 
     def test_a_teammates_pull_request_asks_nothing_of_you_but_your_own_threads(self):
         theirs, mine, answer = said("1", "ann", "2026-01-01"), said("2", "me", "2026-01-02"), said("3", "ann", "2026-01-03")
         pr = dict(pull(comments=[said("9", "bob", "2026-01-05")], threads=[(False, [theirs]), (False, [mine, answer])]), author={"login": "ann", "__typename": "User"})
-        out, events = status.summarize(pr, "me")
+        out, events = pulls.summarize(pr, "me")
         self.assertEqual((out["mine"], out["author"], [n["id"] for n in out["needs"]], [e["id"] for e in events]), (False, "ann", ["3"], ["3"]))
         self.assertEqual({u["id"]: u["theirs"] for u in out["unresolved"]}, {"1": True, "3": False})
-        own, _ = status.summarize(dict(pr, author={"login": "me", "__typename": "User"}), "me")
+        own, _ = pulls.summarize(dict(pr, author={"login": "me", "__typename": "User"}), "me")
         self.assertEqual((own["mine"], len(own["needs"])), (True, 3))
 
     def test_review_row(self):
         pr = {"number": 7, "title": "t", "url": "u", "headRefName": "b", "isDraft": False, "isCrossRepository": True, "additions": 1, "deletions": 2, "changedFiles": 3,
               "updatedAt": "x", "author": {"login": "dependabot", "__typename": "Bot"}, "commits": {"nodes": []},
               "assignees": {"nodes": []}, "reviewRequests": {"nodes": [{"requestedReviewer": {}}, {"requestedReviewer": None}, {"requestedReviewer": {"login": "ann"}}]}}
-        row = status.asked(pr, "/r", "me")
+        row = pulls.asked(pr, "/r", "me")
         self.assertEqual((row["bot"], row["fork"], row["ci"], row["repo"], row["yours"]), (True, True, None, "/r", False))
-        self.assertTrue(status.asked(pr, "/r", "ann")["yours"])
-        self.assertTrue(status.asked(dict(pr, assignees={"nodes": [{"login": "me"}]}), "/r", "me")["yours"])
+        self.assertTrue(pulls.asked(pr, "/r", "ann")["yours"])
+        self.assertTrue(pulls.asked(dict(pr, assignees={"nodes": [{"login": "me"}]}), "/r", "me")["yours"])
 
     def test_slug(self):
         for url in ("git@github.com:a/b.git", "https://github.com/a/b", "https://github.com/a/b.git\n"):
-            self.assertEqual(status.slug_of(url), "a/b")
-        self.assertIsNone(status.slug_of("https://gitlab.com/a/b"))
+            self.assertEqual(github.slug_of(url), "a/b")
+        self.assertIsNone(github.slug_of("https://gitlab.com/a/b"))
 
     def test_threads_wait_on_whoever_did_not_speak_last(self):
         theirs, mine = said("1", "ann", "2026-01-01"), said("2", "me", "2026-01-02")
@@ -87,15 +101,15 @@ class Status(unittest.TestCase):
     def test_reviewers_and_checks(self):
         raw = dict(pull(), reviewRequests={"nodes": [{"requestedReviewer": {"login": "ann"}}, {"requestedReviewer": {"name": "QA"}}, {"requestedReviewer": None}]},
                    latestOpinionatedReviews={"nodes": [{"state": "CHANGES_REQUESTED", "url": "u", "author": {"login": n}} for n in ("ann", "bob")]})
-        self.assertEqual([(r["name"], r["state"]) for r in status.reviewers(raw)], [("ann", "AGAIN"), ("bob", "CHANGES_REQUESTED"), ("QA", "ASKED")])
-        counts = status.tally({"checkRunCountsByState": [{"state": s, "count": n} for s, n in (("SUCCESS", 5), ("SKIPPED", 9), ("FAILURE", 2), ("QUEUED", 1))]})
+        self.assertEqual([(r["name"], r["state"]) for r in pulls.reviewers(raw)], [("ann", "AGAIN"), ("bob", "CHANGES_REQUESTED"), ("QA", "ASKED")])
+        counts = pulls.tally({"checkRunCountsByState": [{"state": s, "count": n} for s, n in (("SUCCESS", 5), ("SKIPPED", 9), ("FAILURE", 2), ("QUEUED", 1))]})
         self.assertEqual((counts["ok"], counts["bad"], counts["running"]), (5, 2, 1))
-        self.assertEqual(status.summarize(pull(), "me")[0]["checks"]["ok"], 0)
+        self.assertEqual(pulls.summarize(pull(), "me")[0]["checks"]["ok"], 0)
 
     def test_labels_and_the_last_thing_that_happened(self):
-        pr, _ = status.summarize(dict(pull(comments=[said("1", "ann", "2026-01-05")]), updatedAt="2026-01-02", labels={"nodes": [{"name": "do not merge"}]}), "me")
+        pr, _ = pulls.summarize(dict(pull(comments=[said("1", "ann", "2026-01-05")]), updatedAt="2026-01-02", labels={"nodes": [{"name": "do not merge"}]}), "me")
         self.assertEqual((pr["labels"], pr["at"]), (["do not merge"], "2026-01-05"))
-        self.assertEqual(status.summarize(pull(), "me")[0]["labels"], [])
+        self.assertEqual(pulls.summarize(pull(), "me")[0]["labels"], [])
 
     def test_when_something_last_happened_in_a_worktree(self):
         with tempfile.TemporaryDirectory() as d:
@@ -112,7 +126,7 @@ class Status(unittest.TestCase):
             self.assertEqual(status.last_move(d), 0)
 
     def test_unresolved_has_open_threads_and_what_needs_a_reply(self):
-        pr, _ = status.summarize(pull(comments=[said("1", "ann", "2026-01-01"), said("2", "me", "2026-01-03"), said("3", "ann", "2026-01-05")],
+        pr, _ = pulls.summarize(pull(comments=[said("1", "ann", "2026-01-01"), said("2", "me", "2026-01-03"), said("3", "ann", "2026-01-05")],
                                       reviews=[said("8", "bob", "2026-01-06", state="APPROVED")],
                                       threads=[(True, [said("4", "bob", "2026-01-02")]), (False, [said("5", "bob", "2026-01-02"), said("6", "me", "2026-01-04")]), (False, [said("7", "bob", "2026-01-02")])]), "me")
         self.assertEqual([(c["id"], c["mine"], c["by"]) for c in pr["unresolved"]], [("3", False, "ann"), ("6", True, "bob"), ("7", False, "bob")])
@@ -121,7 +135,7 @@ class Status(unittest.TestCase):
     def ticket(self, comments, assignee="Me", category="In Progress"):
         f = {"summary": "s", "status": {"name": "On Hold", "statusCategory": {"name": category}}, "assignee": {"displayName": assignee}, "updated": "2026-12-22T12:53-0600"}
         made = [{"id": str(i), "author": {"displayName": who}, "created": f"2026-01-0{i + 1}T00:00:00.000+0000", "text": "x", "mentions": m} for i, (who, m) in enumerate(comments)]
-        return status.ticket("https://j/", "AB-1", f, made, lambda a: (a or {}).get("displayName") == "Me", "id-me")
+        return jira.ticket("https://j/", "AB-1", f, made, lambda a: (a or {}).get("displayName") == "Me", "id-me")
 
     def test_ticket(self):
         k = self.ticket([("Ann", []), ("Me", []), ("Bob", [])])
@@ -136,23 +150,23 @@ class Status(unittest.TestCase):
     def test_blockers_that_are_open(self):
         link = lambda key, how, state: {"type": {"inward": how}, "inwardIssue": {"key": key, "fields": {"summary": "s", "status": {"name": state}}}}
         links = [link("A-1", "is blocked by", "Draft"), link("A-2", "is blocked by", "Done"), link("A-3", "relates to", "Draft"), {"type": {"inward": "is blocked by"}, "outwardIssue": {"key": "A-4"}}]
-        self.assertEqual(status.blockers(links), [{"key": "A-1", "summary": "s", "status": "Draft"}])
+        self.assertEqual(jira.blockers(links), [{"key": "A-1", "summary": "s", "status": "Draft"}])
 
     def test_only_jiras_own_answers_are_read(self):
-        use = lambda id, tool, key: {"type": "tool_use", "id": id, "name": status.CLAUDE_JIRA[0] + tool, "input": {"issueIdOrKey": key}}
+        use = lambda id, tool, key: {"type": "tool_use", "id": id, "name": jira.CLAUDE_JIRA[0] + tool, "input": {"issueIdOrKey": key}}
         res = lambda id, data, **kw: dict(type="tool_result", tool_use_id=id, content=[{"type": "text", "text": data if isinstance(data, str) else status.json.dumps({"data": data})}], **kw)
         events = [use("a", "getJiraIssue", "AB-1"), use("b", "listJiraIssueComments", "AB-1"), use("c", "atlassianUserInfo", None), use("d", "getJiraIssue", "AB-2"),
                   res("a", {"key": "AB-1", "fields": {"summary": "s"}}), res("b", {"comments": [{"id": "9"}]}), res("c", {"accountId": "me"}), res("d", "no such issue", is_error=True),
                   res("stray", {"key": "AB-3", "fields": {}}), {"type": "text", "text": '{"data":{"key":"AB-4","fields":{}}}'}]
         stream = "not json\n" + "\n".join(status.json.dumps({"type": "x", "message": {"content": [e]}}) for e in events)
-        self.assertEqual(status.results_of(stream), ("me", {"AB-1": {"summary": "s"}}, {"AB-1": [{"id": "9"}]}))
-        self.assertEqual(status.plain('<p><span data-type="mention">@Ann</span> it&#039;s<br>so</p>').split(), ["@Ann", "it's", "so"])
+        self.assertEqual(jira.results_of(stream), ("me", {"AB-1": {"summary": "s"}}, {"AB-1": [{"id": "9"}]}))
+        self.assertEqual(base.plain('<p><span data-type="mention">@Ann</span> it&#039;s<br>so</p>').split(), ["@Ann", "it's", "so"])
 
     def test_each_comment_is_told_once(self):
         ev = [dict(id=i, at=at, bot=bot) for i, at, bot in (("old", "2026-01-01", False), ("new", "2026-01-03", False), ("told", "2026-01-03", False), ("bot", "2026-01-03", True))]
         seen = {"since": "2026-01-02", "ids": ["told"]}
-        self.assertEqual([e["id"] for e in status.fresh(ev, seen, False)], ["new"])
-        self.assertEqual([e["id"] for e in status.fresh(ev, seen, True)], ["new", "bot"])
+        self.assertEqual([e["id"] for e in pulls.fresh(ev, seen, False)], ["new"])
+        self.assertEqual([e["id"] for e in pulls.fresh(ev, seen, True)], ["new", "bot"])
 
     def test_a_pattern_with_groups_finds_whole_keys(self):
         self.assertEqual(status.tickets_of("ABC-12-fix", {**CFG, "ticket": r"(ABC|XYZ)-(\d+)"}, {"path": "/r"}), ["ABC-12"])
@@ -188,21 +202,21 @@ class Status(unittest.TestCase):
             def do_GET(self):
                 self.send_response(302); self.send_header("Location", f"http://localhost:{other.server_port}/"); self.end_headers()
 
-        jira = HTTPServer(("127.0.0.1", 0), Jira)
-        for s in (other, jira):
+        site = HTTPServer(("127.0.0.1", 0), Jira)
+        for s in (other, site):
             threading.Thread(target=s.serve_forever, args=(0.02,), daemon=True).start()
             self.addCleanup(s.server_close); self.addCleanup(s.shutdown)
         with self.assertRaises(Exception):
-            status.jira_get(f"http://127.0.0.1:{jira.server_port}", ("x", "y"), "/")
+            jira.get(f"http://127.0.0.1:{site.server_port}", ("x", "y"), "/")
         self.assertEqual(got, [])
 
     def test_slow_tickets_are_given_up_and_the_others_kept(self):
         stop = threading.Event()
         self.addCleanup(stop.set)
         cfg = {**CFG, "tickets": "jira", "jira": {"site": "https://x.atlassian.net"}}
-        with mock.patch.object(status, "jira_login", return_value=("a", "b")), mock.patch.object(status, "jira_get", return_value={"accountId": "1"}), mock.patch.object(status, "JIRA_SECONDS", 0.3), \
-                mock.patch.object(status, "by_token", lambda _s, _a, key, _m: stop.wait(20) if key == "A-1" else {"k": key}):
-            state, got, _ = status.jira(cfg, ["A-1", "A-2"], self.none)
+        with mock.patch.object(jira, "login", return_value=("a", "b")), mock.patch.object(jira, "get", return_value={"accountId": "1"}), mock.patch.object(jira, "JIRA_SECONDS", 0.3), \
+                mock.patch.object(jira, "by_token", lambda _s, _a, key, _m: stop.wait(20) if key == "A-1" else {"k": key}):
+            state, got, _ = jira.look(cfg, ["A-1", "A-2"], self.none)
         self.assertEqual(got, {"A-2": {"k": "A-2"}})
         self.assertIn("1 of 2 tickets", state)
 
@@ -212,9 +226,9 @@ class Status(unittest.TestCase):
     def test_each_repository_has_the_tickets_of_its_own_site(self):
         self.assertEqual(status.tickets_of("AB-1-x", self.TWO, {"path": "/r"}), ["AB-1"])
         self.assertEqual(status.tickets_of("AB-1-x", self.TWO, {"path": "/other"}), ["y.atlassian.net/AB-1"])
-        self.assertEqual(status.site_and_key(self.TWO, "y.atlassian.net/AB-1"), ("https://y.atlassian.net", "AB-1"))
-        self.assertEqual(status.site_and_key(self.TWO, "evil.example.com/AB-1")[0], "")
-        self.assertEqual(status.tracker({"jira": {"sites": {"/other": "https://y.atlassian.net"}}}), "jira")
+        self.assertEqual(settings.site_and_key(self.TWO, "y.atlassian.net/AB-1"), ("https://y.atlassian.net", "AB-1"))
+        self.assertEqual(settings.site_and_key(self.TWO, "evil.example.com/AB-1")[0], "")
+        self.assertEqual(settings.tracker({"jira": {"sites": {"/other": "https://y.atlassian.net"}}}), "jira")
 
     def two_sites(self, secrets, broken=(), agent="codex"):
         """What both sites answer to AB-1, and which token each was shown."""
@@ -226,8 +240,8 @@ class Status(unittest.TestCase):
             return {"accountId": "me"} if path.endswith("myself") else []
         def read(site, _auth, key, _me):
             return {"status": "Open", "summary": f"{key} of {site}", "updated": "u", "pages": [], "blockers": [{"key": "AB-2"}]}
-        with mock.patch.object(status.system, "secret", secrets.get), mock.patch.object(status, "jira_get", get), mock.patch.object(status, "by_token", read):
-            return status.jira({**self.TWO, "agent": [agent]}, ["AB-1", "y.atlassian.net/AB-1"], self.none), shown
+        with mock.patch.object(status.system, "secret", secrets.get), mock.patch.object(jira, "get", get), mock.patch.object(jira, "by_token", read):
+            return jira.look({**self.TWO, "agent": [agent]}, ["AB-1", "y.atlassian.net/AB-1"], self.none), shown
 
     def test_two_sites_side_by_side_each_with_its_own_token(self):
         (state, got, ask), shown = self.two_sites({"canopy-jira": ("a", "old"), "canopy-jira-y.atlassian.net": ("b", "y")})
@@ -250,7 +264,7 @@ class Status(unittest.TestCase):
     def test_the_pages_a_text_links_to(self):
         text = json.dumps({"a": "see https://X.atlassian.net/wiki/spaces/ENG/pages/12/How+it+works?x=1 and", "b": "https://x.atlassian.net/wiki/pages/viewpage.action?spaceKey=E&pageId=34",
                            "c": "[p](https://x.atlassian.net/wiki/spaces/~me/pages/edit-v2/56) https://x.atlassian.net/wiki/spaces/ENG/pages/12 https://x.atlassian.net/browse/AB-1"})
-        got = status.pages_in(text)
+        got = jira.pages_in(text)
         self.assertEqual([(p["id"], p["title"]) for p in got], [("12", "How it works"), ("34", ""), ("56", "")])
         self.assertEqual(got[0]["url"], "https://x.atlassian.net/wiki/pages/viewpage.action?pageId=12")
 
@@ -265,24 +279,24 @@ class Status(unittest.TestCase):
                 raise web.Refused("u", 404, "no", {}, None)
             return {"title": "Plan"}
         def ticket(updated="u"):
-            return {"AB-1": {"status": "Open", "updated": updated, "pages": status.pages_in("https://x.atlassian.net/wiki/spaces/E/pages/8/Old+plan https://y.atlassian.net/wiki/spaces/E/pages/9/Theirs")}, "AB-2": {"error": "gone"}}
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(status, "jira_get", get):
+            return {"AB-1": {"status": "Open", "updated": updated, "pages": jira.pages_in("https://x.atlassian.net/wiki/spaces/E/pages/8/Old+plan https://y.atlassian.net/wiki/spaces/E/pages/9/Theirs")}, "AB-2": {"error": "gone"}}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(jira, "get", get):
             one, two, three = ticket(), ticket(), ticket("later")
-            status.add_pages("https://x.atlassian.net", ("a", "b"), one, d)
+            jira.add_pages("https://x.atlassian.net", ("a", "b"), one, d)
             self.assertEqual([p["title"] for p in one["AB-1"]["pages"]], ["Plan", "Old plan", "Theirs"])
             self.assertEqual(len(asked), 3, "another company's page is never asked for with this token")
-            status.add_pages("https://x.atlassian.net", ("a", "b"), two, d)
+            jira.add_pages("https://x.atlassian.net", ("a", "b"), two, d)
             self.assertEqual((len(asked), two), (3, one))
-            status.add_pages("https://x.atlassian.net", ("a", "b"), three, d)
+            jira.add_pages("https://x.atlassian.net", ("a", "b"), three, d)
             self.assertEqual(len(asked), 6, "the ticket changed")
-            with mock.patch.object(status, "jira_get", side_effect=OSError("down")):
+            with mock.patch.object(jira, "get", side_effect=OSError("down")):
                 four = ticket("latest")
-                status.add_pages("https://x.atlassian.net", ("a", "b"), four, d)
+                jira.add_pages("https://x.atlassian.net", ("a", "b"), four, d)
             self.assertEqual(four["AB-1"]["pages"], one["AB-1"]["pages"], "what was known stays")
 
     def test_a_locked_keyring_is_said_and_not_taken_for_a_missing_token(self):
-        with mock.patch.object(status, "jira_login", side_effect=status.system.Locked):
-            self.assertIn("locked", status.jira({**CFG, "tickets": "jira", "jira": {"site": "https://x.atlassian.net"}}, [], self.none)[0])
+        with mock.patch.object(jira, "login", side_effect=status.system.Locked):
+            self.assertIn("locked", jira.look({**CFG, "tickets": "jira", "jira": {"site": "https://x.atlassian.net"}}, [], self.none)[0])
 
     def test_a_repo_keeps_its_worktrees_when_something_else_about_it_fails(self):
         tree = {"path": "/r", "branch": "main", "main": True}
@@ -297,7 +311,7 @@ class Status(unittest.TestCase):
                 raise RuntimeError("no")
             return "me", [dict(pull(comments=[said("c1", "sam", "2026-01-02")]), author={"login": "me"})], []
         def look(d, tracked):
-            with mock.patch.object(status, "local", return_value={"repos": [repo("bad"), repo("good")]}), mock.patch.object(status, "prs_of", prs), \
+            with mock.patch.object(status, "local", return_value={"repos": [repo("bad"), repo("good")]}), mock.patch.object(github, "prs_of", prs), \
                     mock.patch.object(status, "tracked", side_effect=tracked):
                 return status.remote(CFG, d, "2026-01-03")
         with tempfile.TemporaryDirectory() as d:
@@ -320,14 +334,14 @@ class Status(unittest.TestCase):
                 return json.dumps({"data": {"viewer": {"login": "me"}, "search": {"nodes": lists}, "reviews": {"nodes": []}, "repository": {"b0": {"nodes": lists[:1]}}}})
             asked.append(sorted(given.values()))
             return json.dumps({"data": {p: {"number": int(id[1:]), "full": True} for p, id in given.items()}})
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(status, "sh", sh):
-            look = lambda: [pr["number"] for pr in status.prs_of("a/b", ["x"], d)[1] if pr["full"]]
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(github, "sh", sh):
+            look = lambda: [pr["number"] for pr in github.prs_of("a/b", ["x"], d)[1] if pr["full"]]
             self.assertEqual((look(), look(), asked), ([1, 2], [1, 2], [["P1", "P2"]]))
             lists[1] = glance(2, reviewThreads={"nodes": [{"id": "t", "isResolved": True}]})
             self.assertEqual((look(), asked[1:]), ([1, 2], [["P2"]]))
             del lists[1]
-            self.assertEqual((look(), len(asked), len(status.load(Path(d) / "prs-a-b.json", {}))), ([1], 2, 1), "one that was closed is forgotten")
-            with mock.patch.object(status.time, "time", return_value=time.time() + status.KNOWN_SECONDS):
+            self.assertEqual((look(), len(asked), len(base.load(Path(d) / "prs-a-b.json", {}))), ([1], 2, 1), "one that was closed is forgotten")
+            with mock.patch.object(github.time, "time", return_value=time.time() + github.KNOWN_SECONDS):
                 self.assertEqual((look(), asked[2:]), ([1], [["P1"]]))
             lists[:] = [glance(n) for n in range(1, 24)]
             self.assertEqual((len(look()), [len(a) for a in asked[3:]]), (23, [10, 10, 3]))
@@ -335,28 +349,28 @@ class Status(unittest.TestCase):
     def test_a_look_at_github_costs_little(self):
         """By GitHub's rule: every list counts as if it were full. A hundred of them is one point, and there are 5,000 points in an hour."""
         lists = lambda fields: 1 + fields.count("(last:") + fields.count("(first:") + fields.count("contexts{") + fields.count("{totalCount}")
-        with mock.patch.object(status, "sh", return_value=json.dumps({"data": {"viewer": {"login": "me"}, "search": {"nodes": []}, "reviews": {"nodes": []}, "repository": {f"b{i}": {"nodes": []} for i in range(8)}}})) as sh:
-            status.prs_of("a/b", [f"x{i}" for i in range(8)])
+        with mock.patch.object(github, "sh", return_value=json.dumps({"data": {"viewer": {"login": "me"}, "search": {"nodes": []}, "reviews": {"nodes": []}, "repository": {f"b{i}": {"nodes": []} for i in range(8)}}})) as sh:
+            github.prs_of("a/b", [f"x{i}" for i in range(8)])
         self.assertEqual(sh.call_count, 1)
-        self.assertNotIn("comments(", status.GLANCE + status.REVIEW_FIELDS)
-        self.assertLessEqual((30 + 8) * lists(status.GLANCE) + 50 * lists(status.REVIEW_FIELDS), 500)
+        self.assertNotIn("comments(", github.GLANCE + github.REVIEW_FIELDS)
+        self.assertLessEqual((30 + 8) * lists(github.GLANCE) + 50 * lists(github.REVIEW_FIELDS), 500)
 
     def test_one_code_host_at_a_time(self):
         repos = [{"host": None}, {"host": "github"}, {"host": "azure"}]
-        self.assertEqual([status.host_of(cfg, repos) for cfg in ({}, {"host": "azure"}, {"host": "gone"})], ["github", "azure", "github"])
-        self.assertEqual(status.host_of({"host": "azure"}, repos[:2]), "github", "a choice no repository is on is left aside")
-        self.assertIsNone(status.host_of({}, repos[:1]))
+        self.assertEqual([settings.host_of(cfg, repos) for cfg in ({}, {"host": "azure"}, {"host": "gone"})], ["github", "azure", "github"])
+        self.assertEqual(settings.host_of({"host": "azure"}, repos[:2]), "github", "a choice no repository is on is left aside")
+        self.assertIsNone(settings.host_of({}, repos[:1]))
 
     def test_only_the_host_in_use_is_asked(self):
         repos = [{"path": "/" + host, "host": host, "slug": "a/b/c", "name": host, "worktrees": [], "error": None} for host in ("github", "azure")]
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(status, "local", return_value={"repos": repos}), mock.patch.object(status, "prs_of", return_value=("me", [], [])), \
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(status, "local", return_value={"repos": repos}), mock.patch.object(github, "prs_of", return_value=("me", [], [])), \
                 mock.patch.object(status, "tracked", return_value=("ok", {}, [])), mock.patch.object(status.azure, "prs_of", side_effect=AssertionError) as other:
             self.assertEqual(status.remote(CFG, d, "2026-01-03")["failed"], [])
             other.assert_not_called()
 
     def test_what_went_wrong_is_told_not_the_hint_after_it(self):
         with self.assertRaisesRegex(RuntimeError, "fatal: no such branch"):
-            status.sh([status.system.script_shell(), "-c", "echo 'fatal: no such branch\nhint: try again' >&2; exit 1"])
+            base.sh([status.system.script_shell(), "-c", "echo 'fatal: no such branch\nhint: try again' >&2; exit 1"])
 
     def test_the_default_branch_is_what_the_clone_noted(self):
         with tempfile.TemporaryDirectory() as d:
