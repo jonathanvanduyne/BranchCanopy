@@ -51,7 +51,7 @@ export class Stuck {
       .on_key_down((e, cx) => { if (e.key === "escape") this.close(); cx.stop_propagation(); })
       .child(v_flex().w_full().max_h_full().overflow_hidden().rounded(12).border_2().border_color(INK.stopped).bg(t.popover).shadow_lg()
         .child(h_flex().flex_none().h(48).pl(16).pr(10).gap(10).items_center().bg(INK.stopped + TINT.wash).border_b(1).border_color(INK.stopped + TINT.strong)
-          .child(div().flex_none().text_size(15).child("✋")).child(div().flex_none().text_size(14).font_semibold().child("Worktrees on hold")).child(div().flex_1())
+          .child(icon("mods/canopy/hand.svg", 16, INK.stopped)).child(div().flex_none().text_size(14).font_semibold().child("Worktrees on hold")).child(div().flex_1())
           .child(closeX("stuck-close", 26, "Close", t, () => this.close())))
         .child(v_flex().id("stuck-list").min_h(0).flex_shrink_1().overflow_y_scroll().py(4)
           .when(stuck.length > 0, el => el.child(this.part("Seem stuck", "Still in the header. You decide whether they stay there.", stuck, t)))

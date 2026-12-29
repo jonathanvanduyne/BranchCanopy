@@ -382,7 +382,7 @@ export class Strip {
       .when(away > 0, el => el.child(press(h_flex().id("stuck").absolute().right(side + 10 + GEAR + GAP + PLUS + GAP + (asked ? ASKED + GAP : 0)).top(TOP).w(STUCK).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
         .bg(INK.stopped + TINT.soft).border_1().border_color(INK.stopped + TINT.line).text_size(12).font_medium().text_color(INK.stopped).hover(s => s.bg(INK.stopped + TINT.medium))
         .tooltip([aside.length && `${aside.length} on hold`, stuck.length && `${stuck.length} that ${stuck.length === 1 ? "seems" : "seem"} stuck: your call`, calling && `${calling} on hold ${calling === 1 ? "waits" : "wait"} for your answer`].filter(Boolean).join("\n"))
-        .child("✋").child(`On hold ${away}`), () => openStuck())
+        .child(icon("mods/canopy/hand.svg", 14, INK.stopped)).child(`On hold ${away}`), () => openStuck())
         .when(calling > 0, el => el.child(this.dot(calling, t.blocked, t)))))
       .when(Boolean(repo), el => el.child(press(h_flex().id("wt-new").absolute().right(side + 10 + GEAR + GAP).top(TOP).w(PLUS).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
         .bg(t.accent + TINT.soft).border_1().border_color(t.accent + TINT.line).text_size(12).font_medium().text_color(t.accent).hover(s => s.bg(t.accent + TINT.medium)).tooltip(tracker() === "none" ? "New worktree" : "New worktree from a ticket")
