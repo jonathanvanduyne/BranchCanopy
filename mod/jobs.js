@@ -6,9 +6,10 @@ import { agents, closeOverlay, notify, panes, props, readTextFile, run, setShare
 import { button } from "./button.js";
 import { dot } from "./chip.js";
 import { endPrograms, terminalsOf } from "./close.js";
-import { AGENTS, DATA, agentName, argv, busy, colorOf, holding, job, leaveHome, programName, report, served, spaceOf, stackOf, tool, unsafe, warnUnsafe, worktrees } from "./data.js";
+import { AGENTS, DATA, agentName, argv, busy, colorOf, holding, job, programName, report, served, spaceOf, stackOf, tool, unsafe, warnUnsafe, worktrees } from "./data.js";
 import { locked, wrong } from "./notice.js";
 import { TEXT } from "./sizes.js";
+import { leaveHome } from "./home.js";
 import { stopStack } from "./stack.js";
 import { steps } from "./steps.js";
 import { theme } from "./theme.js";

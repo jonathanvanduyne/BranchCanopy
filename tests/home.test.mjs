@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { cx, state, themeFrom } from "../design/draw.mjs";
-const { Strip } = await import("../mod/strip.js"), { Viewer } = await import("../mod/viewer.js"), { goHome, hold, isHome, leaveHome, stirring } = await import("../mod/data.js");
+const { Strip } = await import("../mod/strip.js"), { Viewer } = await import("../mod/viewer.js"), { hold, isHome } = await import("../mod/data.js"), { goHome, leaveHome, stirring } = await import("../mod/home.js");
 
 const tree = (branch, more = {}) => ({ path: `/shop/${branch}`, branch, tickets: [], dirty: 0, active: 1, main: false, ...more }), space = (w, active = false) => ({ id: w.path, name: w.branch, folder: w.path, active, status: "idle", tabs: [] });
 /** `open`: the worktrees with a space, the first one is shown. */
