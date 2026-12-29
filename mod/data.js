@@ -170,7 +170,7 @@ export function startJob(spec) {
 /** Opens a worktree in a new space, behind a small dialog that shows how far it is. */
 export function openWorktree(w) {
   const name = w.branch ?? w.path.split("/").pop();
-  if (startJob({ kind: "open", path: w.path, name, argv: argv() })) openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 440, height: 248, props: { part: "progress" } });
+  if (startJob({ kind: "open", path: w.path, name, argv: argv(), plain: Boolean(ownerOf(w)) })) openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 440, height: 248, props: { part: "progress" } });
 }
 export const openNotes = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 1, height: 1, props: { part: "notes", path: w.path } });
 export const removeWorktree = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 500, height: 720, props: { part: "remove", repo: w.repo, path: w.path } });

@@ -6,7 +6,7 @@ import { agents, closeOverlay, notify, panes, props, readTextFile, run, setShare
 import { button } from "./button.js";
 import { dot } from "./chip.js";
 import { endPrograms, terminalsOf } from "./close.js";
-import { AGENTS, DATA, agentName, argv, busy, colorOf, holding, job, programName, report, served, spaceOf, stackOf, tool, unsafe, warnUnsafe, worktrees } from "./data.js";
+import { AGENTS, DATA, agentName, argv, busy, colorOf, holding, job, ownerOf, programName, report, served, spaceOf, stackOf, tool, unsafe, warnUnsafe, worktrees } from "./data.js";
 import { locked, wrong } from "./notice.js";
 import { TEXT } from "./sizes.js";
 import { stopStack } from "./stack.js";
@@ -68,15 +68,16 @@ export class Jobs {
 
   /** Over when the window shows it: the agent is up, and the files are listed. */
   async open(j, cx) {
-    this.say(`Starting ${agentName()}`);
+    this.say(j.plain ? "Opening a terminal" : `Starting ${agentName()}`);
     await this.reread(cx); // so its card and color are there first
     const w = worktrees().find(w => w.path === j.path);
     if (!w) throw new Error("Its folder is no longer a worktree of this repository");
+    const waits = Boolean(j.plain || ownerOf(w)); // a teammate's: the AI tool starts there when you say so, see allow.js
     setShared("canopy.job", { ...job(), path: j.path });
-    const there = spaceOf(w), plain = Boolean(unsafe(w)) || !AGENTS[programName(argv()[0])]; // Herdr may not know another tool as an agent: then its terminal is all to wait for
+    const there = spaceOf(w), plain = waits || Boolean(unsafe(w)) || !AGENTS[programName(argv()[0])]; // Herdr may not know another tool as an agent: then its terminal is all to wait for
     if (there) run("space.select", { id: there.id });
     else if (unsafe(w)) { run("space.new", { name: j.name, folder: j.path, focus: true }); warnUnsafe(w); }
-    else run("space.new", { name: j.name, folder: j.path, argv: j.argv, focus: true });
+    else run("space.new", { name: j.name, folder: j.path, ...(waits ? {} : { argv: j.argv }), focus: true });
     for (const until = Date.now() + 20000; Date.now() < until; await cx.sleep(150)) {
       const space = spaceOf(w), tabs = new Set(space?.tabs.map(t => t.id)), own = panes().filter(p => tabs.has(p.tab) && p.terminal);
       const up = agents().some(a => a.space === space?.id) || own.some(p => plain || p.program?.agent);

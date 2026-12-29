@@ -2,12 +2,12 @@
 
 const ABOUT = {
   "Getting the latest": "Asking the remote for the newest commits", "Checking out the files": "They get a folder of their own", "Pushing the branch": "So that it is on the remote from the start",
-  "Loading the files": "Almost there", "Checking it once more": "Nothing may have changed since you looked", "Stopping its dev stack": "And what it started",
+  "Opening a terminal": "The AI tool waits until you start it", "Loading the files": "Almost there", "Checking it once more": "Nothing may have changed since you looked", "Stopping its dev stack": "And what it started",
   "Closing its chats and terminals": "Their programs end first", "Deleting the folder": "The last step",
 };
 /** The steps that a job is known to take. It may skip one, and removing may have more. */
-export function planned({ kind, existing, main, to }, agent) {
-  const open = [`Starting ${agent}`, "Loading the files"];
+export function planned({ kind, existing, plain, main, to }, agent) {
+  const open = [plain ? "Opening a terminal" : `Starting ${agent}`, "Loading the files"];
   if (kind === "create") return ["Getting the latest", "Checking out the files", ...(existing ? [] : ["Pushing the branch"]), ...open];
   return kind === "open" ? open : ["Checking it once more", main ? `Switching to ${to}` : "Deleting the folder"];
 }

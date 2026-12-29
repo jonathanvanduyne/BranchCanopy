@@ -19,6 +19,7 @@ import re
 import subprocess
 import sys
 import unicodedata
+from functools import partial
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -241,6 +242,20 @@ def inspect(repo, path):
             "seen": hashlib.sha1("\0".join([head, branch or "", changes]).encode()).hexdigest()}
 
 
+# What an AI tool takes its settings, its hooks, its other programs and its instructions from, at any depth of a repository.
+STEERS = re.compile(r"(^|/)(\.(claude|codex|gemini|agents)/.+|\.mcp\.json|\.env|(CLAUDE|CLAUDE\.local|AGENTS|AGENTS\.override|GEMINI)\.md)$", re.I)
+
+
+def brings(repo, path):
+    """What a branch changes of the files that steer an AI tool, against where it left the default branch: {files: [{path, gone}], mark}. The mark is another
+    one as soon as any of them is."""
+    git = lambda *a, cwd=path: sh(["git", "--no-optional-locks", *a], cwd, 60)
+    base = git("merge-base", default_ref(partial(git, cwd=repo)), "HEAD").strip()
+    raw = git("diff", "--raw", "--no-abbrev", "--no-renames", "-z", base, "HEAD").split("\0")
+    found = [(name, about) for about, name in zip(raw[::2], raw[1::2]) if STEERS.search(name)]
+    return {"files": [{"path": name, "gone": about.endswith(" D")} for name, about in found], "mark": hashlib.sha1(json.dumps(found).encode()).hexdigest()}
+
+
 def has_submodules(git, path):
     """Whether submodules are checked out in this worktree. Git only removes such a worktree by force."""
     return os.path.isdir(os.path.join(git("rev-parse", "--absolute-git-dir", cwd=path).strip(), "modules"))
@@ -314,6 +329,8 @@ def main():
             out = create(args[0], args[1], root(), lambda step: steps.write_text(step, encoding="utf-8"), "existing" in args[2:])
         elif mode == "inspect":
             out = inspect(args[0], args[1])
+        elif mode == "brings":
+            out = brings(args[0], args[1])
         else:
             out = remove(args[0], args[1], args[2], args[3] == "1", args[4] == "1")
         print(json.dumps(out))
