@@ -136,6 +136,19 @@ They are saved for every worktree of the repository, and can be written by hand:
 
 `$FILES` becomes the test files that belong to your changes, `$MODULES` the same as Python modules, `$CHANGED` the changed files, and `$FOLDERS` their folders. A command without any of them always runs everything.
 
+### Skills
+
+*Skills* above the chat lists what your AI tool can run in this worktree: the repository's own skills and commands, yours, and with Claude Code also its plugins. Search by name or by what one does, open it to read it, add details if you like, and press *Run in the chat*.
+
+| AI tool | In the repository | Yours, in your home folder |
+| --- | --- | --- |
+| Claude Code | `.claude/skills`, `.claude/commands` | the same |
+| Codex | `.agents/skills` | the same, and `.codex/skills` and `.codex/prompts` |
+| Gemini CLI | `.agents/skills`, `.gemini/skills`, `.gemini/commands` | the same |
+| Any other | `.agents/skills` | the same |
+
+A skill that the repository has for another AI tool is listed too: yours is asked to read the file and do what it says.
+
 ### Looking back
 
 The clock above the chat has two lists:

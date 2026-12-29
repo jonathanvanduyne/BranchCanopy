@@ -159,6 +159,8 @@ export const openTests = w => openOverlay({ mod: "canopy", kind: "dialog", frame
 
 /** What came before in a worktree: undo a request, or go on with an earlier chat. */
 export const openPast = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 640, height: 600, props: { part: "past", path: w.path } });
+/** The skills and commands that a worktree's chat can run. */
+export const openSkills = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 640, height: 680, props: { part: "skills", path: w.path } });
 
 export const openReviews = () => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 760, height: 560, props: { part: "reviews" } });
 
