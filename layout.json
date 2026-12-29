@@ -39,20 +39,14 @@
         "mod": "canopy",
         "props": {
           "part": "edge",
-          "side": "none"
+          "side": "wide"
         }
       }
     },
     {
       "id": "islands",
       "type": "row",
-      "gap": 10,
-      "divider": {
-        "width": 2,
-        "color": "#00000000",
-        "hover": "accent",
-        "active": "accent"
-      },
+      "resizable": false,
       "children": [
         {
           "id": "left-side",
@@ -80,13 +74,7 @@
             {
               "id": "left",
               "type": "column",
-              "gap": 10,
-              "divider": {
-                "width": 2,
-                "color": "#00000000",
-                "hover": "accent",
-                "active": "accent"
-              },
+              "resizable": false,
               "children": [
                 {
                   "id": "updates-island",
@@ -110,6 +98,20 @@
                       }
                     }
                   ]
+                },
+                {
+                  "id": "seam-rows",
+                  "type": "block",
+                  "size": {
+                    "px": 10
+                  },
+                  "content": {
+                    "mod": "canopy",
+                    "props": {
+                      "part": "edge",
+                      "side": "rows"
+                    }
+                  }
                 },
                 {
                   "id": "chat-column",
@@ -200,7 +202,7 @@
                       "id": "chat-foot",
                       "type": "block",
                       "size": {
-                        "px": 10
+                        "px": 14
                       },
                       "content": {
                         "mod": "canopy",
@@ -217,6 +219,20 @@
               ]
             }
           ]
+        },
+        {
+          "id": "seam-columns",
+          "type": "block",
+          "size": {
+            "px": 10
+          },
+          "content": {
+            "mod": "canopy",
+            "props": {
+              "part": "edge",
+              "side": "columns"
+            }
+          }
         },
         {
           "id": "right-side",
