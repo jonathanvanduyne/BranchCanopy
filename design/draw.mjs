@@ -6,7 +6,7 @@ import { over } from "../mod/palette.js";
 
 const mod = new URL("../mod/", import.meta.url), HERDRS = JSON.parse(readFileSync(new URL("herdr-icons.json", import.meta.url), "utf8")).icons;
 const text = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"), px = v => typeof v === "number" ? `${v}px` : v;
-export const state = globalThis.__canopy = { shared: new Map(), props: {}, theme: {}, spaces: [], agents: [], platform: "macos", unfolded: false, fullscreen: false, overlays: [] }; // unfolded: also draw what is in a menu that is closed
+export const state = globalThis.__canopy = { shared: new Map(), props: {}, theme: {}, spaces: [], agents: [], platform: "macos", unfolded: false, fullscreen: false, overlays: [], panes: [], files: {}, layout: JSON.parse(readFileSync(new URL("../layout.json", import.meta.url), "utf8")), ran: [], clicks: new Map() }; // unfolded: also draw what is in a menu that is closed
 
 const sides = (name, ...at) => v => Object.fromEntries(at.map(side => [`${name}-${side}`, px(v)]));
 const line = (...at) => v => Object.fromEntries(at.map(side => [`border-${side}-width`, px(v)]));
@@ -27,7 +27,7 @@ const STYLE = {
 /** One element. What isn't in STYLE has no look of its own. */
 function element(style = {}, inside = "") {
   const kids = [];
-  let tip = null;
+  let tip = null, own = null;
   const self = new Proxy({}, { get(_, name) {
     if (name === "then" || typeof name === "symbol") return undefined;
     if (name === "html") return () => `<div${tip ? ` title="${text(tip)}"` : ""} style="${text(Object.entries(style).map(e => e.join(":")).join(";"))}">${inside}${kids.map(k => k?.html ? k.html() : text(k)).join("")}</div>`;
@@ -38,6 +38,8 @@ function element(style = {}, inside = "") {
     return (...given) => {
       if (name === "when") return given[0] ? given[1](self) : self;
       if (given.some(v => v === undefined || Number.isNaN(v))) throw new Error(`${name} was given ${given}`);
+      if (name === "id") own = given[0];
+      if (name === "on_click") state.clicks.set(own, given[0]);
       if (name === "tooltip") tip = given[0];
       if (name === "child" || name === "children" || name === "content" || name === "trigger") for (const k of name === "children" ? given[0] : given) { if (k === null || k === undefined) throw new Error(`${name} was given nothing`); if (name !== "content" || state.unfolded) kids.push(k); }
       Object.assign(style, STYLE[name]?.(...given));
@@ -60,9 +62,9 @@ state.kit = { div: () => element(), svg, image: svg, View: class {} };
 state.base = { h_flex: flex("row"), v_flex: flex("column"), v_virtual_list: (_id, count, _height, _key, rows) => element({ display: "flex", "flex-direction": "column" }).children(rows({ start: 0, end: Math.min(count, 20) })), Input: { new: written }, Textarea: { new: written }, Editor: { new: () => element() }, Popover: { new: () => element() }, Scrollbar: { new: () => element(), vertical: () => element() },
   InputState: { new: input }, TextareaState: { new: input }, EditorState: { new: input }, VirtualListScrollHandle: { new: input } };
 const none = () => null, later = async () => null;
-state.herdr = { checking: () => false, props: () => state.props, shared: key => state.shared.get(key), setShared: (key, value) => { state.shared.set(key, value); }, theme: () => state.theme, agents: () => state.agents, spaces: () => state.spaces, panes: () => [], terminals: () => [], focused: none,
-  window: () => ({ platform: state.platform, active: true, buttons: false, fullscreen: state.fullscreen }), settings: () => ({ zoom: 1 }), appHome: () => "/app", closeOverlay: none, openOverlay: spec => { state.overlays.push(spec); }, run: none, notify: none, playSound: none, systemNotify: none, exec: async () => ({ code: 0, stdout: "null", stderr: "" }),
-  readTextFile: later, writeTextFile: later, readFile: later, listDir: async () => [], openTab: later, pickFolder: later, pickFiles: later, watchFolder: later, hc: later };
+state.herdr = { checking: () => false, props: () => state.props, shared: key => state.shared.get(key), setShared: (key, value) => { state.shared.set(key, value); }, theme: () => state.theme, agents: () => state.agents, spaces: () => state.spaces, panes: () => state.panes, layout: () => state.layout, terminals: () => [], focused: none,
+  window: () => ({ platform: state.platform, active: true, buttons: false, fullscreen: state.fullscreen }), settings: () => ({ zoom: 1 }), appHome: () => "/app", closeOverlay: none, openOverlay: spec => { state.overlays.push(spec); }, run: (...what) => { state.ran.push(what); }, notify: none, playSound: none, systemNotify: none, exec: async (...what) => state.exec ? state.exec(...what) : { code: 0, stdout: "null", stderr: "" },
+  readTextFile: async file => state.files[file] ?? null, writeTextFile: async (file, text) => { state.files[file] = text; }, readFile: later, listDir: async () => [], openTab: later, pickFolder: later, pickFiles: later, watchFolder: later, hc: later };
 
 const STANDS_IN = { "gpui-kit": "kit", "gpui-base": "base", herdr: "herdr" };
 registerHooks({
@@ -71,5 +73,11 @@ registerHooks({
 });
 /** What an element's functions are handed. Nothing runs by itself here. */
 export const cx = { notify() {}, spawn() {}, sleep: later, focus_handle: () => ({ focus() {} }), timer: { every() {}, after() {} }, stop_propagation() {}, open_url() {} };
+/** Draws a part, and clicks what has this id in it. What isn't there, or can't be clicked, is an error. */
+export function click(part, id) {
+  state.clicks = new Map(); part.render(cx);
+  if (!state.clicks.has(id)) throw new Error(`Nothing to click with the id ${id}. There is: ${[...state.clicks.keys()].join(", ")}`);
+  state.clicks.get(id)({}, cx);
+}
 /** Herdr's theme() for one of BranchCanopy's theme files. */
 export const themeFrom = ({ colors, ansi }) => ({ ...colors, ...Object.fromEntries(ansi.map((c, i) => [`ansi${i}`, c])) });
