@@ -19,5 +19,7 @@
   "code_size": 11,
   "indent_rainbow": true,
   "editor": "vscode",
-  "editor_command": ""
+  "editor_command": "",
+  "skills_hidden": [],
+  "skill_groups_hidden": []
 }

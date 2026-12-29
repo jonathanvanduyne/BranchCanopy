@@ -1,22 +1,24 @@
-// The skills and commands that a worktree's chat can run: find one, read what it does, run it.
+// The skills and commands that a worktree's chat can run: find one, read what it does, run it. Those you never use can be hidden.
 import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, props, theme } from "herdr";
+import { checking, closeOverlay, props, setShared, shared, theme } from "herdr";
 import { TINT } from "./colors.js";
-import { agentName, argv, button, colorOf, icon, openFile, press, programName, tool, worktrees } from "./data.js";
+import { agentName, argv, button, colorOf, icon, openFile, prefers, press, programName, tool, worktrees } from "./data.js";
+import { SKILL_GROUPS } from "./defaults.js";
 import { backdrop, gone, sheet, wrong } from "./dialog.js";
+import { flip, sorted } from "./shown.js";
 import { askAgent } from "./work.js";
 
-const GROUPS = [["repo", "This repository"], ["own", "Yours, in every repository"], ["other", "In this repository, for other AI tools"], ["more", "Plugins and built in"]];
+const GROUPS = Object.entries(SKILL_GROUPS);
 const HOME = { claude: ".claude/skills", gemini: ".gemini/skills" }; // where a new one goes. Any other tool: the folder they share
 
 export class Skills {
   init(_props, cx) {
     this.handle = cx.focus_handle();
-    this.rows = null; this.more = []; this.error = null; this.shown = null; this.query = ""; this.typing = null;
+    this.rows = null; this.more = []; this.error = null; this.shown = null; this.query = ""; this.typing = null; this.unfolded = false; this.saving = Promise.resolve(); this.changed = {};
     this.search = this.field("search", "Find a skill by name or by what it does");
     this.search.on("change", (_e, cx) => { this.query = this.search.value().trim().toLowerCase(); this.shown = null; cx.notify(); });
-    this.search.on("submit", (_e, cx) => { const first = this.matches()[0]; if (first) this.show(first, cx); });
+    this.search.on("submit", (_e, cx) => { const { shown, hidden } = this.split(), first = [...shown, ...hidden][0]; if (first) this.show(first, cx); });
     if (checking()) return;
     this.search.focus();
     const path = props().path;
@@ -43,6 +45,20 @@ export class Skills {
     const names = new Set((this.rows ?? []).map(s => s.name)), words = this.query.split(/\s+/);
     const all = [...(this.rows ?? []), ...this.more.filter(s => !names.has(s.name))]; // Claude Code names those from the folders too
     return all.filter(s => { const text = `${s.name} ${s.about}`.toLowerCase(); return words.every(word => text.includes(word)); });
+  }
+  /** The matches you want to see, and the hidden ones. A search finds both: those you hid come last. */
+  split() { return sorted(this.matches(), this.kept("skills_hidden"), this.kept("skill_groups_hidden")); }
+  /** What is hidden. Not from the settings once you changed it here: they may be read again between two clicks, before the last one is saved. */
+  kept(key) { return this.changed[key] ?? prefers(key); }
+  /** Hides a skill or a whole group, or brings it back. The window shows it at once; canopy.json has it a moment later. */
+  hide(key, id, cx) {
+    const value = this.changed[key] = flip(this.kept(key), id);
+    this.error = null;
+    setShared("canopy.config", { ...shared("canopy.config"), [key]: value });
+    // One after the other: two at once would each write the file without the other's change.
+    this.saving = this.saving.then(() => tool("setup.py", ["prefer", key, JSON.stringify(value)], 30000, { config: true })).catch(e => { this.changed = {}; this.error = `That wasn't saved: ${e.message ?? e}`; });
+    cx.spawn(async cx => { await this.saving; cx.notify(); });
+    cx.notify();
   }
   /** Opens a skill to read it, ready to run, or folds it away. */
   show(s, cx) {
@@ -72,21 +88,39 @@ export class Skills {
         : press(h_flex().id("skill-file").gap(6).items_center().text_size(11.5).text_color(t.dim).hover(x => x.text_color(t.foreground)).tooltip("Open it").child(icon("file-text", 12, t.dim)).child(div().min_w(0).truncate().child(s.file)),
           () => { openFile(w.path, s.file); this.close(); })));
   }
-  row(s, i, w, t) {
+  /** The small button that hides something, or brings it back. */
+  toggle(id, hidden, tip, t, fn) {
+    return press(h_flex().id(id).flex_none().size(22).items_center().justify_center().rounded(6).hover(x => x.bg(t.selected)).tooltip(tip).child(icon(hidden ? "mods/canopy/eye.svg" : "mods/canopy/hide.svg", 13, t.dim)),
+      (_e, cx) => { cx.stop_propagation(); fn(cx); });
+  }
+  row(s, i, w, t, hidden = false) {
     const open = this.shown?.say === s.say;
     const head = h_flex().id(`skill-${s.say}`).px(10).py(7).gap(10).items_center().rounded(8).child(icon(open ? "chevron-down" : "chevron-right", 12, t.dim))
       .child(v_flex().flex_1().min_w(0).gap(1).child(div().truncate().text_size(13).font_medium().child(s.name))
-        .when(!open && Boolean(s.about), el => el.child(div().truncate().text_size(11.5).text_color(t.dim).child(s.about))));
+        .when(!open && Boolean(s.about), el => el.child(div().truncate().text_size(11.5).text_color(t.dim).child(s.about))))
+      .children(this.kept("skill_groups_hidden").includes(s.origin) ? [] : [this.toggle(`skill-hide-${s.say}`, hidden, hidden ? "Show it in the list again" : "Hide it from this list", t, cx => this.hide("skills_hidden", s.say, cx))]);
     return v_flex().when(i > 0, el => el.border_t(1).border_color(t.input)).when(open, el => el.bg(t.raised)).child(press(head.hover(x => x.bg(t.hover)), (_e, cx) => this.show(s, cx))).when(open, el => el.child(this.detail(s, w, t)));
   }
   list(w, t) {
     if (!this.rows) return [div().text_color(t.dim).child("Looking…")];
-    const found = this.matches();
-    if (!found.length) return [div().text_size(12.5).line_height("19px").text_color(t.muted).child(this.query ? "No skill like that."
+    const { shown, hidden } = this.split(), off = this.kept("skill_groups_hidden");
+    if (!shown.length && !hidden.length && (this.query || !off.length)) return [div().text_size(12.5).line_height("19px").text_color(t.muted).child(this.query ? "No skill like that."
       : `No skills yet. A skill is a folder with a SKILL.md that tells ${agentName()} how to do something. Put one in ${HOME[programName(argv()[0])] ?? ".agents/skills"} to have it here for everyone who works on this repository.`)];
-    return GROUPS.map(([origin, title]) => [title, found.filter(s => s.origin === origin)]).filter(([, some]) => some.length).map(([title, some]) => v_flex().gap(6)
-      .child(h_flex().gap(8).items_center().text_size(12).child(div().font_semibold().child(title)).child(div().text_color(t.dim).child(String(some.length))))
-      .child(v_flex().rounded(8).overflow_hidden().bg(t.background).border_1().border_color(t.input).children(some.map((s, i) => this.row(s, i, w, t)))));
+    const out = this.groups(shown, t, (s, i) => this.row(s, i, w, t), origin => this.toggle(`skills-hide-${origin}`, false, "Hide this whole group", t, cx => this.hide("skill_groups_hidden", origin, cx)));
+    if (!hidden.length && !off.length) return out;
+    const open = this.unfolded || Boolean(this.query);
+    out.push(press(h_flex().id("skills-hidden").gap(8).items_center().text_size(12).text_color(t.dim).hover(x => x.text_color(t.foreground)).tooltip(open ? "Fold them away" : "See them, and bring them back"), () => { this.unfolded = !this.unfolded; })
+      .child(icon(open ? "chevron-down" : "chevron-right", 12, t.dim)).child(div().font_semibold().child("Hidden")).child(String(hidden.length)));
+    if (!open) return out;
+    // A hidden group without a skill here is listed too, or it could only be brought back where it has one.
+    const back = origin => off.includes(origin) ? this.toggle(`skills-show-${origin}`, true, "Show this whole group again", t, cx => this.hide("skill_groups_hidden", origin, cx)) : null;
+    return [...out, ...this.groups(hidden, t, (s, i) => this.row(s, i, w, t, true), back, this.query ? [] : off)];
+  }
+  /** The skills by where they come from. `also`: the groups to list when they are empty. */
+  groups(some, t, row, end, also = []) {
+    return GROUPS.map(([origin, title]) => [origin, title, some.filter(s => s.origin === origin)]).filter(([origin, , mine]) => mine.length || also.includes(origin)).map(([origin, title, mine]) => v_flex().gap(6)
+      .child(h_flex().gap(8).items_center().text_size(12).child(div().font_semibold().child(title)).child(div().text_color(t.dim).child(String(mine.length))).child(div().flex_1()).children([end(origin)].filter(Boolean)))
+      .when(mine.length > 0, el => el.child(v_flex().rounded(8).overflow_hidden().bg(t.background).border_1().border_color(t.input).children(mine.map(row)))));
   }
 
   render() {

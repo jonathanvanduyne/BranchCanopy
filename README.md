@@ -161,6 +161,8 @@ They are saved for every worktree of the repository, and can be written by hand:
 
 A skill that the repository has for another AI tool is listed too: yours is asked to read the file and do what it says.
 
+Too many? The closed eye hides one, or a whole group at its heading, in every repository. `Hidden` at the end of the list brings them back, and a search finds them too.
+
 ### Looking back
 
 The clock above the chat has two lists:
@@ -238,6 +240,7 @@ Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` 
 | `editor_command` | for `"other"`: your editor's command, like `myeditor --line $LINE $FILE`. `$FOLDER` is the worktree |
 | `notify_bots`, `notify_claude`, `notify_checks` | alerts for comments by bots (false), for the AI tool (true), for failing checks (true) |
 | `review_bots` | also list pull requests by bots under Reviews (false) |
+| `skills_hidden`, `skill_groups_hidden` | what the Skills list leaves out: skills by what runs them, like `"/release"`, and groups (`"repo"`, `"own"`, `"other"`, `"more"`) |
 | `poll_seconds` | how often the code host is asked (60) |
 | `jira_minutes` | how often tickets are read through Claude without a token (15; at least 5) |
 

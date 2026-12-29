@@ -255,6 +255,10 @@ def fits(key, value):
         return value in ("vscode", "cursor", "zed", "sublime", "idea", "pycharm", "webstorm", "xcode", "other")
     if key == "editor_command":
         return isinstance(value, str) and bool(words(value) or not value)
+    if key == "skill_groups_hidden":
+        return isinstance(value, list) and all(v in ("repo", "own", "other", "more") for v in value)
+    if key == "skills_hidden":
+        return isinstance(value, list) and all(isinstance(v, str) and v for v in value)
     if key == "code_size":
         return type(value) is int and 9 <= value <= 18
     return key == "card_icons" and isinstance(value, list) and all(v in ("ticket", "pull", "stack", "tests") for v in value)
