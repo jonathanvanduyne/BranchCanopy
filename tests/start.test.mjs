@@ -36,6 +36,14 @@ test("the AI tool: signed in, not telling, or one BranchCanopy doesn't know", ()
   assert.equal(agent({ installed: true, signed: null }, { agent: ["gemini"] }), true);
   assert.equal(agent({ installed: false, signed: false }, { agent: ["aider"] }), true);
 });
+test("Jira: every site in use needs its token, unless Claude reads them", () => {
+  const set = { jira: { sites: { "/r": "https://y.atlassian.net" } } }, tickets = more => progress(on("github", more), set).tickets;
+  assert.equal(trackerOf(set), "jira");
+  assert.equal(tickets({ site: "https://x.atlassian.net", jira_token: "a@b.c", own_sites: [{ token: null }] }), false);
+  assert.equal(tickets({ site: "https://x.atlassian.net", jira_token: "a@b.c", own_sites: [{ token: "b@b.c" }] }), true);
+  assert.equal(tickets({ site: "", jira_token: null, own_sites: [{ token: "b@b.c" }] }), true, "no common site");
+  assert.equal(tickets({ site: "https://x.atlassian.net", own_sites: [{ token: null }], by_agent: true }), true);
+});
 test("tickets: optional, and done once chosen and readable", () => {
   const s = on("github", { github: { signed: true } }), done = (more, set) => progress({ ...s, ...more }, set).tickets;
   assert.equal(done({}, {}), false);

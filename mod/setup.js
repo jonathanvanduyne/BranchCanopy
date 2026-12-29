@@ -17,9 +17,10 @@ export class Setup {
     this.handle = cx.focus_handle();
     this.tab = "connect"; this.state = null; this.error = null; this.busy = null; this.changes = 0; this.queue = []; this.preferred = {}; // what was just clicked, until the file has it
     this.site = InputState.new({ placeholder: "yourcompany.atlassian.net", value: "" });
+    this.own = InputState.new({ placeholder: "othercompany.atlassian.net", value: "" });
     this.project = InputState.new({ placeholder: "dev.azure.com/organization/project", value: "" });
     this.other = InputState.new({ placeholder: "The command that starts it", value: "" });
-    for (const [field, flag, save] of [[this.site, "siting", cx => this.saveSite(cx)], [this.project, "placing", cx => this.saveProject(cx)], [this.other, "naming", cx => this.saveOther(cx)]]) {
+    for (const [field, flag, save] of [[this.site, "siting", cx => this.saveSite(cx)], [this.own, "owning", cx => this.saveOwn(cx)], [this.project, "placing", cx => this.saveProject(cx)], [this.other, "naming", cx => this.saveOther(cx)]]) {
       field.on("focus", (_e, cx) => { this[flag] = true; cx.notify(); });
       field.on("blur", (_e, cx) => { this[flag] = false; save(cx); cx.notify(); });
       field.on("submit", (_e, cx) => save(cx));
@@ -54,6 +55,7 @@ export class Setup {
   /** The guide in the main window shows the same steps. Only what is done goes there, no account names. */
   take(state) {
     this.state = state;
+    if (state.own_sites?.some(o => o.path === this.owner)) { this.owner = null; this.adding = false; this.own.set_value(""); } // it is on the list now
     const done = progress(state, shared("canopy.config"));
     if (JSON.stringify(done) !== JSON.stringify(shared("canopy.setup"))) setShared("canopy.setup", done);
   }
@@ -161,6 +163,11 @@ export class Setup {
   saveSite(cx) {
     const text = this.site.value().trim(), was = (shared("canopy.config")?.jira?.site ?? "").replace(/^https:\/\//, "");
     if (text.replace(/^https:\/\//, "").replace(/\/$/, "") !== was) this.act(cx, "site", "set", "jira.site", JSON.stringify(text));
+  }
+  /** `owner`: the repository that gets a site of its own. */
+  saveOwn(cx) {
+    const text = this.own.value().trim();
+    if (this.owner && text) this.act(cx, "own", "set", `jira.site:${this.owner}`, JSON.stringify(text));
   }
   saveProject(cx) {
     const text = this.project.value().trim();
@@ -272,16 +279,41 @@ export class Setup {
     return { what: `azure:${org}`, note: this.state.tokens?.includes(org) ? `Sign out of ${org}? The token saved on this computer is deleted.` : "Sign out of the Azure CLI? That covers all your organizations, and every program on this computer that uses it." };
   }
 
+  /** The sign-in of one Jira site. `what`: "jira", or "jira:<host>" for a repository's own. */
+  jiraLine(s, what, name, token, t) {
+    if (!s) return this.line(what, undefined, "Checking…", null, t);
+    if (token) return this.line(what, true, `Signed in to ${name}${typeof token === "string" ? ` as ${token}` : ""}`, null, t, null, { what, note: `Sign out of ${name}? The token in ${s.store} is deleted.` });
+    return s.by_agent ? this.line(what, true, `Claude reads ${what === "jira" ? "your tickets" : "them"} if you have added its Atlassian connector. A token of your own is faster and uses no Claude time.`, "Add a token", t, what)
+      : this.line(what, false, `${name} needs an API token to show your tickets`, "Sign in", t, what);
+  }
+  /** The repositories with a Jira site of their own, for who works for more than one company. */
+  ownSites(s, t) {
+    const own = s?.own_sites ?? [], name = path => s.repos.find(r => r.path === path)?.name ?? path.split(/[\\/]/).pop(), free = (s?.repos ?? []).filter(r => !own.some(o => o.path === r.path));
+    if (!own.length && free.length < 2) return [];
+    const quiet = (id, sign, words, fn) => press(h_flex().id(id).flex_none().h(24).items_center().gap(6).text_size(12).text_color(t.muted).hover(st => st.text_color(t.foreground)).child(sign && icon(sign, 12, t.dim)).child(words), fn);
+    return [
+      ...own.map((o, i) => v_flex().gap(2).pl(10).pr(4).py(4).rounded(8).bg(t.background)
+        .child(h_flex().h(26).gap(8).items_center().text_size(12.5).child(icon("folder", 14, INK.ticket)).child(div().flex_none().font_medium().child(name(o.path)))
+          .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(o.host))
+          .child(closeX(`own-drop-${o.path}`, 22, "Use the same site as the others again", t, (_e, cx) => this.act(cx, "own", "set", `jira.site:${o.path}`, JSON.stringify("")))))
+        .child(own.findIndex(x => x.host === o.host) === i ? this.jiraLine(s, `jira:${o.host}`, o.host, o.token, t) : null)), // one sign-in for a site that two of them use
+      this.adding ? v_flex().gap(8).p(10).rounded(8).border_1().border_color(INK.ticket + TINT.line)
+        .child(div().text_size(12.5).child("Which repository has its tickets on another site?"))
+        .child(h_flex().flex_wrap().gap(6).children(free.map(r => this.pick(`own-${r.path}`, r.name, "folder", INK.ticket, this.owner === r.path, t, (_e, cx) => { this.owner = r.path; this.own.focus(); cx.notify(); }))))
+        .child(this.owner ? this.field("jira-own", this.owning, this.own, t) : null)
+        .child(quiet("own-cancel", null, "Cancel", (_e, cx) => { this.adding = false; this.owner = null; this.own.set_value(""); cx.notify(); }))
+        : free.length > 0 && quiet("own-add", "plus", "Another site for one repository", (_e, cx) => { this.adding = true; cx.notify(); }),
+    ];
+  }
+
   /** An organization or an account that step 3 already shows isn't shown again. */
   tickets(s, t) {
     const set = shared("canopy.config") ?? {}, chosen = trackerChosen(set), kind = chosen ? tracker() : null, jira = kind === "jira", azure = kind === "azure", items = Object.entries(s?.boards ?? {});
-    const mail = typeof s?.jira_token === "string" ? ` as ${s.jira_token}` : "";
     return this.step(4, this.done.tickets, "Tickets", t,
       h_flex().flex_wrap().gap(6).children(trackersFor(s?.host, set).map(id => this.pick(id, TRACKERS[id], null, INK.ticket, kind === id, t, (_e, cx) => this.act(cx, "tickets", "set", "tickets", JSON.stringify(id))))),
       jira && this.field("jira-site", this.siting, this.site, t),
-      jira && (!s ? this.line("jira", undefined, "Checking…", null, t) : s.jira_token ? this.line("jira", true, `Signed in to Jira${mail}`, null, t, null, { what: "jira", note: `Sign out of Jira? The token in ${s.store} is deleted.` })
-        : s.by_agent ? this.line("jira", true, "Claude reads your tickets if you have added its Atlassian connector. A token of your own is faster and uses no Claude time.", "Add a token", t, "jira")
-        : this.line("jira", false, "Jira needs an API token to show your tickets", "Sign in", t, "jira")),
+      jira && this.jiraLine(s, "jira", "Jira", s?.jira_token, t),
+      ...(jira ? this.ownSites(s, t) : []),
       kind === "github" && (s?.host === "github" ? div().text_size(12.5).text_color(t.muted).child("Uses your GitHub sign-in from step 3") : this.signIn("github", "GitHub", s?.github, t)),
       azure && this.field("azure-project", this.placing, this.project, t),
       azure && div().text_size(11.5).line_height("16px").text_color(s?.unplaced?.length ? t.working : t.dim).child(s?.unplaced?.length ? `Which project are the work items of ${s.unplaced.join(", ")} in? Paste its address above.` : "Only needed if your work items aren't in the repository's own project"),

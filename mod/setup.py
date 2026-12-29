@@ -5,9 +5,9 @@ state              prints what is set up and signed in; asks nobody but the tool
 find <path>        prints the repositories in and under a folder that aren't on the list yet; changes nothing
 add <path>…        adds the repository each folder is in
 drop <path>        takes a repository off the list; nothing on disk changes
-set <key> <json>   changes "agent", "host", "tickets", "jira.site" or "azure.project"
-leave <what>       signs out of claude, codex, github, jira or azure:<organization>. Accounts themselves aren't touched
-open <what>        opens a terminal window with `connect`, for one of: claude, codex, gemini, github, azure, jira
+set <key> <json>   changes "agent", "host", "tickets", "jira.site", "jira.site:<repository>" or "azure.project"
+leave <what>       signs out of claude, codex, github, jira, jira:<host> or azure:<organization>. Accounts themselves aren't touched
+open <what>        opens a terminal window with `connect`, for one of: claude, codex, gemini, github, azure, jira, jira:<host>
 connect <what>     for a terminal: installs the tool if you agree, then runs its own sign-in
 
 Passwords and tokens are typed into that terminal, never into BranchCanopy. Jira and Azure DevOps tokens go to the system's own password store (see
@@ -38,7 +38,7 @@ TOOLS = {  # command: (name, ways to install it, its page)
     "gh": ("GitHub CLI", (("brew", "install", "gh"), ("winget", "install", "--id", "GitHub.cli", "-e")), "https://cli.github.com"),
 }
 AGENTS = ("claude", "codex", "gemini")
-SWITCHES = ("colored_frames", "notes", "handwriting", "indent_rainbow", "notify_claude", "notify_checks", "notify_bots", "review_bots")
+SWITCHES = ("colored_frames", "notes", "indent_rainbow", "notify_claude", "notify_checks", "notify_bots", "review_bots")
 DEEP = 4  # how many folders down `find` looks: workspace/group/team/repository
 SECONDS = 8  # and for how long, should somebody choose a whole disk
 SKIP = {"node_modules", "vendor", "venv", "__pycache__", "AppData", "Library"}  # besides folders with a dot in front
@@ -87,10 +87,10 @@ def tool(name):
     return {"installed": there, "signed": good, "who": who(name) if good else None}
 
 
-def jira_saved():
+def jira_saved(cfg, site):
     """The email of the saved token, True if the password store is locked, or None."""
     try:
-        return (status.jira_login() or [None])[0]
+        return (status.jira_login(cfg, site) or [None])[0]
     except system.Locked:
         return True
 
@@ -136,6 +136,7 @@ def state(cfg, state_dir):
     repos = [{k: r.get(k) for k in ("path", "name", "host", "slug", "error")} for r in status.local(cfg, count=False)["repos"]]
     host = status.host_of(cfg, repos)
     needs = orgs(repos) if host == "azure" else []
+    own = {r["path"]: status.own_site(cfg, r["path"]) for r in repos if status.own_site(cfg, r["path"])}
     if not all(system.find(n) for n in AGENTS + ("gh",)):
         widen(state_dir)
     with ThreadPoolExecutor(8) as pool:
@@ -143,11 +144,12 @@ def state(cfg, state_dir):
         ado = {o: pool.submit(azure_at, o) for o in needs}
         items = {o: pool.submit(board_ok, o) for o in board_orgs(cfg, repos)}
         saved = {o: pool.submit(has_token, o) for o in sorted({*needs, *items})}
-        jira = pool.submit(jira_saved)
+        jira = {s: pool.submit(jira_saved, cfg, s) for s in {status.common_site(cfg), *own.values()}}
         done = {n: f.result() for n, f in tools.items()}
         return {"repos": repos, "host": host, "agents": {n: done[n] for n in AGENTS}, "github": done["gh"], "azure": {o: f.result() for o, f in ado.items()},
                 "boards": {o: f.result() for o, f in items.items()}, "tokens": [o for o, f in saved.items() if f.result()], "unplaced": [r["name"] for r in repos if not boards.board_of(cfg, r)],
-                "tickets": status.tracker(cfg), "site": (cfg.get("jira") or {}).get("site") or "", "jira_token": jira.result(), "store": system.STORE, "by_agent": status.by_agent(cfg)}
+                "tickets": status.tracker(cfg), "site": status.common_site(cfg), "jira_token": jira[status.common_site(cfg)].result(),
+                "own_sites": [{"path": p, "site": s, "host": status.host_name(s), "token": jira[s].result()} for p, s in own.items()], "store": system.STORE, "by_agent": status.by_agent(cfg)}
 
 
 # --- changing the settings ------------------------------------------------------------
@@ -246,9 +248,24 @@ def fits(key, value):
         return isinstance(value, bool)
     if key == "theme":
         return value in ("proton", "light", "dark")
+    if key == "note_font":
+        return value in ("handwritten", "app", "comic", "arial", "verdana", "georgia", "times", "courier")
     if key == "code_size":
         return type(value) is int and 9 <= value <= 18
     return key == "card_icons" and isinstance(value, list) and all(v in ("ticket", "pull", "stack", "tests") for v in value)
+
+
+def without_site(cfg, path):
+    """The settings after a repository's own Jira site is taken out. It uses the common one again."""
+    jira = cfg.get("jira") or {}
+    left = {p: s for p, s in (jira.get("sites") or {}).items() if os.path.realpath(os.path.expanduser(p)) != os.path.realpath(path)}
+    return {**cfg, "jira": {**{k: v for k, v in jira.items() if k != "sites"}, **({"sites": left} if left else {})}} if "sites" in jira else cfg
+
+
+def jira_site(cfg, what):
+    """The site in `jira` (the common one) or `jira:<host>`. None if it isn't in the settings: nothing else is asked for a token."""
+    host = what.partition(":")[2]
+    return next((s for s in status.own_sites(cfg).values() if status.host_name(s) == host), None) if host else status.common_site(cfg)
 
 
 def change(cfg, key, value):
@@ -263,6 +280,12 @@ def change(cfg, key, value):
         cfg["host"] = value
     elif key == "jira.site":
         cfg["jira"] = {**(cfg.get("jira") or {}), "site": site_of(value) if value.strip() else ""}
+    elif key.startswith("jira.site:") and os.path.realpath(key[len("jira.site:"):]) in known(cfg):
+        cfg = without_site(cfg, key[len("jira.site:"):])
+        if value.strip() and site_of(value) == status.common_site(cfg):
+            raise SystemExit("Your repositories use that site already")
+        if value.strip():
+            cfg["jira"] = {**(cfg.get("jira") or {}), "sites": {**((cfg.get("jira") or {}).get("sites") or {}), key[len("jira.site:"):]: site_of(value)}}
     elif key == "azure.project":
         project = boards.project_in(value) if value.strip() else ""
         if project is None:
@@ -279,18 +302,38 @@ def change(cfg, key, value):
     return cfg
 
 
-def leave(what):
+def forget(service, but=None):
+    """Deletes the logins of a service, except the one of the account `but`."""
+    for _ in range(5):  # there may be some of earlier accounts
+        login = system.secret(service)
+        if not login or login[0] == but:
+            return
+        system.forget_secret(service, login[0])
+
+
+def name_the_old_login(cfg, new):
+    """Before the common site changes: a token saved without a site's name is the old site's, and must not go to the new one."""
+    old = status.common_site(cfg)
+    try:
+        login = system.secret(status.KEYCHAIN) if old and old != status.common_site(new) else None
+        if login:
+            keep(status.jira_services(cfg, old)[0], *login, f"BranchCanopy: Jira API token for {status.host_name(old)}")
+            forget(status.KEYCHAIN)
+    except system.Locked as e:
+        raise SystemExit(str(e))
+
+
+def leave(cfg, what):
     """Signs out. A token of BranchCanopy's own is deleted; a tool is signed out by itself, which counts for every program that uses it."""
     kind, _, org = what.partition(":")
-    if kind not in ("claude", "codex", "github", "jira", "azure") or (kind == "azure") != bool(org):
+    if kind not in ("claude", "codex", "github", "jira", "azure") or (kind == "azure") != bool(org) and not (kind == "jira" and jira_site(cfg, what)):
         raise SystemExit(f"Can't sign out of {what}")
     if kind == "jira":
-        for _ in range(5):  # there may be one of an earlier account
-            login = status.jira_login()
-            if not login:
-                return
-            system.forget_secret("canopy-jira", login[0])
-        raise SystemExit(f"Couldn't delete the token from {system.STORE}")
+        for service in status.jira_services(cfg, jira_site(cfg, what)):
+            forget(service)
+        if status.jira_login(cfg, jira_site(cfg, what)):
+            raise SystemExit(f"Couldn't delete the token from {system.STORE}")
+        return
     if org and system.secret(azure.KEYCHAIN, org):
         system.forget_secret(azure.KEYCHAIN, org)
         if system.secret(azure.KEYCHAIN, org):
@@ -370,9 +413,11 @@ def jira_name(site, email, token):
         raise SystemExit(f"Couldn't reach Jira at {site}. Is the address right?")
 
 
-def connect_jira(cfg, path):
+def connect_jira(cfg, path, what="jira"):
     head("Jira")
-    site = (cfg.get("jira") or {}).get("site")
+    site = jira_site(cfg, what)
+    if site is None:
+        raise SystemExit(f"Can't connect {what}")
     if not site:
         site = site_of(input("Your Jira address, like yourcompany.atlassian.net: "))
     say(f"Site: {site}\n\nMake an API token on the page that opens, then come back here.\n  https://id.atlassian.com/manage-profile/security/api-tokens")
@@ -380,13 +425,15 @@ def connect_jira(cfg, path):
     email = input("\nYour Atlassian email: ").strip()
     token = ask_secret("API token")
     who = jira_name(site, email, token)
-    keep("canopy-jira", email, token, "BranchCanopy: Jira API token")
-    for _ in range(5):  # another email's, which could be found first. Only now that the new one is saved
-        old = status.jira_login()
-        if not old or old[0] == email:
-            break
-        system.forget_secret("canopy-jira", old[0])
-    write(path, change(change(status.config(path), "tickets", "jira"), "jira.site", site))
+    new = change(status.config(path), "tickets", "jira")
+    if what == "jira":
+        new = change(new, "jira.site", site)
+    service, *before = status.jira_services(new, site)
+    keep(service, email, token, f"BranchCanopy: Jira API token for {status.host_name(site)}")
+    forget(service, email)  # another email's could be found first. Only now that the new one is saved
+    for old in before:
+        forget(old)
+    write(path, new)
     return f"Signed in to Jira as {who}"
 
 
@@ -426,8 +473,8 @@ def connect_azure(cfg):
 
 
 def connect(cfg, path, what):
-    if what == "jira":
-        return connect_jira(cfg, path)
+    if what.partition(":")[0] == "jira":
+        return connect_jira(cfg, path, what)
     if what == "azure":
         return connect_azure(cfg)
     name = "gh" if what == "github" else what
@@ -463,10 +510,10 @@ def linger():
 
 
 def open_terminal(config, state_dir, what):
-    if what not in AGENTS + ("github", "azure", "jira"):
+    if what not in AGENTS + ("github", "azure", "jira") and not (what.startswith("jira:") and jira_site(status.config(config), what)):
         raise SystemExit(f"Can't connect {what}")
     try:
-        system.open_terminal([*system.PYTHON, os.path.abspath(__file__), "connect", config, state_dir, what], Path(state_dir) / f"connect-{what}")
+        system.open_terminal([*system.PYTHON, os.path.abspath(__file__), "connect", config, state_dir, what], Path(state_dir) / re.sub(r"[^\w-]", "-", f"connect-{what}"))
     except RuntimeError as e:
         raise SystemExit(str(e))
 
@@ -496,14 +543,18 @@ def main():
     elif mode == "add":
         write(path, add(status.config(path), args))
     elif mode == "drop":
-        cfg = status.config(path)
+        cfg = without_site(status.config(path), args[0])
         write(path, {**cfg, "repos": [p for p in cfg.get("repos") or [] if os.path.realpath(os.path.expanduser(p)) != os.path.realpath(args[0])]})
     elif mode == "set":
-        write(path, change(status.config(path), args[0], json.loads(args[1])))
+        cfg = status.config(path)
+        new = change(cfg, args[0], json.loads(args[1]))
+        if args[0] == "jira.site":
+            name_the_old_login(cfg, new)
+        write(path, new)
     elif mode == "leave":
-        status.config(path)  # finds the tools that only your login shell knows
+        cfg = status.config(path)  # also finds the tools that only your login shell knows
         try:
-            leave(args[0])
+            leave(cfg, args[0])
         except system.Locked as e:
             raise SystemExit(str(e))
     print(json.dumps(state(status.config(path), state_dir)))

@@ -120,7 +120,7 @@ export class Status {
   ticket(keys, t) {
     const key = keys.includes(this.key) ? this.key : keys[0], k = ticketOf(key), jira = shared("canopy.jira"), known = Boolean(k?.status), state = shared("canopy.remote")?.tracker, app = trackerName(), short = app.replace(" DevOps", ""); // the status needs the room
     if (!known && state === "connect") return this.empty("no-tracker", "file-text", `${ticketName(key)} in ${app}`, `Connect ${app} to see its status`, openSetup, t);
-    const others = keys.filter(o => o !== key).map(o => press(h_flex().id(`key-${o}`).flex_none().h(16).px(5).items_center().rounded(4).bg(t.raised).text_size(10).text_color(t.muted).hover(s => s.text_color(t.foreground)).tooltip(`Show ${o}`).child(ticketName(o)),
+    const others = keys.filter(o => o !== key).map(o => press(h_flex().id(`key-${o}`).flex_none().h(16).px(5).items_center().rounded(4).bg(t.raised).text_size(10).text_color(t.muted).hover(s => s.text_color(t.foreground)).tooltip(`Show ${ticketName(o)}`).child(ticketName(o)),
       (_e, cx) => { cx.stop_propagation(); this.key = o; }));
     if (!known) return this.tile("tile-ticket", t.dim, `Open in ${app}`, ticketUrl(key), t)
       .child(h_flex().h(18).gap(6).items_center().child(this.source("ticket", ticketName(key), short)).children(others))
@@ -194,6 +194,7 @@ export class Status {
       if (k.priority) out.push(row(`${key}-priority`, "Priority", [k.priority, k.type].filter(Boolean).join(", "), /high/i.test(k.priority) ? t.working : t.foreground));
       if (k.reporter) out.push(row(`${key}-reporter`, "Reported by", k.reporter));
       if (k.due) out.push(row(`${key}-due`, "Due", k.due, k.category !== "done" && Date.parse(`${k.due}T23:59:59`) < Date.now() ? t.blocked : t.foreground));
+      for (const p of k.pages ?? []) out.push(row(`${key}-page-${p.host}-${p.id}`, "Confluence", p.title || "A page without a title", INK.ticket, p.url));
     }
     if (pr) {
       const [checks, cc] = checksOf(pr), c = pr.checks;

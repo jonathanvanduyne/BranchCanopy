@@ -151,6 +151,8 @@ Click the papers on a card and the drawer comes down. Peel one off the pad, writ
 
 A ticket belongs to a worktree by its branch name: the key for Jira, the number at the start for GitHub Issues and Azure DevOps.
 
+**Confluence**: pages linked to a Jira ticket, or in its description, are in **Details** by title. Click one to open it. Read through Claude instead of a token, only the links in the description show.
+
 ### Removing a worktree
 
 The `×` on a card first shows what would go and what stays. Uncommitted files need a tick of their own, a branch with commits the remote doesn't have is kept, and nothing on the remote changes. On a repository's main checkout, it switches back to the default branch and stashes uncommitted files as `canopy: <branch>`.
@@ -196,13 +198,14 @@ Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` 
 | `tickets` | `"jira"`, `"github"`, `"azure"` or `"none"` |
 | `azure.project` | `"organization/project"` of your work items, if it isn't the repository's own |
 | `jira.site`, `ticket` | your Jira address, and the pattern that finds its keys in a branch name |
+| `jira.sites` | a Jira site for one repository, when it isn't `jira.site`: `{"/path/to/repo": "https://othercompany.atlassian.net"}` |
 | `jira.name` | your name in Jira if it differs from `git config user.name` (only without a token) |
 | `stacks`, `tests` | how to start and how to test each repository |
 | `theme` | `"proton"`, `"light"` or `"dark"` |
 | `palette` | your own colors on top of it, as the Look tab saves them |
 | `card_icons` | which of `"ticket"`, `"pull"`, `"stack"` and `"tests"` the cards show |
 | `colored_frames` | frames in the worktree's color (true) |
-| `notes`, `handwriting` | sticky notes, and their handwriting (true) |
+| `notes`, `note_font` | sticky notes (true), and their font: `handwritten` (default), `app`, `comic`, `arial`, `verdana`, `georgia`, `times` or `courier` |
 | `code_size`, `indent_rainbow` | text size (11) and colored indentation (true) in the editor |
 | `notify_bots`, `notify_claude`, `notify_checks` | alerts for comments by bots (false), for the AI tool (true), for failing checks (true) |
 | `review_bots` | also list pull requests by bots under Reviews (false) |
@@ -215,12 +218,16 @@ Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` 
 |---|---|---|
 | GitHub | GitHub CLI (`gh auth login`) | by `gh` |
 | Azure DevOps | Azure CLI (`az login`), or a personal access token with *Code: Read & write* for pull requests and *Work Items: Read* for tickets | by `az`, or your system's password store |
-| Jira | An API token from your Atlassian account | your system's password store |
+| Jira and Confluence | An API token from your Atlassian account, one per site | your system's password store |
 | Claude Code, Codex, Gemini CLI | Their own | by the tool |
 
 The password store is the login keychain on macOS, your desktop's keyring on Linux, and the Credential Manager on Windows. Without one, a token isn't saved: BranchCanopy never writes it to a file.
 
 With Claude Code, Jira also works without a token if you have added Claude's Atlassian connector: a short `claude -p` run reads your tickets every 15 minutes. It may only read, and it counts towards your Claude usage. A token is faster and costs nothing.
+
+For the Atlassian token, choose **Create API token**, not the one *with scopes*, which works at another address. It lasts a year at most; then sign in again. Only Atlassian's cloud works (`something.atlassian.net`), not a Jira on your company's own server.
+
+**Two companies side by side?** In Settings, under Tickets, choose `Another site for one repository`. That repository then has its own site and its own sign-in, and a token is only ever sent to the site it was saved for.
 
 BranchCanopy has no server and sends nothing anywhere else.
 

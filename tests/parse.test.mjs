@@ -75,7 +75,7 @@ test("what is said first about a pull request is what blocks it", () => {
 test("pages, names and ages", () => {
   assert.equal(prPage({ host: "github", url: "u" }, "files"), "u/files");
   assert.equal(prPage({ host: "azure", url: "u" }, "files"), "u?_a=files");
-  assert.deepEqual([ticketName("me/app#12"), ticketName("AB-1")], ["#12", "AB-1"]);
+  assert.deepEqual([ticketName("me/app#12"), ticketName("AB-1"), ticketName("y.atlassian.net/AB-1")], ["#12", "AB-1", "AB-1"]);
   assert.deepEqual([0, 5, 125, 3000].map(m => ago(new Date(Date.now() - m * 60000 - 1000).toISOString())), ["now", "5m", "2h", "2d"]);
 });
 

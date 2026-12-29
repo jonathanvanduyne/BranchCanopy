@@ -4,10 +4,11 @@ import { programName } from "./pulls.js";
 
 const TITLES = { claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI" };
 
+const hasSite = set => Boolean(set?.jira?.site || Object.keys(set?.jira?.sites ?? {}).length);
 /** Where tickets live, as the settings say: "jira", "github", "azure" or "none". */
-export const trackerOf = set => ["jira", "github", "azure", "none"].includes(set?.tickets) ? set.tickets : set?.jira?.site ? "jira" : "none";
+export const trackerOf = set => ["jira", "github", "azure", "none"].includes(set?.tickets) ? set.tickets : hasSite(set) ? "jira" : "none";
 /** Whether somebody chose that, also if it was "none". */
-export const chosen = set => Boolean(set?.tickets || set?.jira?.site);
+export const chosen = set => Boolean(set?.tickets) || hasSite(set);
 
 /** The trackers to choose from. Another code host's own is left out, unless it is what you chose. */
 export const trackersFor = (host, set) => ["jira", "github", "azure", "none"].filter(id => id === trackerOf(set) || !host || !["github", "azure"].includes(id) || id === host);
@@ -16,11 +17,12 @@ export const trackersFor = (host, set) => ["jira", "github", "azure", "none"].fi
 export function progress(s, set) {
   const repos = s.repos ?? [], tool = s.agents?.[programName(set?.agent?.[0] ?? "claude")], kind = trackerOf(set), boards = Object.values(s.boards ?? {});
   const hosts = s.host === "github" ? [Boolean(s.github?.signed)] : s.host === "azure" ? Object.values(s.azure ?? {}).map(a => a.ok !== false) : []; // null: no answer, so nothing for you to do
+  const sites = [...(s.site ? [s.jira_token] : []), ...(s.own_sites ?? []).map(o => o.token)]; // the login of each Jira site in use
   return {
     repos: repos.length > 0 && !repos.some(r => r.error),
     agent: tool ? tool.installed && tool.signed !== false : true, // any other command is taken to work
     host: repos.length > 0 && hosts.every(Boolean),
-    tickets: chosen(set) && (kind === "none" || (kind === "jira" ? Boolean(s.site && (s.jira_token || s.by_agent)) : kind === "azure" ? boards.length > 0 && !s.unplaced?.length && boards.every(ok => ok === true || ok === null) : Boolean(s.github?.signed))),
+    tickets: chosen(set) && (kind === "none" || (kind === "jira" ? sites.length > 0 && (Boolean(s.by_agent) || sites.every(Boolean)) : kind === "azure" ? boards.length > 0 && !s.unplaced?.length && boards.every(ok => ok === true || ok === null) : Boolean(s.github?.signed))),
   };
 }
 

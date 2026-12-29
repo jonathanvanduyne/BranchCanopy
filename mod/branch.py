@@ -113,18 +113,24 @@ def fill(text, heading, lines):
     return f"{text[:m.end()]}\n{body}\n{text[m.end():]}" if m else f"{text.rstrip()}\n\n{body}\n"
 
 
+def jira_link(cfg, key):
+    site, key = status.site_and_key(cfg, key)
+    return f"[{key}]({site}/browse/{key})" if site else key
+
+
 def draft(cfg, path, titles):
     """`titles`: {ticket key: its title}, as far as the window knows them."""
     branch, base = branch_of(path), base_of(path)
     commits = [s for s in git(path, "log", "--no-merges", "--reverse", "--format=%s", f"refs/remotes/origin/{base}..HEAD").split("\n") if s]
-    keys, site = status.tickets_of(branch, cfg, status.place_of(path)), ((cfg.get("jira") or {}).get("site") or "").rstrip("/")
-    kind, host = status.tracker(cfg), status.place_of(path)["host"]
+    place = {**status.place_of(path), "path": status.trees_of(path)[0]["path"]}
+    keys = status.tickets_of(branch, cfg, place)
+    kind, host = status.tracker(cfg), place["host"]
     issue = kind in ("github", "azure")
     word = "Closes #" if kind == "github" else "#" if host == "azure" else "AB#"  # AB# is how a GitHub pull request names a work item
     what = next((titles[k] for k in keys if titles.get(k)), None) or (re.sub(rf"^({cfg['ticket']})[:\s-]*", "", commits[0]) if commits else "")
     body = fill(template(path), "description", [f"- {c}" for c in commits])
-    body = fill(body, "ticket", [f"{word}{k.rpartition('#')[2]}" if issue else f"[{k}]({site}/browse/{k})" if site else k for k in keys])
-    return {"title": ": ".join(filter(None, [keys[0] if keys and not issue else "", what])) or branch, "body": body, "base": base, "branch": branch, "commits": len(commits),
+    body = fill(body, "ticket", [f"{word}{status.short(k)}" if issue else jira_link(cfg, k) for k in keys])
+    return {"title": ": ".join(filter(None, [status.short(keys[0]) if keys and not issue else "", what])) or branch, "body": body, "base": base, "branch": branch, "commits": len(commits),
             "dirty": len([l for l in git(path, "status", "--porcelain", "--untracked-files=all").split("\n") if l])}
 
 

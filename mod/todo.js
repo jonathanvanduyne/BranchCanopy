@@ -4,7 +4,6 @@ import { INK } from "./colors.js";
 import { prPage, ticketName } from "./pulls.js";
 
 const placeOf = n => n.path ? `${n.path.split("/").pop()}${n.line ? `:${n.line}` : ""}` : n.kind === "review" ? "review" : "conversation";
-const shortKey = key => key.includes("#") ? key.slice(key.indexOf("#")) : key; // a GitHub issue's key names its repo
 const HELD = /hold|block/i, BACK = /revision|reject|fail/i;
 
 /** [{id, group, from, title, where, text, at, url}]. `tickets`: [[key, ticket]]; `ticketUrl`: key -> its page. */
@@ -12,7 +11,7 @@ function todo(pr, tickets, ticketUrl) {
   const out = [], add = (group, from, id, title, text, url, more) => out.push({ group, from, id, title, text, url, ...more });
   const reply = (n, from, where) => add("reply", from, `need-${n.id}`, n.author, n.text || "(no text)", n.url, { where, at: n.at, author: n.author, path: n.path, line: n.line });
   for (const n of pr?.needs ?? []) reply(n, "pr", placeOf(n));
-  for (const [key, k] of tickets) for (const n of k.needs ?? []) reply(n, "ticket", shortKey(key));
+  for (const [key, k] of tickets) for (const n of k.needs ?? []) reply(n, "ticket", ticketName(key));
 
   if (pr) {
     if (pr.conflict) add("fix", "pr", "conflict", `Resolve the conflicts with ${pr.base ?? "the base branch"}`, null, prPage(pr, "conflicts"));
@@ -20,7 +19,7 @@ function todo(pr, tickets, ticketUrl) {
     for (const c of failed) add("fix", "pr", `check-${c.name}`, `${c.name} fails`, null, c.url, { check: c.name });
     if (bad && !failed.length) add("fix", "pr", "checks", `${bad} ${bad === 1 ? "check fails" : "checks fail"}`, null, prPage(pr, "checks"));
   }
-  for (const [key, k] of tickets) if (k.mine && k.category !== "done" && BACK.test(k.status ?? "")) add("fix", "ticket", `state-${key}`, `${shortKey(key)} came back: ${k.status}`, null, ticketUrl(key), { key });
+  for (const [key, k] of tickets) if (k.mine && k.category !== "done" && BACK.test(k.status ?? "")) add("fix", "ticket", `state-${key}`, `${ticketName(key)} came back: ${k.status}`, null, ticketUrl(key), { key });
 
   // Steps only you can take. They make sense once nothing above is left, and not on a ticket that is on hold or done.
   if (pr?.mine === false) { // a teammate's: the only step of yours is the review

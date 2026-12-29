@@ -39,7 +39,7 @@ def words_of(title):
 
 
 def branch_for(key, title):
-    return "-".join(filter(None, [(key or "").rpartition("#")[2], words_of(title)]))  # an issue is only its number in a branch
+    return "-".join(filter(None, [status.short(key), words_of(title)]))  # an issue is only its number in a branch
 
 
 def title_of(cfg, key):
@@ -52,10 +52,10 @@ def title_of(cfg, key):
         return issue["title"]
     if status.tracker(cfg) == "azure":
         return boards.title(sh, key)
-    site = (cfg.get("jira") or {}).get("site")
+    site, key = status.site_and_key(cfg, key)
     if not site:
         return ""
-    auth = status.jira_login()
+    auth = status.jira_login(cfg, site)
     if auth:
         try:
             return status.jira_get(site, auth, f"/rest/api/3/issue/{key}?fields=summary")["fields"]["summary"]
@@ -63,8 +63,7 @@ def title_of(cfg, key):
             pass
     if not status.by_agent(cfg):
         raise RuntimeError("Jira isn't connected. Open BranchCanopy's setup to sign in")
-    host = re.sub(r"^https?://|/.*$", "", site)
-    prompt = (f"Read the Jira issue {key} on the site {host} with the Atlassian tools. Reply with only its summary field, exactly as written, "
+    prompt = (f"Read the Jira issue {key} on the site {status.host_name(site)} with the Atlassian tools. Reply with only its summary field, exactly as written, "
               "and nothing else. If you can't read it, reply NONE.")
     out = json.loads(status.ask_claude(prompt, ["getJiraIssue", "getAccessibleAtlassianResources"], ["--output-format", "json"], 60))
     title = " ".join(str(out.get("result") or "").split())
@@ -74,7 +73,11 @@ def title_of(cfg, key):
 def key_in(cfg, text, repo):
     kind = status.tracker(cfg)
     if kind not in ("github", "azure"):
-        return next(iter(status.tickets_of(text, cfg)), None)
+        key = next(iter(status.tickets_of(text, cfg, {"path": repo})), None)
+        pasted, home = re.search(r"https?://([\w.-]+)/(?:browse|jira)/", text), status.host_name(status.site_and_key(cfg, key)[0]) if key else ""
+        if pasted and home != pasted.group(1).lower() and pasted.group(1).lower() in map(status.host_name, [status.common_site(cfg), *status.own_sites(cfg).values()]):
+            raise RuntimeError(f"That ticket is on {pasted.group(1)}, and this repository's are on {home or 'no site yet'}")
+        return key
     if kind == "azure":
         org, n = boards.pasted(text)
         board = boards.board_of(cfg, status.place_of(repo)) if n else None
@@ -95,7 +98,7 @@ def key_in(cfg, text, repo):
 def ticket(cfg, text, repo=None):
     key = key_in(cfg, text, repo)
     rest = re.sub(r"https?://\S+", " ", text)
-    line = next((l.strip(" :-–\t") for l in re.sub(rf"(?:\bAB)?#?{re.escape(key.rpartition('#')[2])}\b" if key else "\0", " ", rest).split("\n") if re.search(r"\w", l)), "")
+    line = next((l.strip(" :-–\t") for l in re.sub(rf"(?:\bAB)?#?{re.escape(status.short(key))}\b" if key else "\0", " ", rest).split("\n") if re.search(r"\w", l)), "")
     title, error = "", None
     if key:
         try:

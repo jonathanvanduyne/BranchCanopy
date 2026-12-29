@@ -1,11 +1,11 @@
 // The settings dialog's tabs for taste: how BranchCanopy looks and what it tells you. Everything shows at once and can be undone the
 // same way, so nothing here asks for a confirmation. The dialog itself is setup.js; `prefer` and `bring` are its methods.
 import { div } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { Popover, h_flex, v_flex } from "gpui-base";
 import { shared } from "herdr";
 import { THEMES, TINT, themeOf } from "./colors.js";
-import { agentName, closeX, icon, prefers, press } from "./data.js";
-import { CARD_ICONS, CODE_SIZES } from "./defaults.js";
+import { agentName, closeX, icon, inNoteFont, prefers, press } from "./data.js";
+import { CARD_ICONS, CODE_SIZES, NOTE_FONTS } from "./defaults.js";
 import { worktreeColors } from "./palette.js";
 
 const ICONS = { ticket: ["mods/canopy/external.svg", "Ticket"], pull: ["mods/canopy/pull-request.svg", "Pull request"], stack: ["server", "Dev stack"], tests: ["mods/canopy/flask.svg", "Tests"] };
@@ -64,6 +64,17 @@ function cards(dialog, t) {
     (_e, cx) => dialog.prefer(cx, "card_icons", CARD_ICONS.filter(i => on.includes(i) !== (i === id))))));
 }
 
+/** The fonts to choose from, each written in itself. */
+function noteFont(dialog, t) {
+  const now = prefers("note_font"), show = (open, cx) => { dialog.picking = open; cx.notify(); };
+  return Popover.new("note-font").anchor("bottom_right").open(Boolean(dialog.picking)).on_open_change(show)
+    .trigger(h_flex().id("note-font-open").flex_none().w(180).h(30).px(10).gap(6).items_center().rounded(7).bg(t.raised).border_1().border_color(t.input).text_size(12.5).cursor_pointer().hover(s => s.bg(t.hover))
+      .child(inNoteFont(div().flex_1().min_w(0).truncate()).child(NOTE_FONTS[now]?.[0] ?? now)).child(icon("chevron-down", 12, t.dim)))
+    .content(v_flex().w(180).p(4).gap(2).rounded(8).bg(t.popover).border_1().border_color(t.border).shadow_lg().text_size(12.5).text_color(t.foreground)
+      .children(Object.entries(NOTE_FONTS).map(([id, [name]]) => press(h_flex().id(`note-font-${id}`).h(28).px(8).gap(6).items_center().rounded(6).hover(s => s.bg(t.selected))
+        .child(inNoteFont(div().flex_1().min_w(0).truncate(), id).child(name)).when(id === now, el => el.child(icon("check", 13, t.accent))), (_e, cx) => { show(false, cx); dialog.prefer(cx, "note_font", id); }))));
+}
+
 /** Smaller and larger, next to a line of code in that size. */
 function codeSize(dialog, t) {
   const size = prefers("code_size"), [least, most] = CODE_SIZES;
@@ -74,11 +85,11 @@ function codeSize(dialog, t) {
 
 export const lookTab = (dialog, t) => [
   colors(dialog, t),
-  group("Worktree cards", "The icons you want on them", t, cards(dialog, t)),
+  group("Worktree cards", "The icon links you want on me", t, cards(dialog, t)),
   group("Window", "", t,
     toggle(dialog, "colored_frames", "Frames in the worktree's color", "Shows at a glance which worktree you are in", t),
     toggle(dialog, "notes", "Sticky notes", "The little papers on a worktree's card", t),
-    toggle(dialog, "handwriting", "Handwritten notes", null, t)),
+    row("Sticky note font", null, t, noteFont(dialog, t))),
   group("Code", "", t, codeSize(dialog, t), toggle(dialog, "indent_rainbow", "Rainbow indentation", null, t)),
 ];
 

@@ -27,6 +27,7 @@ system.add_path(system.usual_path())
 os.environ["MCP_CONNECTION_NONBLOCKING"] = "false"  # `claude -p` waits for its connectors; else it may start without Jira
 KEYCHAIN = "canopy-jira"
 JIRA_SECONDS = 30  # for all tickets together: pull requests wait for them, and strip.js gives up on the whole look after 90
+PAGES_SECONDS, PAGES_KEPT = 10, 600  # how long reading the linked Confluence pages may take, and how long they are kept
 
 AUTHOR = "author{login __typename}"
 PR_FIELDS = """number title url headRefName isDraft %(a)s reviewDecision mergeable baseRefName additions deletions changedFiles
@@ -77,14 +78,46 @@ def host_of(cfg, repos):
 def tracker(cfg):
     """Where tickets live: "jira", "github", "azure" or "none"."""
     kind = cfg.get("tickets")
-    return kind if kind in ("jira", "github", "azure", "none") else "jira" if (cfg.get("jira") or {}).get("site") else "none"
+    return kind if kind in ("jira", "github", "azure", "none") else "jira" if common_site(cfg) or own_sites(cfg) else "none"
+
+
+def host_name(site):
+    return re.sub(r"^https?://|/.*$", "", site or "").lower()
+
+
+def common_site(cfg):
+    """The Jira site of every repository without one of its own, or ""."""
+    return ((cfg.get("jira") or {}).get("site") or "").rstrip("/")
+
+
+def own_sites(cfg):
+    """{repository, as its real path: the Jira site that only it uses}."""
+    own = (cfg.get("jira") or {}).get("sites") or {}
+    return {os.path.realpath(os.path.expanduser(p)): s.rstrip("/") for p, s in own.items() if s and host_name(s) != host_name(common_site(cfg))}
+
+
+def own_site(cfg, path):
+    own = own_sites(cfg)
+    return own.get(os.path.realpath(os.path.expanduser(path)), "") if own and path else ""
+
+
+def short(key):
+    """A ticket's key without its place: `12` of owner/repo#12, `ABC-1` of other.atlassian.net/ABC-1."""
+    return re.split(r"[#/]", key or "")[-1]
+
+
+def site_and_key(cfg, key):
+    """(site, key there) of a Jira ticket. One of a repository with a site of its own has the site's name in front: two sites may both have an ABC-1."""
+    host, _, there = key.rpartition("/")
+    return next((s for s in own_sites(cfg).values() if host_name(s) == host), "") if host else common_site(cfg), there
 
 
 def tickets_of(branch, cfg, repo=None):
-    """The keys of the tickets a branch name has. `repo`: {host, slug} of where the branch is."""
+    """The keys of the tickets a branch name has. `repo`: {host, slug, path} of where the branch is; `path` is the main checkout's."""
     kind, found = tracker(cfg), []
     if kind == "jira":
-        found = [m.group(0) for m in re.finditer(cfg["ticket"], branch or "")]  # findall would return a group of the pattern
+        own = own_site(cfg, (repo or {}).get("path"))
+        found = [(f"{host_name(own)}/" if own else "") + m.group(0) for m in re.finditer(cfg["ticket"], branch or "")]  # findall would return a group of the pattern
     elif kind == "github" and repo and repo.get("host") == "github":
         found = [f"{repo['slug']}#{n}" for n in issues.numbers(branch)]
     elif kind == "azure" and boards.board_of(cfg, repo):
@@ -352,9 +385,15 @@ def fresh(events, seen, bots):
 
 # --- Jira ---------------------------------------------------------------------------
 
-def jira_login():
-    """(email, token) from the system's password store, or None. The token never leaves this process but to Jira. Raises system.Locked."""
-    return system.secret(KEYCHAIN)
+def jira_services(cfg, site):
+    """Where the password store may have a site's token. Each site has an entry of its own, so that no token goes to another company's. The entry without a
+    site's name is from before there could be several: it is the common site's."""
+    return [f"{KEYCHAIN}-{host_name(site)}"] + ([KEYCHAIN] if host_name(site) == host_name(common_site(cfg)) else [])
+
+
+def jira_login(cfg, site):
+    """(email, token) from the system's password store, or None. The token never leaves this process but to that site. Raises system.Locked."""
+    return next(filter(None, map(system.secret, jira_services(cfg, site))), None)
 
 
 def jira_get(site, auth, path):
@@ -406,7 +445,7 @@ def ticket(site, key, f, comments, is_me, me):
     return {"summary": f.get("summary") or key, "status": (f.get("status") or {}).get("name") or "Unknown", "category": state, "assignee": name("assignee"), "mine": mine,
             "priority": name("priority"), "reporter": name("reporter"), "type": name("issuetype"), "due": f.get("duedate"), "updated": when(f.get("updated")),
             "parent": {"key": parent["key"], "summary": (parent.get("fields") or parent).get("summary") or ""} if parent.get("key") else None,
-            "blockers": blockers(f.get("issuelinks") or []),
+            "blockers": blockers(f.get("issuelinks") or []), "pages": pages_in(json.dumps(f.get("description") or "")),
             "talk": [c for c in talk if not c["app"]][:TALK], "needs": waiting(talk, mine, state, me)}
 
 
@@ -423,7 +462,56 @@ def blockers(links):
     return out
 
 
-FIELDS = ["summary", "status", "assignee", "reporter", "priority", "issuetype", "duedate", "updated", "parent", "issuelinks"]
+FIELDS = ["summary", "status", "assignee", "reporter", "priority", "issuetype", "duedate", "updated", "parent", "issuelinks", "description"]
+PAGE = re.compile(r"""https://([a-z0-9.-]+)/wiki/(?:[^\s"'\\()<>?#]*/)?pages/(?:edit-v2/|viewpage\.action\?(?:[^\s"'\\()<>#]*&)?pageId=)?(\d+)(?:/([^\s"'\\()<>\]?#|]+))?""", re.I)
+PAGES = 8  # of one ticket
+
+
+def pages_in(text):
+    """The Confluence pages a text links to: [{host, id, title, url}]. The title is what the link itself tells, until Confluence is asked."""
+    from urllib.parse import unquote_plus
+    found = {}
+    for host, n, name in PAGE.findall(text):
+        host, title = host.lower(), " ".join(unquote_plus(name).split())
+        if (host, n) not in found or title and not found[host, n]["title"]:
+            found[host, n] = {"host": host, "id": n, "title": title, "url": f"https://{host}/wiki/pages/viewpage.action?pageId={n}"}
+    return list(found.values())[:PAGES]
+
+
+def linked_pages(site, auth, key, known):
+    """The ticket's Confluence pages with their titles: those it is linked to in Jira, then those in its description (`known`)."""
+    import web
+
+    def ask(path):
+        try:
+            return jira_get(site, auth, path)
+        except web.Refused:  # not yours to see, or the site has no Confluence
+            return None
+    links = [(l.get("object") or {}).get("url") or "" for l in ask(f"/rest/api/3/issue/{key}/remotelink") or []]
+    pages = pages_in(" ".join(links + [p["url"] for p in known]))
+    names = {(p["host"], p["id"]): p["title"] for p in known}
+    for p in pages:
+        there = ask(f"/wiki/api/v2/pages/{p['id']}") if p["host"] == host_name(site) else None  # the token is for this site only
+        p["title"] = (there or {}).get("title") or p["title"] or names.get((p["host"], p["id"]), "")
+    return pages
+
+
+def add_pages(site, auth, tickets, state_dir):
+    """Puts the linked pages into the tickets. They are kept for a while. Without an answer the tickets stay as they are: pages never cost you a ticket."""
+    file = Path(state_dir) / f"pages-{host_name(site)}.json"
+    kept, now = load(file, {}), time.time()
+    fresh = {k: v for k, v in kept.items() if now - v["at"] < PAGES_KEPT}
+    old = [k for k, t in tickets.items() if t.get("status") and fresh.get(k, {}).get("updated", "") != t["updated"]]
+    for k, got in zip(old, system.together([partial(linked_pages, site, auth, k, tickets[k]["pages"]) for k in old], PAGES_SECONDS)):
+        if isinstance(got, list):
+            fresh[k] = {"at": now, "updated": tickets[k]["updated"], "pages": got}
+        elif k in kept:
+            fresh[k] = kept[k]
+    for k, t in tickets.items():
+        if k in fresh and t.get("status"):
+            t["pages"] = fresh[k]["pages"]
+    if old:
+        save(file, fresh)
 
 
 def by_token(site, auth, key, me):
@@ -493,10 +581,9 @@ def results_of(stream):
     return me, fields, talk
 
 
-def by_claude(cfg, keys):
-    """{key: ticket} through Claude's Jira connector. Claude may only read: the two lookups and who you are."""
-    site = cfg["jira"]["site"]
-    host = re.sub(r"^https?://|/.*$", "", site)
+def by_claude(cfg, site, keys):
+    """{key: ticket} of one site through Claude's Jira connector. Claude may only read: the two lookups and who you are."""
+    host = host_name(site)
     prompt = (f"On the Jira site {host}, for each of these issues: {', '.join(keys)}, make these two calls, all in one go: getJiraIssue with view \"evidence\", "
               f'and listJiraIssueComments with orderBy "-created" and maxResults {TALK}. Also call atlassianUserInfo once. Then reply only OK.')
     out = ask_claude(prompt, ["getJiraIssue", "listJiraIssueComments", "atlassianUserInfo"], ["--output-format", "stream-json", "--verbose"], 85)
@@ -523,32 +610,80 @@ def by_claude(cfg, keys):
     return found
 
 
+def by_site(cfg, keys):
+    """{site: [keys there]}. The common site comes first, also without a ticket: whether you are signed in shows."""
+    out = {common_site(cfg): []} if common_site(cfg) else {}
+    for key in keys:
+        site, there = site_and_key(cfg, key)
+        if site:
+            out.setdefault(site, []).append(there)
+    return out
+
+
+def named(cfg, site, tickets):
+    """A site's tickets under the names they have here: see `site_and_key`."""
+    if site == common_site(cfg):
+        return tickets
+    name = lambda key: f"{host_name(site)}/{key}"
+    for t in tickets.values():
+        for other in [t.get("parent"), *t.get("blockers", [])]:
+            if other:
+                other["key"] = name(other["key"])
+    return {name(key): t for key, t in tickets.items()}
+
+
 def tickets(cfg, keys, now):
-    keys = [k for k in keys if re.fullmatch(cfg["ticket"], k)]
-    if not keys or tracker(cfg) != "jira" or not (cfg.get("jira") or {}).get("site") or not by_agent(cfg):
+    """What Claude reads. One site that can't be read doesn't cost you the others."""
+    keys = [k for k in keys if re.fullmatch(cfg["ticket"], short(k)) and site_and_key(cfg, k)[0]]
+    if not keys or tracker(cfg) != "jira" or not by_agent(cfg):
         return {"at": now, "tickets": {}}
-    return {"at": now, "tickets": by_claude(cfg, keys)}
+    sites, out = {s: ks for s, ks in by_site(cfg, keys).items() if ks}, {}
+    for (site, there), got in zip(sites.items(), system.together([partial(by_claude, cfg, s, ks) for s, ks in sites.items()])):
+        if isinstance(got, Exception):
+            if len(sites) == 1:
+                raise got
+            got = {key: {"error": f"{host_name(site)}: {got}"} for key in there}
+        out.update(named(cfg, site, got))
+    return {"at": now, "tickets": out}
 
 
-def tracked(cfg, keys):
-    """(state, {key: ticket}). state: "ok", "off", what went wrong, or for Jira without a token "login" (Claude can read it) or "connect"."""
+def tracked(cfg, keys, state_dir):
+    """(state, {key: ticket}, [keys Claude has to read]). state: "ok", "off", what went wrong, or for Jira without a token "login" (Claude can read it) or
+    "connect"."""
     if tracker(cfg) == "none":
-        return "off", {}
+        return "off", {}, []
     if tracker(cfg) == "jira":
-        return jira(cfg, keys)
+        return jira(cfg, keys, state_dir)
     on_azure = tracker(cfg) == "azure"
     try:
-        return "ok", boards.tickets(sh, keys, waiting) if on_azure else issues.tickets(keys, waiting)
+        return "ok", boards.tickets(sh, keys, waiting) if on_azure else issues.tickets(keys, waiting), []
     except Exception as e:
-        return f"{'Azure DevOps' if on_azure else 'GitHub Issues'}: {e}", {}
+        return f"{'Azure DevOps' if on_azure else 'GitHub Issues'}: {e}", {}, []
 
 
-def jira(cfg, keys):
-    site = (cfg.get("jira") or {}).get("site")
-    if not site:
-        return "off", {}
+def jira(cfg, keys, state_dir):
+    """As `tracked`. Sites that don't fare the same are "ok" together: what is wrong with one then stands on its own tickets."""
+    sites = by_site(cfg, keys)
+    if not sites:
+        return "off", {}, []
+    looks = system.together([partial(jira_site, cfg, site, there, state_dir) for site, there in sites.items()])
+    looks = [(f"Jira: {got}", {}) if isinstance(got, Exception) else got for got in looks]
+    states = {state for (state, _), there in zip(looks, sites.values()) if there} or {looks[0][0]}
+    out, ask = {}, []
+    for (site, there), (state, got) in zip(sites.items(), looks):
+        if state == "login":
+            ask += named(cfg, site, dict.fromkeys(there, {}))
+        elif state != "ok" and len(states) > 1:
+            why = "sign in to it in the settings" if state == "connect" else state
+            got = {**{key: {"error": f"{host_name(site)}: {why}"} for key in there}, **got}
+        out.update(named(cfg, site, got))
+    return states.pop() if len(states) == 1 else "ok", out, ask
+
+
+def jira_site(cfg, site, keys, state_dir):
+    """(state, {key: ticket}) of one site, with its own token."""
     try:
-        auth = jira_login()
+        auth = jira_login(cfg, site)
     except system.Locked as e:
         return f"Jira: {e}", {}
     if not auth:
@@ -572,6 +707,10 @@ def jira(cfg, keys):
             out[key] = got
     if slow:
         state = f"Jira: too slow, {slow} of {len(keys)} tickets not read"
+    try:
+        add_pages(site, auth, out, state_dir)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass  # the file of kept pages is broken or can't be written
     return state, out
 
 
@@ -619,7 +758,7 @@ def remote(cfg, state_dir, now):
             out["prs"].append(pr)
             for e in fresh(events, seen, cfg.get("notify_bots")):
                 out["new"].append(dict(e, pr=pr["number"], branch=pr["branch"], repo=repo["path"]))
-    out["tracker"], out["tickets"] = tracked(cfg, list(dict.fromkeys(keys)))
+    out["tracker"], out["tickets"], out["ask"] = tracked(cfg, list(dict.fromkeys(keys)), state_dir)
     seen["ids"] = (seen["ids"] + [e["id"] for e in out["new"]])[-2000:]
     save(seen_path, seen)  # last: a look that is cut off before tells its comments the next time
     return out

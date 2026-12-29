@@ -19,6 +19,14 @@ class Ticket(unittest.TestCase):
             got = worktree.ticket(CFG, "https://x.atlassian.net/browse/AB-12")
         self.assertEqual((got["key"], got["branch"]), ("AB-12", "AB-12-loaders-etat-mobile"))
 
+    def test_a_ticket_belongs_to_the_site_of_its_repository(self):
+        cfg = {**CFG, "jira": {**CFG["jira"], "sites": {"/other": "https://y.atlassian.net"}}}
+        self.assertEqual(worktree.key_in(cfg, "https://y.atlassian.net/browse/AB-1", "/other"), "y.atlassian.net/AB-1")
+        self.assertEqual(worktree.key_in(cfg, "AB-1", "/r"), "AB-1")
+        self.assertTrue(worktree.branch_for("y.atlassian.net/AB-1", "Sort it").startswith("AB-1"))
+        with self.assertRaisesRegex(RuntimeError, "is on y.atlassian.net, and this repository's are on x.atlassian.net"):
+            worktree.key_in(cfg, "https://y.atlassian.net/browse/AB-1", "/r")
+
     def test_pasted_text_names_it_when_jira_cannot(self):
         with mock.patch.object(worktree, "title_of", side_effect=RuntimeError("offline")):
             self.assertEqual(worktree.ticket(CFG, "AB-12: Slow loaders\nmore")["branch"], "AB-12-slow-loaders")

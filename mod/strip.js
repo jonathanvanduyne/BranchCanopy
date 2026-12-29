@@ -203,11 +203,9 @@ export class Strip {
   /** Without a saved token, tickets come through Claude's Jira connector. That takes seconds and some of Claude's usage: all keys in
    *  one go, and again only after `jira_minutes`, or when you press refresh. */
   jira(cx, now = false) {
-    const state = shared("canopy.remote")?.tracker, every = Math.max(5, shared("canopy.config")?.jira_minutes ?? 15) * 60000;
+    const keys = shared("canopy.remote")?.ask ?? [], every = Math.max(5, shared("canopy.config")?.jira_minutes ?? 15) * 60000;
     if (this.asking || (!now && Date.now() < (this.jiraDue ?? 0))) return;
     if (now) this.askAgain = false;
-    if (state !== "login") return;
-    const keys = [...new Set([...worktrees().flatMap(w => w.tickets ?? []), ...prs().flatMap(p => p.tickets ?? [])])];
     const age = k => Date.now() - Date.parse(ticketOf(k)?.at ?? 0), old = keys.filter(k => now || age(k) > every / 2);
     if (!old.length || !(now || old.some(k => age(k) > every))) return;
     this.asking = true;

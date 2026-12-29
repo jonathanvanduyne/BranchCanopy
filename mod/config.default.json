@@ -9,7 +9,7 @@
   "colored_frames": true,
   "card_icons": ["ticket", "pull", "stack", "tests"],
   "notes": true,
-  "handwriting": true,
+  "note_font": "handwritten",
   "notify_bots": false,
   "notify_claude": true,
   "notify_checks": true,

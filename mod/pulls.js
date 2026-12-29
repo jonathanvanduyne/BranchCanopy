@@ -36,7 +36,7 @@ export function parts(list, most = 200, size = 20000) {
   return out;
 }
 
-export const ticketName = key => key.includes("#") ? key.slice(key.indexOf("#")) : key;
+export const ticketName = key => key.includes("#") ? key.slice(key.indexOf("#")) : key.slice(key.lastIndexOf("/") + 1);
 /** A pull request's own pages. Azure DevOps shows its checks and conflicts on the first one. */
 export const prPage = (pr, page) => pr.host !== "azure" ? `${pr.url}/${page}` : page === "files" ? `${pr.url}?_a=files` : pr.url;
 

@@ -3,7 +3,7 @@ import { svg } from "gpui-kit";
 import { Popover, h_flex, v_flex } from "gpui-base";
 import { appHome, exec, notify, openOverlay, panes, readTextFile, settings, setShared, shared, spaces, window, writeTextFile } from "herdr";
 import { INK, TINT, themeOf } from "./colors.js";
-import { DEFAULTS } from "./defaults.js";
+import { DEFAULTS, NOTE_FONTS } from "./defaults.js";
 import { withError } from "./mistakes.js";
 import { themeWith, worktreeColors } from "./palette.js";
 import { ago, checksOf, forGitSh, holding, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "./pulls.js";
@@ -21,8 +21,11 @@ export const CONFIG = () => `${appHome()}/canopy.json`;
 export const onWindows = () => window()?.platform === "windows";
 export const onMac = () => window()?.platform === "macos";
 
-/** A font that looks written by hand; where it's missing, the window's own is used. */
-export const handwriting = () => onWindows() ? "Segoe Print" : onMac() ? "Noteworthy" : "Comic Neue";
+/** An element in a sticky note's font. One that isn't on this computer shows as the window's own. */
+export function inNoteFont(el, id = prefers("note_font")) {
+  const family = id === "handwritten" ? onWindows() ? "Segoe Print" : onMac() ? "Noteworthy" : "Comic Neue" : NOTE_FONTS[id]?.[1];
+  return family ? el.font_family(family) : el;
+}
 
 /** The command that runs one of BranchCanopy's Python files. utf8: Windows would read and print in a code page of its own. */
 export const python = (file, args) => [PYTHON, "-X", "utf8", `${HERE()}/${file}`, ...args];
@@ -111,7 +114,7 @@ export const tracker = () => trackerOf(shared("canopy.config"));
 export const trackerName = () => ({ github: "GitHub", azure: "Azure DevOps" })[tracker()] ?? "Jira";
 /** What it calls a ticket. */
 export const ticketWord = () => ({ github: "GitHub issue", azure: "Azure DevOps work item", none: "Task" })[tracker()] ?? "Jira ticket";
-export const ticketUrl = key => key.includes("#") ? tracker() === "azure" ? `https://dev.azure.com/${key.slice(0, key.lastIndexOf("#")).split("/").map(encodeURIComponent).join("/")}/_workitems/edit/${key.slice(key.lastIndexOf("#") + 1)}` : `https://github.com/${key.replace("#", "/issues/")}` : `${(shared("canopy.config")?.jira?.site ?? "").replace(/\/$/, "")}/browse/${key}`;
+export const ticketUrl = key => key.includes("#") ? tracker() === "azure" ? `https://dev.azure.com/${key.slice(0, key.lastIndexOf("#")).split("/").map(encodeURIComponent).join("/")}/_workitems/edit/${key.slice(key.lastIndexOf("#") + 1)}` : `https://github.com/${key.replace("#", "/issues/")}` : key.includes("/") ? `https://${key.replace("/", "/browse/")}` : `${(shared("canopy.config")?.jira?.site ?? "").replace(/\/$/, "")}/browse/${key}`;
 
 /** The code host of a repo, as people call it. */
 export const HOSTS = { github: "GitHub", azure: "Azure DevOps" };

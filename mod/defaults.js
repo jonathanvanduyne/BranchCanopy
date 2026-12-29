@@ -4,10 +4,16 @@
 /** The icons a worktree's card can have, in their order. */
 export const CARD_ICONS = ["ticket", "pull", "stack", "tests"];
 
+/** The fonts a sticky note can have: what the settings call each, and its family. Those without one depend on the computer (data.js). */
+export const NOTE_FONTS = {
+  handwritten: ["Handwritten"], app: ["Same as the window"], comic: ["Comic Sans", "Comic Sans MS"], arial: ["Arial", "Arial"],
+  verdana: ["Verdana", "Verdana"], georgia: ["Georgia", "Georgia"], times: ["Times New Roman", "Times New Roman"], courier: ["Courier New", "Courier New"],
+};
+
 /** The smallest and the largest text for code. */
 export const CODE_SIZES = [9, 18];
 
 export const DEFAULTS = {
-  theme: "proton", colored_frames: true, card_icons: CARD_ICONS, notes: true, handwriting: true, code_size: 11, indent_rainbow: true,
+  theme: "proton", colored_frames: true, card_icons: CARD_ICONS, notes: true, note_font: "handwritten", code_size: 11, indent_rainbow: true,
   notify_claude: true, notify_checks: true, notify_bots: false, review_bots: false,
 };
