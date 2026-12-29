@@ -6,6 +6,7 @@ find <path>        prints the repositories in and under a folder that aren't on 
 add <path>…        adds the repository each folder is in
 drop <path>        takes a repository off the list; nothing on disk changes
 set <key> <json>   changes "agent", "tickets", "jira.site" or "azure.project"
+leave <what>       signs out of claude, codex, github, jira or azure:<organization>. Accounts themselves aren't touched
 open <what>        opens a terminal window with `connect`, for one of: claude, codex, gemini, github, azure, jira
 connect <what>     for a terminal: installs the tool if you agree, then runs its own sign-in
 
@@ -47,14 +48,23 @@ def write(path, cfg):
     system.write_whole(path, json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
 
 
+ASKS = {"claude": ["claude", "auth", "status"], "codex": ["codex", "login", "status"], "gh": ["gh", "auth", "token", "--hostname", "github.com"]}
+
+
 def signed(tool):
     """True, False, or None when the tool can't tell before it starts."""
-    if tool == "claude":
-        return system.works(["claude", "auth", "status"])
-    if tool == "codex":
-        return system.works(["codex", "login", "status"])
-    if tool == "gh":
-        return system.works(["gh", "auth", "token", "--hostname", "github.com"])
+    return system.works(ASKS[tool]) if tool in ASKS else None
+
+
+def who(tool):
+    """The account a tool is signed in with, or None if it doesn't say."""
+    try:
+        if tool == "claude":
+            return json.loads(status.sh(ASKS[tool], timeout=20)).get("email")
+        if tool == "gh":
+            return status.sh(["gh", "config", "get", "user", "--host", "github.com"], timeout=20).strip() or None
+    except (RuntimeError, OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
+        pass
     return None
 
 
@@ -72,12 +82,14 @@ def widen(state_dir):
 
 def tool(name):
     there = bool(system.find(name))
-    return {"installed": there, "signed": signed(name) if there else False}
+    good = signed(name) if there else False
+    return {"installed": there, "signed": good, "who": who(name) if good else None}
 
 
 def jira_saved():
+    """The email of the saved token, True if the password store is locked, or None."""
     try:
-        return bool(status.jira_login())
+        return (status.jira_login() or [None])[0]
     except system.Locked:
         return True
 
@@ -91,12 +103,22 @@ def board_orgs(cfg, repos):
     return sorted({b.split("/")[0] for b in [(cfg.get("azure") or {}).get("project")] + [boards.board_of(cfg, r) for r in repos] if b}) if status.tracker(cfg) == "azure" else []
 
 
-def azure_ok(org):
+def azure_at(org):
+    """{ok, who}. `ok` is None when there is no answer, as without a network: that says nothing about the sign-in."""
     try:
-        azure.whoami(azure.token(status.sh, org), org)
-        return True
+        return {"ok": True, "who": azure.whoami(azure.token(status.sh, org), org)["name"]}
+    except OSError:
+        return {"ok": None, "who": None}
     except Exception:
-        return False
+        return {"ok": False, "who": None}
+
+
+def has_token(org):
+    """Is a token of this organization saved here? Else the Azure CLI's sign-in is used."""
+    try:
+        return bool(system.secret(azure.KEYCHAIN, org))
+    except system.Locked:
+        return True
 
 
 def board_ok(org):
@@ -105,7 +127,8 @@ def board_ok(org):
         boards.readable(azure.token(status.sh, org), org)
         return True
     except Exception:
-        return "scope" if azure_ok(org) else False
+        ok = azure_at(org)["ok"]
+        return "scope" if ok else ok
 
 
 def state(cfg, state_dir):
@@ -115,12 +138,13 @@ def state(cfg, state_dir):
         widen(state_dir)
     with ThreadPoolExecutor(8) as pool:
         tools = {n: pool.submit(tool, n) for n in AGENTS + ("gh",)}
-        ado = {o: pool.submit(azure_ok, o) for o in needs}
+        ado = {o: pool.submit(azure_at, o) for o in needs}
         items = {o: pool.submit(board_ok, o) for o in board_orgs(cfg, repos)}
+        saved = {o: pool.submit(has_token, o) for o in sorted({*needs, *items})}
         jira = pool.submit(jira_saved)
         done = {n: f.result() for n, f in tools.items()}
         return {"repos": repos, "agents": {n: done[n] for n in AGENTS}, "github": done["gh"], "azure": {o: f.result() for o, f in ado.items()},
-                "boards": {o: f.result() for o, f in items.items()}, "unplaced": [r["name"] for r in repos if not boards.board_of(cfg, r)],
+                "boards": {o: f.result() for o, f in items.items()}, "tokens": [o for o, f in saved.items() if f.result()], "unplaced": [r["name"] for r in repos if not boards.board_of(cfg, r)],
                 "tickets": status.tracker(cfg), "site": (cfg.get("jira") or {}).get("site") or "", "jira_token": jira.result(), "store": system.STORE, "by_agent": status.by_agent(cfg)}
 
 
@@ -224,6 +248,40 @@ def change(cfg, key, value):
     else:
         raise SystemExit(f"Can't set {key}")
     return cfg
+
+
+def leave(what):
+    """Signs out. A token of BranchCanopy's own is deleted; a tool is signed out by itself, which counts for every program that uses it."""
+    kind, _, org = what.partition(":")
+    if kind not in ("claude", "codex", "github", "jira", "azure") or (kind == "azure") != bool(org):
+        raise SystemExit(f"Can't sign out of {what}")
+    if kind == "jira":
+        for _ in range(5):  # there may be one of an earlier account
+            login = status.jira_login()
+            if not login:
+                return
+            system.forget_secret("canopy-jira", login[0])
+        raise SystemExit(f"Couldn't delete the token from {system.STORE}")
+    if org and system.secret(azure.KEYCHAIN, org):
+        system.forget_secret(azure.KEYCHAIN, org)
+        if system.secret(azure.KEYCHAIN, org):
+            raise SystemExit(f"Couldn't delete the token from {system.STORE}")
+        return
+    ways = {"claude": [["claude", "auth", "logout"]], "codex": [["codex", "logout"]], "azure": [["az", "logout"]]}.get(kind)
+    program = "gh" if kind == "github" else kind
+    was = who(program)
+    if kind == "github":  # with several accounts gh wants to hear which one, and an old gh doesn't know --user
+        out = ["gh", "auth", "logout", "--hostname", "github.com"]
+        ways = [[*out, "--user", was], out] if was else [out]
+    for n, way in enumerate(ways, 1):
+        try:
+            status.sh(way, timeout=30)
+            break
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+            if n == len(ways):
+                raise SystemExit(f"The sign-out didn't work: {e}")
+    if signed(program) and who(program) == was:  # gh may have moved on to another account of yours
+        raise SystemExit(f"{program} still has a sign-in, probably a key that is set for the whole computer, like {'GH_TOKEN' if kind == 'github' else 'ANTHROPIC_API_KEY' if kind == 'claude' else 'OPENAI_API_KEY'}. Remove that to sign out.")
 
 
 # --- in the terminal ------------------------------------------------------------------
@@ -410,6 +468,12 @@ def main():
         write(path, {**cfg, "repos": [p for p in cfg.get("repos") or [] if os.path.realpath(os.path.expanduser(p)) != os.path.realpath(args[0])]})
     elif mode == "set":
         write(path, change(status.config(path), args[0], json.loads(args[1])))
+    elif mode == "leave":
+        status.config(path)  # finds the tools that only your login shell knows
+        try:
+            leave(args[0])
+        except system.Locked as e:
+            raise SystemExit(str(e))
     print(json.dumps(state(status.config(path), state_dir)))
 
 

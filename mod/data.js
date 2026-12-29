@@ -5,6 +5,7 @@ import { appHome, exec, notify, openOverlay, panes, settings, setShared, shared,
 import { INK, PALETTE, TINT } from "./colors.js";
 import { ago, checksOf, forGitSh, holding, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "./pulls.js";
 import { PYTHON, SH } from "./runtime.js";
+import { trackerOf } from "./start.js";
 import { openIn } from "./todo.js";
 
 export { ago, checksOf, holding, prPage, programName, reviewOf, stateOf, ticketName };
@@ -34,6 +35,9 @@ export function script(lines, args, options) {
 
 /** Every worktree of every configured repo, with its repo's path. */
 export const worktrees = () => (shared("canopy.local")?.repos ?? []).flatMap(r => r.worktrees.map(w => ({ ...w, repo: r.path })));
+
+/** What a part of the window says while there is nothing it could show. The viewer has the steps to change that. */
+export const nothingYet = () => shared("canopy.config")?.repos?.length ? "No worktree selected" : "No repositories yet";
 
 /** A space belongs to the worktree it was made in, else to where its first terminal is now. */
 export function worktreeOf(space, all, live = panes()) {
@@ -79,7 +83,7 @@ export const prOf = w => (w?.branch && prs().find(p => p.repo === w.repo && p.br
 export const ticketOf = key => shared("canopy.tickets")?.[key] ?? null;
 export const needsOf = (pr, tickets) => (pr?.needs.length ?? 0) + tickets.reduce((n, k) => n + (ticketOf(k)?.needs?.length ?? 0), 0);
 /** Where tickets live. The key of a GitHub issue is "owner/repo#123", of an Azure DevOps work item "organization/project#123". */
-export const tracker = () => { const c = shared("canopy.config"); return ["jira", "github", "azure", "none"].includes(c?.tickets) ? c.tickets : c?.jira?.site ? "jira" : "none"; };
+export const tracker = () => trackerOf(shared("canopy.config"));
 export const trackerName = () => ({ github: "GitHub", azure: "Azure DevOps" })[tracker()] ?? "Jira";
 /** What it calls a ticket. */
 export const ticketWord = () => ({ github: "GitHub issue", azure: "Azure DevOps work item", none: "Task" })[tracker()] ?? "Jira ticket";

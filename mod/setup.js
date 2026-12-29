@@ -5,6 +5,7 @@ import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, notify, pickFolder, props, readTextFile, setShared, shared, theme } from "herdr";
 import { INK, TINT } from "./colors.js";
 import { AGENTS, CONFIG, HOSTS, argv, closeX, icon, press, programName, tool, tracker } from "./data.js";
+import { chosen as trackerChosen, progress } from "./start.js";
 
 const TRACKERS = [["jira", "Jira"], ["github", "GitHub Issues"], ["azure", "Azure DevOps"], ["none", "None"]];
 
@@ -42,10 +43,16 @@ export class Setup {
     this.looking = true;
     const before = this.changes;
     cx.spawn(async cx => {
-      try { const state = await this.tool("state"); if (before === this.changes) this.state = state; await this.reread(); }
+      try { const state = await this.tool("state"); await this.reread(); if (before === this.changes) this.take(state); }
       catch (e) { if (!this.error) this.error = String(e.message ?? e); }
       finally { this.looking = false; cx.notify(); }
     });
+  }
+  /** The guide in the main window shows the same steps. Only what is done goes there, no account names. */
+  take(state) {
+    this.state = state;
+    const done = progress(state, shared("canopy.config"));
+    if (JSON.stringify(done) !== JSON.stringify(shared("canopy.setup"))) setShared("canopy.setup", done);
   }
   /** The other islands read the settings from here. */
   async reread() {
@@ -68,8 +75,10 @@ export class Setup {
     cx.notify();
     cx.spawn(async cx => {
       try {
-        this.state = await this.tool(mode, ...args);
+        const state = await this.tool(mode, ...args);
         await this.reread();
+        this.take(state);
+        if (mode === "leave") setShared("canopy.refresh", Date.now()); // Esc closes the dialog without `close`
         if (mode === "open") notify({ title: "Continue in the terminal window", body: "BranchCanopy notices by itself when you are signed in.", timeout: 8000 });
       } catch (e) { this.error = String(e.message ?? e); }
       finally {
@@ -131,19 +140,31 @@ export class Setup {
     return press(h_flex().id(`pick-${id}`).flex_none().h(30).px(11).gap(7).items_center().rounded(8).border_1().text_size(12.5).border_color(on ? color : t.input).bg(on ? color + TINT.soft : t.background)
       .text_color(on ? t.foreground : t.muted).hover(s => s.border_color(color)).when(Boolean(mark), el => el.child(icon(mark, 14, on ? color : t.dim))).child(words), fn);
   }
-  /** What is signed in, and the one button that is needed when it isn't. */
-  line(id, good, words, action, t, what) {
+  /** What is signed in, with the one button that is needed: to sign in, or, given `out` = {what, note}, to sign out. That asks once more, in the same place. */
+  line(id, good, words, action, t, what, out) {
+    if (out && this.busy === `leave ${out.what}`) return this.line(id, undefined, "Signing out…", null, t);
+    if (out && this.leaving === id) return this.confirm(id, out, t);
     return h_flex().id(id).min_h(30).gap(8).items_center().text_size(12.5)
       .child(good === undefined ? icon("spinner", 13, t.dim).spin(900) : icon(good ? "circle-check" : "clock", 14, good ? t.done : t.working))
       .child(div().flex_1().min_w(0).line_height("17px").text_color(good ? t.foreground : t.muted).child(words))
       .when(Boolean(action), el => el.child(press(h_flex().id(`${id}-go`).flex_none().h(28).px(12).gap(6).items_center().rounded(7).bg(good === false ? t.solid : t.raised).text_color(good === false ? t.solid_foreground : t.foreground).text_size(12).font_medium().hover(s => s.opacity(0.85))
-        .child(action).child(icon("mods/canopy/external.svg", 11, good === false ? t.solid_foreground : t.dim)), (_e, cx) => this.act(cx, what, "open", what))));
+        .child(action).child(icon("mods/canopy/external.svg", 11, good === false ? t.solid_foreground : t.dim)), (_e, cx) => this.act(cx, what, "open", what))))
+      .when(Boolean(out), el => el.child(press(h_flex().id(`${id}-out`).flex_none().h(28).px(10).items_center().rounded(7).text_size(12).text_color(t.muted).hover(s => s.bg(t.raised).text_color(t.foreground)).tooltip("To sign in with another account")
+        .child("Sign out"), () => { this.leaving = id; })));
+  }
+  confirm(id, out, t) {
+    const button = (name, words, bg, fg, fn) => press(h_flex().id(`${id}-${name}`).flex_none().h(28).px(12).items_center().rounded(7).bg(bg).text_color(fg).text_size(12).font_medium().hover(s => s.opacity(0.85)).child(words), fn);
+    return h_flex().id(id).p(10).gap(8).items_center().rounded(8).border_1().border_color(t.blocked + TINT.line).text_size(12.5)
+      .child(div().flex_1().min_w(0).line_height("17px").child(out.note))
+      .child(button("keep", "Cancel", t.raised, t.foreground, () => { this.leaving = null; }))
+      .child(button("leave", "Sign out", t.blocked + TINT.soft, t.blocked, (_e, cx) => { this.leaving = null; this.act(cx, `leave ${out.what}`, "leave", out.what); }));
   }
   signIn(id, name, tool, t) {
     if (!tool) return this.line(id, undefined, "Checking…", null, t);
     if (!tool.installed) return this.line(id, false, `${name} isn't installed yet`, "Install", t, id);
     if (tool.signed === null) return this.line(id, true, `${name} is installed. It asks you to sign in when it first starts.`, "Sign in now", t, id);
-    return tool.signed ? this.line(id, true, `Signed in to ${name}`, null, t) : this.line(id, false, `Not signed in to ${name}`, "Sign in", t, id);
+    const as = tool.who ? ` as ${tool.who}` : "";
+    return tool.signed ? this.line(id, true, `Signed in to ${name}${as}`, null, t, null, { what: id, note: `Sign out of ${name}${tool.who ? ` (${tool.who})` : ""}? Every program on this computer that uses this sign-in is signed out too.` }) : this.line(id, false, `Not signed in to ${name}`, "Sign in", t, id);
   }
   field(id, focused, state, t) {
     return div().id(id).flex_none().h(32).px(10).rounded(8).bg(t.background).border_1().border_color(focused ? t.accent : t.input).text_size(12.5).text_color(t.foreground).cursor_text().child(Input.new(state).h_full());
@@ -167,11 +188,11 @@ export class Setup {
   }
 
   repos(s, t) {
-    const list = s?.repos ?? [];
-    return this.step(1, list.length > 0 && !list.some(r => r.error), "Repositories", t,
+    const list = s?.repos ?? (shared("canopy.config")?.repos ?? []).map(path => ({ path, name: path.split("/").pop() })); // until the first answer: the names, so that nothing jumps
+    return this.step(1, this.done.repos, "Repositories", t,
       list.length > 0 && v_flex().gap(4).children(list.map(r => h_flex().id(`repo-${r.path}`).h(32).pl(10).pr(4).gap(8).items_center().rounded(8).bg(t.background).text_size(12.5)
         .child(icon("folder", 14, r.error ? t.blocked : INK.setup)).child(div().flex_none().font_medium().child(r.name))
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(r.error ? t.blocked : t.dim).child(r.error ?? (r.host ? `${HOSTS[r.host]}  ${r.slug}` : "Its remote isn't on GitHub or Azure DevOps, so no pull requests show")))
+        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(r.error ? t.blocked : t.dim).child(r.error ?? (r.host ? `${HOSTS[r.host]}  ${r.slug}` : !s ? "" : "Its remote isn't on GitHub or Azure DevOps, so no pull requests show")))
         .child(closeX(`drop-${r.path}`, 22, "Take it off the list. Nothing on disk changes.", t,
           (_e, cx) => this.act(cx, "repos", "drop", r.path))))),
       this.found ? this.several(t) : h_flex().gap(10).items_center().child(press(h_flex().id("repo-add").flex_none().h(30).px(12).gap(7).items_center().rounded(8).bg(list.length || !s ? t.raised : t.solid).text_color(list.length || !s ? t.foreground : t.solid_foreground).text_size(12.5).font_medium().hover(s => s.opacity(0.85))
@@ -181,46 +202,56 @@ export class Setup {
 
   agent(s, t) {
     const now = this.custom ? null : programName(argv()[0]), a = AGENTS[now], tool = s?.agents?.[now];
-    return this.step(2, this.custom ? Boolean(this.other.value().trim()) : Boolean(tool?.installed && tool.signed !== false), "AI tool", t,
+    return this.step(2, this.custom ? Boolean(this.other.value().trim()) : this.done.agent, "AI tool", t,
       h_flex().flex_wrap().gap(6).children(Object.entries(AGENTS).map(([id, x]) => this.pick(id, x.title, x.icon, x.color, now === id, t, (_e, cx) => { this.custom = false; this.act(cx, "agent", "set", "agent", JSON.stringify(id)); })))
         .child(this.pick("other", "Other", "terminal", INK.setup, this.custom, t, (_e, cx) => { this.custom = true; this.other.focus(); cx.notify(); })),
       this.custom ? this.field("agent-other", this.naming, this.other, t) : a && this.signIn(now, a.title, tool, t),
+      now === "gemini" && tool?.installed && div().text_size(11.5).line_height("16px").text_color(t.dim).child("To use another account, type /auth in Gemini."),
       now === "gemini" && div().text_size(11.5).line_height("16px").text_color(t.dim).child("With a free Google account, Google has replaced Gemini CLI by Antigravity CLI. Choose Other and type its command."));
   }
 
   hosts(s, t) {
+    if (!s && shared("canopy.config")?.repos?.length) return this.step(3, false, "Code host", t, this.line("hosts", undefined, "Checking…", null, t));
     const on = new Set((s?.repos ?? []).map(r => r.host)), orgs = Object.entries(s?.azure ?? {}), lines = [];
-    if (on.has("github")) lines.push([Boolean(s.github?.signed), this.signIn("github", "GitHub", s.github, t)]);
-    for (const [org, ok] of orgs) lines.push([ok, this.line(`azure-${org}`, ok, ok ? `Signed in to Azure DevOps (${org})` : `Not signed in to Azure DevOps (${org})`, ok ? null : "Sign in", t, "azure")]);
-    return this.step(3, lines.length > 0 && lines.every(([ok]) => ok), "Code host", t,
-      ...(lines.length ? lines.map(([, el]) => el) : [div().text_size(12.5).text_color(t.dim).child(s?.repos?.length ? "None of your repositories is on GitHub or Azure DevOps" : "Found by itself once a repository is added: GitHub or Azure DevOps")]));
+    if (on.has("github")) lines.push(this.signIn("github", "GitHub", s.github, t));
+    for (const [org, { ok, who }] of orgs) lines.push(ok === null ? this.offline(`azure-${org}`, org, t)
+      : this.line(`azure-${org}`, ok, ok ? `Signed in to Azure DevOps (${org}) as ${who}` : `Not signed in to Azure DevOps (${org})`, ok ? null : "Sign in", t, "azure", ok ? this.leaveAzure(org) : null));
+    return this.step(3, this.done.host, "Code host", t,
+      ...(lines.length ? lines : [div().text_size(12.5).text_color(t.dim).child(s?.repos?.length ? "None of your repositories is on GitHub or Azure DevOps" : "Found by itself once a repository is added: GitHub or Azure DevOps")]));
   }
 
-  /** An organization that step 3 already asks you to sign in to isn't asked for again. */
+  offline(id, org, t) { return this.line(id, false, `Azure DevOps (${org}) can't be reached. Are you online?`, null, t); }
+  /** A token was saved for this organization alone; the Azure CLI's sign-in is one for all of them. */
+  leaveAzure(org) {
+    return { what: `azure:${org}`, note: this.state.tokens?.includes(org) ? `Sign out of ${org}? The token saved on this computer is deleted.` : "Sign out of the Azure CLI? That covers all your organizations, and every program on this computer that uses it." };
+  }
+
+  /** An organization or an account that step 3 already shows isn't shown again. */
   tickets(s, t) {
-    const set = shared("canopy.config") ?? {}, chosen = Boolean(set.tickets || set.jira?.site), kind = chosen ? tracker() : null, jira = kind === "jira", azure = kind === "azure", items = Object.entries(s?.boards ?? {}), site = Boolean(s?.site), read = s?.jira_token || s?.by_agent;
-    const done = !chosen ? false : kind === "none" ? true : jira ? Boolean(site && read) : azure ? items.length > 0 && !s.unplaced.length && items.every(([, ok]) => ok === true) : Boolean(s?.github?.signed);
-    return this.step(4, done, "Tickets", t,
+    const set = shared("canopy.config") ?? {}, chosen = trackerChosen(set), kind = chosen ? tracker() : null, jira = kind === "jira", azure = kind === "azure", items = Object.entries(s?.boards ?? {});
+    const mail = typeof s?.jira_token === "string" ? ` as ${s.jira_token}` : "";
+    return this.step(4, this.done.tickets, "Tickets", t,
       h_flex().flex_wrap().gap(6).children(TRACKERS.map(([id, words]) => this.pick(id, words, null, INK.ticket, kind === id, t, (_e, cx) => this.act(cx, "tickets", "set", "tickets", JSON.stringify(id))))),
       jira && this.field("jira-site", this.siting, this.site, t),
-      jira && (s?.jira_token ? this.line("jira", true, `A Jira token is saved in ${s.store}`, null, t)
-        : s?.by_agent ? this.line("jira", true, "Claude reads your tickets if you have added its Atlassian connector. A token of your own is faster and uses no Claude time.", "Add a token", t, "jira")
-        : this.line("jira", s ? false : undefined, "Jira needs an API token to show your tickets", "Sign in", t, "jira")),
-      kind === "github" && this.signIn("github", "GitHub", s?.github, t),
+      jira && (!s ? this.line("jira", undefined, "Checking…", null, t) : s.jira_token ? this.line("jira", true, `Signed in to Jira${mail}`, null, t, null, { what: "jira", note: `Sign out of Jira? The token in ${s.store} is deleted.` })
+        : s.by_agent ? this.line("jira", true, "Claude reads your tickets if you have added its Atlassian connector. A token of your own is faster and uses no Claude time.", "Add a token", t, "jira")
+        : this.line("jira", false, "Jira needs an API token to show your tickets", "Sign in", t, "jira")),
+      kind === "github" && (s?.repos?.some(r => r.host === "github") ? div().text_size(12.5).text_color(t.muted).child("Uses your GitHub sign-in from step 3") : this.signIn("github", "GitHub", s?.github, t)),
       azure && this.field("azure-project", this.placing, this.project, t),
       azure && div().text_size(11.5).line_height("16px").text_color(s?.unplaced?.length ? t.working : t.dim).child(s?.unplaced?.length ? `Which project are the work items of ${s.unplaced.join(", ")} in? Paste its address above.` : "Only needed if your work items aren't in the repository's own project"),
-      ...(azure ? items.filter(([org, ok]) => ok || s.azure?.[org] !== false).map(([org, ok]) => this.line(`boards-${org}`, ok === true, ok === true ? `Work items of ${org} can be read` : ok ? `Your token for ${org} can't read work items. Make one that can.` : `Not signed in to Azure DevOps (${org})`, ok === true ? null : "Sign in", t, "azure")) : []),
+      ...(azure ? items.filter(([org, ok]) => ok || !s.azure?.[org]).map(([org, ok]) => ok === null ? this.offline(`boards-${org}`, org, t) : this.line(`boards-${org}`, ok === true, ok === true ? `Work items of ${org} can be read` : ok ? `Your token for ${org} can't read work items. Make one that can.` : `Not signed in to Azure DevOps (${org})`, ok === true ? null : "Sign in", t, "azure", ok === true && !s.azure?.[org] ? this.leaveAzure(org) : null)) : []),
       chosen && kind !== "none" && div().text_size(11.5).line_height("16px").text_color(t.dim).child(jira ? "A ticket is found by its key in the branch name, like ABC-123-fix-login." : `${azure ? "A work item" : "An issue"} is found by its number in the branch name, like 123-fix-login.`));
   }
 
   render() {
     const t = theme(), s = this.state;
+    this.done = s ? progress(s, shared("canopy.config")) : {};
     return v_flex().id("canopy-setup").track_focus(this.handle).size_full().p(16).justify_center().text_size(13).text_color(t.foreground)
       .on_key_down((e, cx) => { if (e.key === "escape") this.close(); cx.stop_propagation(); })
       .child(v_flex().w_full().max_h_full().overflow_hidden().rounded(12).border_2().border_color(INK.setup).bg(t.popover).shadow_lg()
         .child(h_flex().flex_none().h(48).px(18).gap(10).items_center().bg(INK.setup + TINT.wash)
           .child(icon("settings", 16, INK.setup)).child(div().flex_none().text_size(14).font_semibold().child("Set up BranchCanopy")).child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child("Many branches under one roof")))
-        .child(div().id("setup-body").min_h(0).flex_shrink_1().overflow_y_scroll().child(v_flex().p(18).gap(20)
+        .child(div().id("setup-body").min_h(0).flex_shrink_1().overflow_y_scrollbar().child(v_flex().p(18).gap(20)
           .child(this.repos(s, t)).child(this.agent(s, t)).child(this.hosts(s, t)).child(this.tickets(s, t))))
         .child(h_flex().flex_none().px(18).py(12).gap(12).items_center().bg(t.chrome)
           .child(div().flex_1().min_w(0).text_size(11.5).line_height("16px").text_color(this.error ? t.blocked : t.dim).child(this.error ?? "Sign-ins happen in a terminal window. BranchCanopy never sees your passwords."))

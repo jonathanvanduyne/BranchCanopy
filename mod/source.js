@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, notify, setShared } from "herdr";
 import { TINT } from "./colors.js";
-import { MARK, agentName, current, icon, press, prOf, script } from "./data.js";
+import { MARK, agentName, current, icon, nothingYet, press, prOf, script } from "./data.js";
 import { git } from "./git.js";
 import { parts } from "./pulls.js";
 import { branchTool, fixConflicts, openPr } from "./work.js";
@@ -140,6 +140,7 @@ export class Source {
   }
 
   render(t, shown) {
+    if (!this.explorer.folder) return div().p(14).text_size(12).line_height("17px").text_color(t.muted).child(nothingYet());
     const d = this.data, all = d?.files ?? [], sum = k => all.reduce((n, f) => n + f[k], 0), w = current(), pr = prOf(w), ready = this.ready(d);
     const staged = all.filter(f => f.staged), rest = all.filter(f => f.unstaged), conflicts = all.filter(f => f.conflict), theirs = pr?.mine === false;
     const note = d?.error ?? (!d ? "Loading changes…" : !d.repo ? "Not a git repository" : !all.length ? d.merging ? "The merge is resolved. Commit it to finish." : "Nothing changed since the last commit" : null);

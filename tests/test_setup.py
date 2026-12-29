@@ -170,6 +170,55 @@ class Setup(unittest.TestCase):
             setup.connect_jira({"jira": {"site": "https://a.atlassian.net"}}, path)
         self.assertEqual(Path(path).read_text(), '{"repos": ["/r"],}')
 
+    def leaving(self, what, *, tokens=(), fails=(), names=(None, None), still=False):
+        """What signing out of `what` runs and forgets. `names`: who gh or claude says is signed in, before and after."""
+        kept, calls, names = dict(tokens), [], iter(names)
+        def sh(args, **_):
+            calls.append(args)
+            if " ".join(args) in fails:
+                raise RuntimeError("unknown flag")
+        def forget(service, account):
+            calls.append(["forget", service, account])
+            kept.pop(service)
+        with mock.patch.object(setup.status, "sh", sh), mock.patch.object(setup.system, "forget_secret", forget), mock.patch.object(setup.system, "secret", lambda service, account=None: kept.get(service)), \
+                mock.patch.object(setup, "who", lambda _: next(names)), mock.patch.object(setup, "signed", lambda _: still):
+            setup.leave(what)
+        return calls
+
+    def test_signing_out_uses_each_tools_own_way(self):
+        self.assertEqual(self.leaving("claude"), [["claude", "auth", "logout"]])
+        self.assertEqual(self.leaving("codex"), [["codex", "logout"]])
+        self.assertEqual(self.leaving("azure:acme"), [["az", "logout"]])
+        out = ["gh", "auth", "logout", "--hostname", "github.com"]
+        self.assertEqual(self.leaving("github", names=("sam", None)), [[*out, "--user", "sam"]])
+        self.assertEqual(self.leaving("github", names=("sam", "work"), still=True), [[*out, "--user", "sam"]], "gh moved on to your other account")
+        self.assertEqual(self.leaving("github", names=("sam", None), fails=[" ".join([*out, "--user", "sam"])]), [[*out, "--user", "sam"], out], "an old gh")
+
+    def test_signing_out_deletes_a_saved_token_and_nothing_else(self):
+        saved = {"canopy-jira": ("a@b.c", "t"), setup.azure.KEYCHAIN: ("acme", "t")}
+        self.assertEqual(self.leaving("jira", tokens=saved), [["forget", "canopy-jira", "a@b.c"]])
+        self.assertEqual(self.leaving("azure:acme", tokens=saved), [["forget", setup.azure.KEYCHAIN, "acme"]])
+        self.assertEqual(self.leaving("jira"), [])
+
+    def test_a_sign_out_that_did_not_work_says_so(self):
+        with self.assertRaisesRegex(SystemExit, "didn't work: unknown flag"):
+            self.leaving("codex", fails=["codex logout"])
+        with self.assertRaisesRegex(SystemExit, "GH_TOKEN"):
+            self.leaving("github", still=True)
+        for what in ("gemini", "azure", "github:x", "rm -rf /", ""):
+            with self.assertRaisesRegex(SystemExit, "Can't sign out"):
+                self.leaving(what)
+
+    def test_no_network_is_not_a_missing_sign_in(self):
+        for problem, ok in ((OSError("no route"), None), (RuntimeError("refused"), False)):
+            with mock.patch.object(setup.azure, "token", return_value="x"), mock.patch.object(setup.azure, "whoami", side_effect=problem), mock.patch.object(setup.boards, "readable", side_effect=problem):
+                self.assertEqual((setup.azure_at("acme")["ok"], setup.board_ok("acme")), (ok, ok))
+
+    def test_who_is_signed_in(self):
+        for tool, said, name in (("claude", '{"loggedIn": true, "email": "a@b.c"}', "a@b.c"), ("claude", "Logged in", None), ("gh", "sam\n", "sam"), ("gh", "\n", None), ("codex", "x", None)):
+            with mock.patch.object(setup.status, "sh", return_value=said):
+                self.assertEqual(setup.who(tool), name)
+
     def test_the_sign_in_opens_in_a_terminal(self):
         with mock.patch.object(setup.system, "open_terminal") as opened:
             setup.open_terminal("/x y/canopy.json", self.dir, "github")

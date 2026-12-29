@@ -307,7 +307,7 @@ export class Strip {
       this.offset = Math.max(Math.min(this.offset, at[i]), at[i] + widths[i] + GAP - room);
     }
     this.offset = Math.max(0, Math.min(this.offset, total - room));
-    const empty = shared("canopy.config")?.repos?.length === 0, note = this.error ?? (empty ? "Add your repositories to start" : !all.length ? "Reading worktrees…" : null);
+    const empty = shared("canopy.config")?.repos?.length === 0, note = this.error ?? (empty ? "Add your repositories to start" : all.length ? null : (shared("canopy.local")?.repos?.length ?? 0) < (shared("canopy.config")?.repos?.length ?? 1) ? "Reading worktrees…" : "No worktrees found");
     return div().id("canopy-strip").relative().size_full().overflow_hidden().bg(INK.header).border_b(1).border_color(t.input)
       .on_size_change((size, cx) => { this.width = zoomed(size).w; cx.notify(); })
       .on_scroll_wheel((e, cx) => { this.offset -= Math.abs(e.delta.x) > Math.abs(e.delta.y) ? e.delta.x : e.delta.y; cx.notify(); })

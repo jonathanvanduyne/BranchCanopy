@@ -1,13 +1,14 @@
 // The code island's right half: the picked file, open for editing, or its diff against the last commit.
 import { div } from "gpui-kit";
 import { Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
-import { checking, readTextFile, shared, theme, writeTextFile } from "herdr";
-import { RAINBOW, TINT } from "./colors.js";
-import { MARK, chip, drafts, frameColor, icon, keepDraft, mono, onMac, openFile, opened, press } from "./data.js";
+import { checking, readTextFile, setShared, shared, theme, window, writeTextFile } from "herdr";
+import { INK, RAINBOW, TINT } from "./colors.js";
+import { MARK, chip, current, drafts, frameColor, icon, keepDraft, mono, onMac, openFile, openSetup, opened, press, tool } from "./data.js";
 import { CodeEditor } from "./editor.js";
 import { git } from "./git.js";
 import { indentOf, stepOf } from "./indent.js";
 import { diffRows } from "./parse.js";
+import { progress, ready, steps } from "./start.js";
 import { colors, firstLineOf, highlightJob, highlightStep, langOf, renderLine } from "./syntax.js";
 
 const MAX_CHARS = 400000, MAX_ROWS = 4000;
@@ -18,8 +19,28 @@ export class Viewer {
     this.places = new Map(); // where each file was scrolled to, to come back to it
     this.editor = new CodeEditor(() => { this.unkept = this.unkept || Date.now(); });
     if (checking()) return;
-    cx.timer.every(200, cx => { this.sync(cx); if (this.unkept && Date.now() - this.unkept > 800) this.keep(); });
+    cx.timer.every(200, cx => { this.sync(cx); this.check(cx); if (this.unkept && Date.now() - this.unkept > 800) this.keep(); });
     cx.timer.every(40, cx => this.editor.follow(cx));
+  }
+
+  get open() { const repo = shared("canopy.git"); return repo ? opened(repo.root) : null; }
+  /** Without a file it shows the steps to get going, unless a worktree is chosen and nothing is known to be missing. */
+  get guiding() { const now = shared("canopy.setup"); return !this.open && !(current() && (!now || ready(now))); }
+  /** Asks how far the setup is: once, and while the guide is on screen again every half minute or when the settings change. The setup dialog tells it too. */
+  check(cx) {
+    const set = shared("canopy.config"), text = JSON.stringify(set);
+    if (this.looking || this.open || !set || window()?.active === false || (this.asked && (!this.guiding || (text === this.asked && Date.now() < this.next)))) return;
+    this.asked = text; this.looking = true;
+    const before = shared("canopy.setup");
+    cx.spawn(async cx => {
+      try {
+        const done = progress(await tool("setup.py", ["state"], 120000, { config: true }), shared("canopy.config"));
+        if (JSON.stringify(shared("canopy.setup")) === JSON.stringify(before) && JSON.stringify(before) !== JSON.stringify(done)) setShared("canopy.setup", done);
+        this.unsure = false;
+      } catch { this.unsure = true; }
+      finally { this.looking = false; this.next = Date.now() + 30000; }
+      cx.notify();
+    });
   }
 
   /** Loads when another file was picked, and again when the worktree changed under the shown one. */
@@ -191,10 +212,34 @@ export class Viewer {
       .child(icon("file-text", 26, t.input)).child(div().text_size(13).text_color(t.muted).child(title)).child(div().text_size(12).text_color(t.dim).child(body));
   }
 
+  /** Nothing is chosen yet, or something is missing: the steps that lead to a first task. */
+  guide(t) {
+    const now = shared("canopy.setup"), all = steps(now, shared("canopy.config")), fit = ready(now);
+    const link = (id, words) => press(div().id(id).text_size(12).text_color(t.accent).hover(s => s.opacity(0.8)).child(words), openSetup);
+    if (fit) return v_flex().flex_1().min_h(0).items_center().justify_center().gap(6).px(24).text_center()
+      .child(icon("circle-check", 26, t.done)).child(div().text_size(14).font_semibold().child("Ready to work"))
+      .child(div().max_w(340).text_size(12.5).line_height("18px").text_color(t.muted).child("Choose a card at the top. Its files, chat, ticket and pull request open here."))
+      .when(all.at(-1).state !== "done", el => el.child(link("guide-tickets", "Connect your tickets (optional)")));
+    const mark = s => s.state === "done" ? h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(11).bg(t.done + TINT.soft).child(icon("check", 13, t.done))
+      : s.state === "checking" && !this.unsure ? h_flex().flex_none().w(22).h(22).items_center().justify_center().child(icon("spinner", 13, t.dim).spin(900))
+      : h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(11).bg(INK.setup + TINT.soft).text_size(12).font_semibold().text_color(INK.setup).child(String(all.indexOf(s) + 1));
+    return v_flex().id("guide").flex_1().min_h(0).overflow_y_scroll().items_center().justify_center().p(24)
+      .child(v_flex().w_full().max_w(400).gap(18)
+        .child(v_flex().gap(4).child(div().text_size(16).font_semibold().child("Get started"))
+          .child(div().text_size(12.5).line_height("18px").text_color(t.muted).child(this.unsure && !now ? "What is signed in couldn't be checked. The setup shows why." : "BranchCanopy gives each branch its own files, chat, ticket and pull request.")))
+        .children(all.map(s => h_flex().items_start().gap(12).child(mark(s))
+          .child(v_flex().flex_1().min_w(0).gap(4)
+            .child(h_flex().min_h(22).gap(8).items_center().child(div().min_w(0).text_size(13).font_medium().text_color(s.state === "next" ? t.foreground : t.muted).child(s.title)).when(Boolean(s.optional), el => el.child(chip("Optional", t.dim, t))))
+            .when(s.state === "next", el => el.child(div().text_size(12).line_height("17px").text_color(t.muted).child(s.about))
+              .child(h_flex().pt(4).child(press(h_flex().id(`guide-${s.id}`).flex_none().h(30).px(14).items_center().rounded(8).bg(t.solid).text_color(t.solid_foreground).text_size(12.5).font_medium().hover(s => s.opacity(0.85)).child(s.action), openSetup)))))))
+        .when(this.unsure && !now, el => el.child(link("guide-setup", "Open the setup"))));
+  }
+
   render() {
     const t = theme(), repo = shared("canopy.git"), open = repo && opened(repo.root), f = open && repo.files.find(f => f.path === open.path);
     const root = v_flex().id("canopy-viewer").size_full().min_h(0).overflow_hidden().border_t(2).border_r(2).border_b(2).rounded_tr(10).rounded_br(10).border_color(frameColor(t)).text_color(t.foreground)
       .track_focus(this.keys).on_key_down((e, cx) => { if (e.keystroke === "cmd-s" || e.keystroke === "ctrl-s") { this.save(cx); cx.stop_propagation(); cx.notify(); } });
+    if (this.guiding) return root.child(this.guide(t));
     if (!open) return root.child(this.empty(t, "No file open", "Pick a file, a search result or a change on the left"));
     const at = open.path.lastIndexOf("/"), bar = this.full && this.bar(t);
     const mode = (id, label) => press(h_flex().id(`mode-${id}`).h(20).px(9).items_center().rounded(5).text_size(11.5).bg(open.mode === id ? t.selected : t.canvas).text_color(open.mode === id ? t.foreground : t.dim)

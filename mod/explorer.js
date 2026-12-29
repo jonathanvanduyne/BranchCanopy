@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { Input, InputState, Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { readdir } from "fs/promises";
 import { checking, setShared, shared, theme } from "herdr";
-import { MARK, drafts, frameColor, icon, onWindows, openFile, opened, press, script, zoomed } from "./data.js";
+import { MARK, drafts, frameColor, icon, nothingYet, onWindows, openFile, opened, press, script, zoomed } from "./data.js";
 import { Repo, git } from "./git.js";
 import { ancestors, find } from "./parse.js";
 import { parts } from "./pulls.js";
@@ -158,6 +158,7 @@ export class Explorer {
   }
 
   files(t, shown) {
+    if (!this.folder) return div().p(14).text_size(12).line_height("17px").text_color(t.muted).child(nothingYet());
     const changed = new Map((this.repo?.data?.files ?? []).map(f => [f.path, f.status])), above = new Set([...changed.keys()].flatMap(ancestors));
     const paint = path => t[MARK[changed.get(path)]] ?? t.foreground;
     const unsaved = drafts(), letter = path => h_flex().flex_none().gap(6).items_center().text_size(11).text_color(paint(path))
