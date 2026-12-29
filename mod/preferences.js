@@ -57,7 +57,7 @@ function colors(dialog, t) {
       })));
 }
 
-/** Which icons the cards have. */
+/** What the menu on a card offers. */
 function cards(dialog, t) {
   const on = prefers("card_icons");
   return h_flex().flex_wrap().gap(6).children(CARD_ICONS.map(id => dialog.pick(`icon-${id}`, ICONS[id][1], ICONS[id][0], t.accent, on.includes(id), t,
@@ -98,7 +98,7 @@ function codeSize(dialog, t) {
 
 export const lookTab = (dialog, t) => [
   colors(dialog, t),
-  group("Worktree cards", "The icon links you want on me", t, cards(dialog, t)),
+  group("Worktree cards", "What you want in the menu behind the three dots", t, cards(dialog, t)),
   group("Window", "", t,
     toggle(dialog, "colored_frames", "Frames in the worktree's color", "Shows at a glance which worktree you are in", t),
     toggle(dialog, "notes", "Sticky notes", "The little papers on a worktree's card", t),

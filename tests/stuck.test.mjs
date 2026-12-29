@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DEFAULTS } from "../mod/defaults.js";
-import { decide, isAside, pruned, signs, unseen } from "../mod/stuck.js";
+import { decide, isAside, pruned, signs } from "../mod/stuck.js";
 
 const NOW = Date.parse("2026-12-29T00:00:00Z"), DAYS = n => (NOW - n * 86400000) / 1000;
 const w = { path: "/w", branch: "AB-1-x", active: DAYS(1) };
@@ -26,20 +26,15 @@ test("stale is when nothing happened here nor on the pull request", () => {
   assert.deepEqual(find(null, [], old, { days: 0 }), []);
   assert.deepEqual(find(null, [], { path: "/w", branch: "x" }), []); // it isn't known when
 });
-test("setting aside counts for the branch you set aside", () => {
-  const kept = decide({}, w, true, []);
+test("On hold counts for the branch you put there, and nothing is left of it afterwards", () => {
+  const kept = decide({}, w, true);
   assert.ok(isAside(kept, w));
   assert.ok(!isAside(kept, { ...w, branch: "other" }));
-  assert.ok(!isAside(decide(kept, w, false, []), w));
+  assert.ok(!isAside(decide(kept, w, false), w));
   assert.ok(!isAside(undefined, w));
-});
-test("Keep covers what you saw, not what comes later", () => {
-  const [seen, later] = [{ id: "conflict" }, { id: "label:dnm" }], kept = decide({}, w, false, [seen]);
-  assert.deepEqual(unseen(kept, w, [seen, later]), [later]);
-  assert.deepEqual(unseen(kept, { ...w, branch: "other" }, [seen]), [seen]);
-  assert.deepEqual(unseen(undefined, w, [seen]), [seen]);
+  assert.deepEqual(decide(kept, w, false), {});
 });
 test("a new worktree in the same folder doesn't start out of sight", () => {
-  const kept = decide(decide({}, w, true, []), { path: "/v", branch: "b" }, true, []);
+  const kept = decide(decide({}, w, true), { path: "/v", branch: "b" }, true);
   assert.deepEqual(Object.keys(pruned(kept, [w])), ["/w"]);
 });

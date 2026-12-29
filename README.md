@@ -63,7 +63,7 @@ Then do it again with a second ticket. That is where it gets good.
 
 **09:40** A teammate comments on a pull request. You get a notification, and its card gets a badge. The comment is under `Unresolved comments`.
 
-**10:30** Before you push, you click the flask on the card. It runs only the tests that belong to what changed. One fails: `Ask to fix`, or click it to go to the line.
+**10:30** Before you push, you open the dots on the card and run the tests. It runs only the tests that belong to what changed. One fails: `Ask to fix`, or click it to go to the line.
 
 **11:00** The last request took a wrong turn. The clock above the chat puts the files back as they were before it.
 
@@ -89,7 +89,13 @@ Every frame has the color of the worktree you are in. Drag the gap between two i
 
 ### The cards
 
-Click one to go there. On it are small icons for its ticket, pull request, dev stack and tests, and the ends of its sticky notes.
+Click one to go there. On it are the ends of its sticky notes, and three dots for everything else:
+
+- **Open its ticket** or **its pull request** in the browser
+- **Run the app** and **run the tests**
+- **Move to On hold**: clears its card away until you need it again
+
+The arrows and `Enter` work in that menu, and so do the numbers. What is in it is your choice, in the settings under **Look**.
 
 | On a card | It means |
 |---|---|
@@ -97,18 +103,13 @@ Click one to go there. On it are small icons for its ticket, pull request, dev s
 | A number in the color of `Unresolved comments` | comments that wait for an answer |
 | A red number | both, added up. A comment that waits for your reply counts once |
 | A red dot | the AI tool asks you something |
-| A green server icon | this worktree's app is running |
+| Green dots | this worktree's app is running |
+| Red dots | its last tests failed |
 | A dashed card | your open pull request without a worktree here. A click checks it out |
 
 **Reviews**, at the right, lists teammates' pull requests that wait for a review, those that ask you by name first. A click checks one out, and the GitHub button beside it opens it in the browser. Work that isn't yours is silver, with an eye and its author's name, and committing and pushing are off there.
 
-**On hold**, the hand between it and `+ New Worktree`, is there when a worktree can't move on or you stopped working on it:
-
-- **Seem stuck**: a label like `do not merge` on the pull request, conflicts, a ticket that is blocked or on hold, or two weeks without any change. BranchCanopy only suggests: `Put on hold` takes the card out of the header, `Keep` leaves it there until something else comes up.
-- **On hold**: their cards are out of the header, and nothing else about them changes. Comments and questions still reach you, and a red number on the button says how many wait for your answer. Click one to go there, or press `Return to header`.
-- **Kept in the header**: those you said `Keep` to. Change your mind any time.
-
-Any other worktree can be put on hold too, with the `×` on its card.
+**On hold**, the hand between it and `+ New Worktree`, is there once you put a worktree on hold. The number is how many there are, and it is red while somebody waits for your answer in one. Their cards are out of the header, and nothing else about them changes. The list tells what holds each one up, if anything does: a label like `do not merge`, conflicts, a blocked ticket, or two weeks without any change. Click one to go there, or `Return to header` to have its card back.
 
 ### Updates
 
@@ -141,7 +142,7 @@ Click into a file and type. `⌘S` or `Ctrl+S` saves. If the AI changed the same
 
 ### Tests
 
-The flask on a card runs the tests for what changed in that worktree. The first time, it suggests commands from the project's own files, for JavaScript and TypeScript, Python, Go, Rust, Ruby, PHP, Java, .NET, Elixir, Swift or Dart. Check them and save: **nothing runs before you say so**. `Other options` runs everything, shows the full output or changes the commands.
+`Run the tests` in the menu on a card runs those that belong to what changed in that worktree. The first time, it suggests commands from the project's own files, for JavaScript and TypeScript, Python, Go, Rust, Ruby, PHP, Java, .NET, Elixir, Swift or Dart. Check them and save: **nothing runs before you say so**. `Other options` runs everything, shows the full output or changes the commands.
 
 They are saved for every worktree of the repository, and can be written by hand:
 
@@ -196,7 +197,7 @@ The `×` on a card first shows what would go and what stays. Uncommitted files n
 
 ### Dev stacks
 
-Every worktree can run the app on a port of its own, so you can compare two branches side by side. Click the server icon on a card: it suggests commands from the project's own files (package.json, Taskfile, Makefile, justfile, `bin/dev`, manage.py, Docker Compose, Cargo, Go). Check them, change what isn't right, and start. They are saved for every worktree of that repository, and can also be written in the settings file:
+Every worktree can run the app on a port of its own, so you can compare two branches side by side. Choose `Run the app here` in the menu on a card: it suggests commands from the project's own files (package.json, Taskfile, Makefile, justfile, `bin/dev`, manage.py, Docker Compose, Cargo, Go). Check them, change what isn't right, and start. They are saved for every worktree of that repository, and can also be written in the settings file:
 
 ```json
 "stacks": {
@@ -209,7 +210,7 @@ Every worktree can run the app on a port of its own, so you can compare two bran
 }
 ```
 
-Only `start` is needed. `setup` runs once per worktree. The commands run in the worktree with `CANOPY_PORT` (from 4100, ten apart, always the same for a worktree), `CANOPY_NAME` (a name for containers) and `CANOPY_MAIN` (the main checkout, to copy an `.env` from). The server icon is green while the app answers.
+Only `start` is needed. `setup` runs once per worktree. The commands run in the worktree with `CANOPY_PORT` (from 4100, ten apart, always the same for a worktree), `CANOPY_NAME` (a name for containers) and `CANOPY_MAIN` (the main checkout, to copy an `.env` from). The dots on the card are green while the app answers.
 
 It runs in a tab named “Dev stack”. Ctrl+C there, or closing the tab, ends it and then runs `stop`. The `×` on any tab of the chat island ends what runs in it before the tab closes. Closing the dialog leaves it running.
 
@@ -240,7 +241,7 @@ Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` 
 | `stacks`, `tests` | how to start and how to test each repository |
 | `theme` | `"proton"`, `"light"` or `"dark"` |
 | `palette` | your own colors on top of it, as the Look tab saves them |
-| `card_icons` | which of `"ticket"`, `"pull"`, `"stack"` and `"tests"` the cards show |
+| `card_icons` | which of `"ticket"`, `"pull"`, `"stack"` and `"tests"` the menu on a card has |
 | `colored_frames` | frames in the worktree's color (true) |
 | `notes`, `note_font` | sticky notes (true), and their font: `handwritten` (default), `app`, `comic`, `arial`, `verdana`, `georgia`, `times` or `courier` |
 | `code_size`, `indent_rainbow` | text size (11) and colored indentation (true) in the editor |
@@ -249,7 +250,7 @@ Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` 
 | `notify_bots`, `notify_claude`, `notify_checks` | alerts for comments by bots (false), for the AI tool (true), for failing checks (true) |
 | `review_bots` | also list pull requests by bots under Reviews (false) |
 | `stuck_labels` | labels that hold a pull request up (`"do not merge"`, `"dnm"`, `"blocked"`, `"on hold"`). Capitals and dashes don't matter |
-| `stale_days` | days without any change until a worktree seems stuck (14; 0 turns it off) |
+| `stale_days` | days without any change that the On hold list tells you about (14; 0 turns it off) |
 | `skills_hidden`, `skill_groups_hidden` | what the Skills list leaves out: skills by what runs them, like `"/release"`, and groups (`"repo"`, `"own"`, `"other"`, `"more"`) |
 | `poll_seconds` | how often the code host is asked (60) |
 | `jira_minutes` | how often tickets are read through Claude without a token (15; at least 5) |

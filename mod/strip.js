@@ -5,19 +5,20 @@ import * as herdr from "herdr";
 import { agents, checking, notify, playSound, readTextFile, run, setShared, shared, theme, window, writeTextFile } from "herdr";
 import { INK, TINT } from "./colors.js";
 import {
-  CONFIG, EYE, HERE, agentName, asideOf, assignColors, busy, calls, closeX, colorOf, current, hostName, icon, job, keepOwners, keepTheme, keptOf, needsOf, newSigns, nextColor, newWorktree, onMac, onWindows, openOn, openReviews, openSetup, openStack, openStuck, openTests, openUrl, openWorktree, ownerOf, prefers, press, prOf, prs,
-  removeWorktree, reviews, spaceOf, stackOf, stateOf, testsOf, ticketName, ticketOf, ticketUrl, tidyAside, tool, tracker, trackerName, worktrees, zoomed,
+  CONFIG, EYE, HERE, agentName, asideOf, assignColors, busy, calls, closeX, colorOf, current, icon, job, keepOwners, keepTheme, needsOf, newWorktree, nextColor, onMac, onWindows, openMenu, openOn, openReviews, openSetup, openStuck, openUrl, openWorktree, ownerOf, prefers, press, prOf, prs, removeWorktree, reviews, spaceOf, stateOf, testsOf, ticketOf, tidyAside, tool, tracker, worktrees, zoomed,
 } from "./data.js";
+import { hint } from "./choices.js";
 import { Jobs } from "./jobs.js";
+import { about } from "./menu.js";
 import { mergeLook } from "./look.js";
 import { noteRoom, noteTabs } from "./notes.js";
 import { Requests } from "./past.js";
 import { ticketMinutes } from "./start.js";
-import { stackState, stackTab, stackTool } from "./stack.js";
+import { stackTool } from "./stack.js";
 import { testTool } from "./tests.js";
 import { testState } from "./todo.js";
 
-const LIGHTS = 84, BUTTON = 34, GAP = 8, CARD = 32, TOP = 8, PLUS = 132, ASKED = 104, STUCK = 108, GEAR = 30, LEAST = 190, MOST = 440; // LIGHTS clears the Mac's window buttons
+const LIGHTS = 84, BUTTON = 34, GAP = 8, CARD = 32, TOP = 8, PLUS = 132, ASKED = 104, STUCK = 92, GEAR = 30, LEAST = 190, MOST = 440; // LIGHTS clears the Mac's window buttons
 const STATUS = { working: "working", blocked: "blocked", done: "done", idle: "idle" };
 
 const short = text => text.length > 160 ? text.slice(0, 160).replace(/\s+\S*$/, "") + "…" : text;
@@ -269,60 +270,39 @@ export class Strip {
     return div().absolute().left(x).top(TOP).w(width).h(CARD).opacity(faded ? 0.4 : 1).child(card).when(alert, el => el.child(this.dot(count, color, t)));
   }
 
-  /** What a card's badge has icons for, without those you took off in the settings. */
-  marks(w) {
-    const on = prefers("card_icons"), has = (id, what) => on.includes(id) ? what : null;
-    return { links: has("ticket", w.tickets) ?? [], pull: has("pull", prOf(w)), stack: has("stack", stackOf(w)), tests: on.includes("tests") };
-  }
-  /** A worktree's dev stack: green while it serves the app. A click opens its controls. */
-  stack(w, t) {
-    const s = stackOf(w);
-    if (!s) return null;
-    const [words, tone] = stackState(s, stackTab(w)), lit = tone === "done" ? t.done : null;
-    return this.mark(`stack-${w.path}`, icon("server", 11, lit ?? colorOf(w)), lit, colorOf(w), `Dev stack: ${words}`, () => openStack(w));
-  }
-
-  /** The mark of the last test run, quiet when the files changed since. The selected card always has it: it is the way to the tests. */
-  test(w, t, selected) {
-    const r = testsOf(w);
-    if (!r) return selected ? this.mark(`tests-${w.path}`, icon("mods/canopy/flask.svg", 11, colorOf(w)), null, colorOf(w), "Run this branch's tests", () => openTests(w)) : null;
-    const [words, tone] = testState(r, w.stamp), color = tone === "dim" ? colorOf(w) : t[tone];
-    return this.mark(`tests-${w.path}`, r.running ? icon("spinner", 11, color).spin(900) : icon("mods/canopy/flask.svg", 11, color), tone === "dim" ? null : color, colorOf(w), `Tests: ${words}`, () => openTests(w));
-  }
-  /** A small icon in a card's badge. `lit` is the color it stands out in, or null. */
-  mark(id, drawn, lit, color, tip, fn) {
-    return press(h_flex().id(id).flex_none().w(16).h(16).items_center().justify_center().rounded(4).when(Boolean(lit), el => el.bg(lit + TINT.soft)).hover(s => s.bg((lit ?? color) + TINT.strong)).tooltip(tip).child(drawn), (_e, cx) => { cx.stop_propagation(); fn(cx); });
+  /** The three dots at the end of a card's badge: everything else you can do with the worktree. They spread under the pointer, and take the color of what is going on. */
+  dots(w, x, color) {
+    const what = about(w), told = hint(what), t = theme(), tone = told ? t[told[0]] : color;
+    return press(h_flex().id(`menu-${w.path}`).flex_none().w(26).h(17).gap(2.5).items_center().justify_center().rounded(6).when(Boolean(told), el => el.bg(tone + TINT.soft)).hover(s => s.bg(tone + TINT.strong).gap(4.5)).tooltip([...(told ? [told[1]] : []), "Everything else for this worktree"].join("\n")),
+      (_e, cx) => { cx.stop_propagation(); openMenu(w, x); })
+      .children(what.tests?.running ? [icon("spinner", 11, tone).spin(900)] : [0, 1, 2].map(() => div().flex_none().w(3.5).h(3.5).rounded(2).bg(tone)));
   }
 
   /** How wide a card would like to be: its branch name in full, next to what else it shows. */
-  want(branch, links, pr, rest) {
-    return Math.max(LEAST, Math.min(MOST, 46 + (branch?.length ?? 13) * 6.7 + links * 18 + (pr ? 48 + stateOf(pr)[0].length * 6 + String(pr.number).length * 6 : 0) + rest));
+  want(branch, pr, rest) {
+    return Math.max(LEAST, Math.min(MOST, 46 + (branch?.length ?? 13) * 6.7 + (pr ? 48 + stateOf(pr)[0].length * 6 + String(pr.number).length * 6 : 0) + rest));
   }
 
-  /** One row: the branch name as a badge in the worktree's color, with small buttons for its ticket, pull request and dev stack, then its uncommitted files. */
+  /** One row: the branch name as a badge in the worktree's color, with the dots that open its menu, then its uncommitted files. */
   card(w, x, width, selected, t) {
-    const color = colorOf(w), owner = ownerOf(w), tickets = w.tickets ?? [], pr = prOf(w), has = openOn(pr, tickets, t), marks = this.marks(w), stack = marks.stack && this.stack(w, t), test = marks.tests && this.test(w, t, selected), notes = noteTabs(w, selected, t), space = spaceOf(w), status = STATUS[space?.status];
+    const color = colorOf(w), owner = ownerOf(w), tickets = w.tickets ?? [], pr = prOf(w), has = openOn(pr, tickets, t), notes = noteTabs(w, selected, t), space = spaceOf(w), status = STATUS[space?.status];
     const now = busy() ? job() : null, mine = Boolean(now) && (now.path === w.path || (now.kind === "create" && now.repo === w.repo && now.branch === w.branch)), alert = has.count > 0 || status === "blocked";
     const doing = mine ? (now.kind === "remove" ? "Removing" : "Opening") : status === "working" ? `${agentName()} is working` : null;
     const about = [w.branch, owner && `${owner}'s work, here for your review`, ...tickets.map(k => ticketOf(k)?.summary), pr && `#${pr.number} ${stateOf(pr)[0]}`, w.path, has.words, doing, status === "blocked" ? `${agentName()} is asking you something` : null].filter(Boolean).join("\n");
     return this.place(x, width, has, alert, now && !mine, t, press(h_flex().id(`wt-${w.path}`).size_full().pl(5).pr(6).gap(6).items_center().rounded(9).overflow_hidden()
       .bg(selected ? color + TINT.soft : t.background).when(selected, el => el.border_2().border_color(color)).when(!selected, el => el.border_1().border_color(t.input)).when(Boolean(owner), el => el.border_dashed())
       .when(!now, el => el.hover(s => s.bg(selected ? color + TINT.medium : t.hover))).tooltip(about), () => this.select(w))
-      .child(h_flex().min_w(0).flex_shrink_1().h(21).pl(7).pr(marks.links.length || marks.pull || stack || test ? 3 : 8).gap(6).items_center().rounded(6).overflow_hidden().bg(color + (selected ? TINT.strong : TINT.soft))
+      .child(h_flex().min_w(0).flex_shrink_1().h(21).pl(7).pr(2).gap(6).items_center().rounded(6).overflow_hidden().bg(color + (selected ? TINT.strong : TINT.soft))
         .child(doing ? icon("spinner", 11, color).spin(900) : owner ? icon(EYE, 12, color) : press(div().id(`swatch-${w.path}`).w(9).h(9).flex_none().rounded(5).bg(color).tooltip("Change color"), (_e, cx) => {
           cx.stop_propagation();
           setShared("canopy.colors", { ...shared("canopy.colors"), [w.path]: nextColor(w) });
         }))
         .child(div().min_w(0).flex_shrink_1().truncate().text_size(12.5).font_semibold().text_color(selected ? t.foreground : color).child(w.main && (shared("canopy.local")?.repos ?? []).length > 1 ? `${w.repo.split("/").pop()} ${w.branch ?? ""}` : w.branch ?? "detached HEAD"))
-        .children(marks.links.map(key => press(h_flex().id(`ticket-${w.path}-${key}`).flex_none().w(16).h(16).items_center().justify_center().rounded(4).hover(s => s.bg(color + TINT.strong))
-          .tooltip(`${ticketName(key)} ${ticketOf(key)?.summary ?? ""}\nOpen in ${trackerName()}`).child(icon("mods/canopy/external.svg", 11, color)), (_e, cx) => { cx.stop_propagation(); openUrl(cx, ticketUrl(key)); })))
-        .when(Boolean(marks.pull), el => el.child(press(h_flex().id(`pr-${w.path}`).flex_none().w(16).h(16).items_center().justify_center().rounded(4).hover(s => s.bg(color + TINT.strong))
-          .tooltip(`#${pr.number} ${pr.title}\n${stateOf(pr)[0]}\nOpen on ${hostName(w.repo)}`).child(icon("mods/canopy/pull-request.svg", 11, color)), (_e, cx) => { cx.stop_propagation(); openUrl(cx, pr.url); })))
-        .when(Boolean(stack), el => el.child(stack)).when(Boolean(test), el => el.child(test)))
+        .child(this.dots(w, x + this.left, color)))
       .when(Boolean(owner), el => el.child(div().flex_none().max_w(110).truncate().text_size(11).text_color(INK.review).child(owner)))
       .children(notes ? [notes] : []).child(div().flex_1())
       .when(w.dirty > 0, el => el.child(div().flex_none().text_size(10.5).text_color(t.working).child(`±${w.dirty}`)))
-      .child(closeX(`remove-${w.path}`, 17, w.main ? "Done with this branch, or put it on hold…" : "Remove this worktree, or put it on hold…", t, () => removeWorktree(w))));
+      .child(closeX(`remove-${w.path}`, 17, w.main ? "Done with this branch…" : "Remove this worktree…", t, () => removeWorktree(w))));
   }
 
   /** One of your open pull requests that isn't checked out: a click makes its worktree. */
@@ -352,11 +332,12 @@ export class Strip {
   render() {
     const buttons = Boolean(window()?.buttons), LEFT = onMac() ? LIGHTS : 10, side = buttons ? 3 * BUTTON : 0;
     const t = theme(), every = worktrees(), sel = current(every), here = every.filter(w => !asideOf(w) || w.path === sel?.path), all = [...here.filter(w => !ownerOf(w)), ...here.filter(ownerOf)],
-      aside = every.filter(asideOf), stuck = every.filter(w => newSigns(w).length), away = aside.length + stuck.length, calling = aside.filter(calls).length, kept = every.filter(keptOf), hold = away || kept.length, [tone, fill, over, line] = away ? [INK.hold, INK.holdFill, INK.holdOver, INK.holdLine] : [t.dim, t.dim + TINT.soft, t.dim + TINT.medium, t.dim + TINT.line], asked = reviews().length, yours = reviews().filter(r => r.yours).length, repo = shared("canopy.local")?.repos?.[0]?.path;
+      aside = every.filter(asideOf), hold = aside.length, calling = aside.filter(calls).length, asked = reviews().length, yours = reviews().filter(r => r.yours).length, repo = shared("canopy.local")?.repos?.[0]?.path;
     const now = busy() ? job() : null, coming = now?.kind === "create" && !every.some(w => w.repo === now.repo && w.branch === now.branch) ? now : null;
     const loose = prs().filter(p => p.mine !== false && !every.some(w => w.repo === p.repo && w.branch === p.branch) && !(coming?.repo === p.repo && coming.branch === p.branch));
     const room = this.width - side - LEFT - PLUS - GEAR - GAP - (asked ? ASKED + GAP : 0) - (hold ? STUCK + GAP : 0) - 10 - GAP;
-    const wants = [...all.map(w => [w, this.marks(w)]).map(([w, m]) => this.want(w.branch, m.links.length + (m.pull ? 1 : 0), null, 24 + noteRoom(w) + (w.dirty > 0 ? 28 : 0) + (m.stack ? 24 : 0) + (m.tests && testsOf(w) ? 24 : 0) + (ownerOf(w) ? Math.min(110, ownerOf(w).length * 6.2) + 6 : 0))), ...loose.map(p => Math.min(300, this.want(p.branch, 0, p, 0))), ...(coming ? [this.want(coming.branch, 0, null, 0)] : [])];
+    const wants = [...all.map(w => this.want(w.branch, null, 46 + noteRoom(w) + (w.dirty > 0 ? 28 : 0) + (ownerOf(w) ? Math.min(110, ownerOf(w).length * 6.2) + 6 : 0))), ...loose.map(p => Math.min(300, this.want(p.branch, p, 0))), ...(coming ? [this.want(coming.branch, null, 0)] : [])];
+    this.left = LEFT;
     const share = Math.min(1, (room - wants.length * GAP) / wants.reduce((sum, w) => sum + w, 0)), widths = wants.map(w => Math.max(LEAST, w * share)); // too many: all get narrower, then the row scrolls
     const at = widths.map((_, n) => widths.slice(0, n).reduce((sum, w) => sum + w + GAP, 0)), total = widths.reduce((sum, w) => sum + w + GAP, 0);
     const i = all.findIndex(w => w.path === sel?.path);
@@ -380,10 +361,10 @@ export class Strip {
         .child(icon(EYE, 13, INK.review)).child(`Reviews ${asked}`), () => openReviews())
         .when(yours > 0, el => el.child(div().absolute().top(-6).right(-5).min_w(15).h(15).px(4).rounded(8).bg(t.solid).text_size(9.5).line_height("15px").font_semibold().text_center().text_color(t.solid_foreground).child(String(yours))))))
       .when(hold > 0, el => el.child(press(h_flex().id("stuck").absolute().right(side + 10 + GEAR + GAP + PLUS + GAP).top(TOP).w(STUCK).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
-        .bg(fill).border_1().border_color(line).text_size(12).font_medium().text_color(tone).hover(s => s.bg(over))
-        .tooltip([aside.length && `${aside.length} on hold`, stuck.length && `${stuck.length} that ${stuck.length === 1 ? "seems" : "seem"} stuck: your call`, kept.length && `${kept.length} you kept in the header`, calling && `${calling} on hold ${calling === 1 ? "waits" : "wait"} for your answer`].filter(Boolean).join("\n"))
-        .child(icon("mods/canopy/hand.svg", 14, tone)).child(away ? `On hold ${away}` : "On hold"), () => openStuck())
-        .when(calling > 0, el => el.child(this.dot(calling, t.blocked, t)))))
+        .bg(INK.holdFill).border_1().border_color(INK.holdLine).text_size(12).font_medium().text_color(INK.hold).hover(s => s.bg(INK.holdOver))
+        .tooltip([`${hold} ${hold === 1 ? "worktree" : "worktrees"} on hold`, calling && `${calling} of them ${calling === 1 ? "waits" : "wait"} for your answer`].filter(Boolean).join("\n"))
+        .child(icon("mods/canopy/hand.svg", 14, INK.hold)).child("On hold"), () => openStuck())
+        .child(this.dot(hold, calling ? t.blocked : INK.hold, t))))
       .when(Boolean(repo), el => el.child(press(h_flex().id("wt-new").absolute().right(side + 10 + GEAR + GAP).top(TOP).w(PLUS).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
         .bg(t.done + TINT.soft).border_1().border_color(t.done + TINT.line).text_size(12).font_medium().text_color(t.done).hover(s => s.bg(t.done + TINT.medium)).tooltip(tracker() === "none" ? "Say what you want to do, and it gets a branch and a folder of its own" : "From a ticket, or from your own words")
         .child(icon("plus", 14, t.done)).child("New Worktree"), () => newWorktree(sel?.repo ?? repo))))

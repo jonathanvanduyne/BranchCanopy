@@ -1,4 +1,4 @@
-// Worktrees that can't move on, and those you set aside. Without Herdr's modules, so that Node can test it.
+// The worktrees you put on hold, and what holds them up. Without Herdr's modules, so that Node can test it.
 import { ticketName } from "./pulls.js";
 
 const DAY = 86400000;
@@ -22,14 +22,12 @@ export function signs(w, pr, tickets, { labels = [], days = 0, now = Date.now(),
   return out;
 }
 
-/** What you decided about a worktree, from `kept` ({path: {branch, aside, seen}}): true when it is set aside. Another branch in the same folder is other work, and starts anew. */
+/** Is a worktree on hold, by `kept` ({path: {branch, aside}})? Another branch in the same folder is other work, and starts anew. */
 export const isAside = (kept, w) => Boolean(kept?.[w.path]?.aside && kept[w.path].branch === w.branch);
-/** The signs you haven't seen yet. Saying that a worktree stays covers the ones it had then, not what comes later. */
-export function unseen(kept, w, found) {
-  const mine = kept?.[w.path];
-  return mine && mine.branch === w.branch ? found.filter(s => !mine.seen.includes(s.id)) : found;
+/** `kept` with a worktree put on hold, or taken off it. */
+export function decide(kept, w, aside) {
+  const { [w.path]: _before, ...rest } = kept ?? {};
+  return aside ? { ...rest, [w.path]: { branch: w.branch, aside } } : rest;
 }
-/** `kept` with your decision about one worktree. */
-export const decide = (kept, w, aside, found) => ({ ...(kept ?? {}), [w.path]: { branch: w.branch, aside, seen: found.map(s => s.id) } });
 /** `kept` without the worktrees that are gone: a new one in the same folder must not start out of sight. */
 export const pruned = (kept, all) => Object.fromEntries(Object.entries(kept ?? {}).filter(([path, k]) => all.some(w => w.path === path && w.branch === k.branch)));

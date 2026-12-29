@@ -1,7 +1,7 @@
 // The preferences and what each is until you change it. config.default.json says the same to whoever edits the file by hand
 // (tests/preferences.test.mjs compares them), and setup.py checks what gets saved. Without imports, so that Node can test it.
 
-/** The icons a worktree's card can have, in their order. */
+/** What the menu on a worktree's card can have besides On hold, in its order. */
 export const CARD_ICONS = ["ticket", "pull", "stack", "tests"];
 
 /** The fonts a sticky note can have: what the settings call each, and its family. Those without one depend on the computer (data.js). */

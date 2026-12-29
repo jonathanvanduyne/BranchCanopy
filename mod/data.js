@@ -1,7 +1,7 @@
 // What the parts of BranchCanopy share: which worktree is shown, its color, its pull request, and small drawing helpers.
 import { svg } from "gpui-kit";
 import { Popover, h_flex, v_flex } from "gpui-base";
-import { appHome, exec, notify, openOverlay, panes, readTextFile, settings, setShared, shared, spaces, window, writeTextFile } from "herdr";
+import { appHome, exec, notify, openOverlay, panes, readTextFile, run, settings, setShared, shared, spaces, window, writeTextFile } from "herdr";
 import { INK, TINT, themeOf } from "./colors.js";
 import { DEFAULTS, NOTE_FONTS } from "./defaults.js";
 import { withError } from "./mistakes.js";
@@ -9,7 +9,7 @@ import { themeWith, worktreeColors } from "./palette.js";
 import { ago, checksOf, forGitSh, holding, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "./pulls.js";
 import { PYTHON, SH } from "./runtime.js";
 import { trackerOf } from "./start.js";
-import { decide, isAside, pruned, signs, unseen } from "./stuck.js";
+import { decide, isAside, pruned, signs } from "./stuck.js";
 import { openIn } from "./todo.js";
 
 export { ago, checksOf, holding, prPage, programName, reviewOf, stateOf, ticketName };
@@ -134,13 +134,16 @@ export function signsOf(w) {
   const pr = prOf(w), tickets = [...new Set([...(w.tickets ?? []), ...(pr?.tickets ?? [])])].map(k => [k, ticketOf(k)]).filter(([, k]) => k);
   return signs(w, pr, tickets, { labels: prefers("stuck_labels"), days: prefers("stale_days"), ticketUrl });
 }
-/** Is it out of the header? It is only there that this makes a difference: everything else still works on it, and still tells you. */
+/** Is it on hold? That only takes its card out of the header: everything else still works on it, and still tells you. */
 export const asideOf = w => isAside(shared("canopy.aside"), w);
-/** The signs that make BranchCanopy suggest to set a worktree aside: those you didn't say "Keep" to. */
-export const newSigns = w => asideOf(w) ? [] : unseen(shared("canopy.aside"), w, signsOf(w));
-/** The ones you said "Keep" to while something holds them up: you may still change your mind. */
-export const keptOf = w => !asideOf(w) && signsOf(w).length > 0 && !newSigns(w).length;
-export const setAside = (w, aside) => setShared("canopy.aside", decide(shared("canopy.aside"), w, aside, signsOf(w)));
+export const setAside = (w, aside) => setShared("canopy.aside", decide(shared("canopy.aside"), w, aside));
+/** Puts a worktree on hold. If you are in it, the window goes to another one that is open: the card of the one you are in always shows. */
+export function hold(w) {
+  const all = worktrees(), here = current(all)?.path === w.path;
+  setAside(w, true);
+  const next = here && all.filter(o => o.path !== w.path && !asideOf(o)).map(o => spaceOf(o, all)).find(Boolean);
+  if (next) run("space.select", { id: next.id });
+}
 /** After a look at the worktrees. When a repository couldn't be read, its worktrees aren't gone. */
 export function tidyAside() {
   const kept = shared("canopy.aside"), repos = shared("canopy.local")?.repos ?? [];
@@ -186,6 +189,8 @@ export const openPast = w => openOverlay({ mod: "canopy", kind: "dialog", frame:
 /** The skills and commands that a worktree's chat can run. */
 export const openSkills = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 640, height: 680, props: { part: "skills", path: w.path } });
 
+/** The menu of a card. `x`: where the card starts. It lies over the whole window, like the notes, and closes with a click anywhere else. */
+export const openMenu = (w, x) => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 1, height: 1, props: { part: "menu", path: w.path, x } });
 export const openStuck = () => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 680, height: 600, props: { part: "stuck" } });
 export const openReviews = () => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 760, height: 560, props: { part: "reviews" } });
 
