@@ -133,4 +133,4 @@ Tests: `python3 tests/run.py` and, with Node 22 or later, `node --test tests/*.m
 
 ## License
 
-MIT. BranchCanopy began as a layout in [herdr-corgi](https://github.com/saefty/herdr-corgi) by saefty and still uses parts of it.
+MIT, see [LICENSE](LICENSE).
