@@ -72,6 +72,26 @@ class Create(unittest.TestCase):
         self.assertIn("AB-1-a", self.git("branch", cwd=os.path.join(self.base, "origin.git")))
         self.assertEqual(worktree.create(self.repo, "AB-1-a", os.path.join(self.base, "wt")), first)
 
+    def test_a_branch_that_was_here_already_gets_what_is_new(self):
+        commit = lambda words, cwd: self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", words, cwd=cwd)
+        for branch in ("old", "both"):
+            self.git("branch", branch, "main")
+            self.git("push", "-q", "origin", branch)
+        other = self.base + "/other"
+        self.git("clone", "-q", self.base + "/origin.git", other)
+        for branch in ("old", "both"):
+            self.git("switch", "-q", branch, cwd=other)
+            commit("theirs", other)
+            self.git("push", "-q", cwd=other)
+        got = worktree.create(self.repo, "old", os.path.join(self.base, "wt"), existing=True)
+        self.assertEqual((self.git("log", "-1", "--format=%s", cwd=got["path"]).strip(), got["behind"]), ("theirs", None))
+        self.git("switch", "-q", "both")
+        commit("mine", self.repo)
+        self.git("switch", "-q", "main")
+        got = worktree.create(self.repo, "both", os.path.join(self.base, "wt"), existing=True)
+        self.assertEqual(self.git("log", "-1", "--format=%s", cwd=got["path"]).strip(), "mine", "commits of your own stay as they are")
+        self.assertIn("1 commit on the remote is missing in it, and 1 commit is only here", got["behind"])
+
     def test_the_path_is_the_one_git_lists(self):
         there = os.path.join(self.base, "Trees")
         os.mkdir(there)

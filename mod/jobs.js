@@ -58,6 +58,7 @@ export class Jobs {
       await this.reread(cx);
       throw Object.assign(new Error(`The worktree is ready, but the branch isn't pushed yet: ${made.error}`), { made: made.path });
     }
+    if (made.behind) notify({ title: `${j.branch} isn't up to date`, body: made.behind, level: "warning", timeout: 20000 });
     await this.open({ ...j, path: made.path }, cx);
   }
 
