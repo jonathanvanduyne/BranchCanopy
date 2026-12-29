@@ -1,0 +1,18 @@
+# Contributing
+
+Bugs and ideas: open an issue. For a bug, add your system, the AI tool and the code host, and leave out tokens and anything private. A security problem goes through [SECURITY.md](SECURITY.md) instead.
+
+## A change
+
+1. Branch from `main`, or from your fork. `main` only changes through a pull request.
+2. Install your version to try it: `./install.sh`, on Windows `python install.py`.
+3. Run the tests: `python3 tests/run.py` and, with Node 22 or later, `node --test tests/*.mjs`. Some are skipped without Herdr: the README says how to get it for them.
+4. Open a pull request that says what changes for the person using it. GitHub runs the tests on macOS, Linux and Windows.
+
+For something large, open an issue first.
+
+## What the tests insist on
+
+- Every color has a name, in `theme.json` or `mod/colors.js`.
+- What differs between macOS, Linux and Windows is in `mod/system.py`.
+- Python programs are started through `mod/system.py`, and text files are read and written as UTF-8.

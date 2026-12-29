@@ -296,4 +296,4 @@ Two rules that the tests check:
 
 ## License
 
-MIT. BranchCanopy began as a layout in [herdr-corgi](https://github.com/saefty/herdr-corgi) by saefty and still uses parts of it.
+MIT, see [LICENSE](LICENSE).
