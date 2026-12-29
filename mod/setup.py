@@ -2,7 +2,8 @@
 """BranchCanopy's setup: `setup.py <mode> <config.json> <state dir> [...]`. Python 3.9 stdlib only.
 
 state              prints what is set up and signed in; asks nobody but the tools themselves
-add <path>         adds the repository a folder is in
+find <path>        prints the repositories in and under a folder that aren't on the list yet; changes nothing
+add <path>…        adds the repository each folder is in
 drop <path>        takes a repository off the list; nothing on disk changes
 set <key> <json>   changes "agent", "tickets", "jira.site" or "azure.project"
 open <what>        opens a terminal window with `connect`, for one of: claude, codex, gemini, github, azure, jira
@@ -20,6 +21,7 @@ import sys
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -35,6 +37,9 @@ TOOLS = {  # command: (name, ways to install it, its page)
     "gh": ("GitHub CLI", (("brew", "install", "gh"), ("winget", "install", "--id", "GitHub.cli", "-e")), "https://cli.github.com"),
 }
 AGENTS = ("claude", "codex", "gemini")
+DEEP = 4  # how many folders down `find` looks: workspace/group/team/repository
+SECONDS = 8  # and for how long, should somebody choose a whole disk
+SKIP = {"node_modules", "vendor", "venv", "__pycache__", "AppData", "Library"}  # besides folders with a dot in front
 
 
 def write(path, cfg):
@@ -127,11 +132,56 @@ def main_checkout(folder):
         out = status.sh(["git", "worktree", "list", "--porcelain"], folder)
     except (RuntimeError, OSError):
         raise SystemExit(f"{os.path.basename(system.tidy(folder).rstrip('/'))} isn't a git repository")
-    return out.split("\n", 1)[0][len("worktree "):]
+    main = out.split("\n", 1)[0][len("worktree "):]
+    if "/.git/modules/" in main:  # git names its own folder there, not the one with the files
+        raise SystemExit(f"{os.path.basename(system.tidy(folder).rstrip('/'))} is a submodule, and BranchCanopy can't work in those. Clone that repository on its own and add the clone.")
+    return main
+
+
+def under(folder):
+    """(clones under a folder, whether it got to look everywhere). The nearest come first. Worktrees and submodules have a file named .git, clones a folder."""
+    found, level, end, late = [], [folder], time.monotonic() + SECONDS, False
+    for _ in range(DEEP):
+        below = []
+        for at in level:
+            late = time.monotonic() > end
+            if late:
+                break
+            try:
+                with os.scandir(at) as entries:
+                    below += sorted(system.tidy(e.path) for e in entries if not e.name.startswith(".") and e.name not in SKIP and e.is_dir(follow_symlinks=False))
+            except OSError:
+                pass  # not yours to read
+        found += [p for p in below if os.path.isfile(p + "/.git/HEAD")]
+        level = below
+        if late:
+            break
+    return found, not late
+
+
+def find(cfg, folder):
+    """{folder, repos: [{path, name, host, slug}], all}: what `add` could add here. `name`: where it is in the folder. `all`: whether it looked everywhere."""
+    folder = system.tidy(folder)
+    folder = folder if os.path.dirname(folder) == folder else folder.rstrip("/")  # a whole disk keeps its /
+    paths, everywhere = under(folder)
+    try:
+        paths.insert(0, main_checkout(folder))
+    except SystemExit:
+        if not paths:
+            raise
+    have = known(cfg)
+    paths = [p for p in dict.fromkeys(paths) if os.path.realpath(p) not in have]
+    places = system.together([partial(status.place_of, p) for p in paths])
+    return {"folder": os.path.basename(folder) or folder, "all": everywhere, "repos": [
+        {"path": p, "name": p[len(folder) + 1:] if p.startswith(folder + "/") else os.path.basename(p), **(at if isinstance(at, dict) else {"host": None, "slug": None})} for p, at in zip(paths, places)]}
+
+
+def known(cfg):
+    return [os.path.realpath(os.path.expanduser(p)) for p in cfg.get("repos") or []]
 
 
 def add(cfg, folders):
-    have = [os.path.realpath(os.path.expanduser(p)) for p in cfg.get("repos") or []]
+    have = known(cfg)
     for folder in folders:
         path = main_checkout(folder)
         if os.path.realpath(path) not in have:
@@ -349,6 +399,8 @@ def main():
             if not system.KEEPS_WINDOW:
                 linger()
         return
+    if mode == "find":
+        return print(json.dumps(find(status.config(path), args[0])))
     if mode == "open":
         open_terminal(path, state_dir, args[0])
     elif mode == "add":

@@ -82,15 +82,28 @@ export class Setup {
       }
     });
   }
-  /** The system's own folder picker. The folder may be anywhere in the repository. */
+  /** The system's own folder picker. The folder may be anywhere in a repository, or hold several: then you say which. */
   choose(cx) {
     if (this.choosing) return;
     this.choosing = true;
     cx.spawn(async cx => {
-      try { const path = await pickFolder({ prompt: "Add" }); if (path) this.act(cx, "repos", "add", path); }
-      catch (e) { this.error = String(e.message ?? e); }
-      finally { this.choosing = false; cx.notify(); }
+      try {
+        const path = await pickFolder({ prompt: "Add" });
+        if (!path) return;
+        this.finding = true; this.error = null; cx.notify();
+        const found = await this.tool("find", path);
+        if (found.repos.length > 1) this.found = { ...found, off: new Set() };
+        else if (found.repos.length) this.act(cx, "repos", "add", found.repos[0].path);
+        else notify({ title: `Nothing new in ${found.folder}`, body: "Its repositories are on the list already.", timeout: 6000 });
+      } catch (e) { this.error = String(e.message ?? e); }
+      finally { this.choosing = this.finding = false; cx.notify(); }
     });
+  }
+  addFound(cx) {
+    const paths = this.found.repos.map(r => r.path).filter(p => !this.found.off.has(p));
+    if (!paths.length) return;
+    this.found = null;
+    this.act(cx, "repos", "add", ...paths);
   }
   saveSite(cx) {
     const text = this.site.value().trim(), was = (shared("canopy.config")?.jira?.site ?? "").replace(/^https:\/\//, "");
@@ -136,6 +149,23 @@ export class Setup {
     return div().id(id).flex_none().h(32).px(10).rounded(8).bg(t.background).border_1().border_color(focused ? t.accent : t.input).text_size(12.5).text_color(t.foreground).cursor_text().child(Input.new(state).h_full());
   }
 
+  /** The repositories of a folder that holds several, each with a tick. */
+  several(t) {
+    const { folder, repos, off, all } = this.found, n = repos.length - off.size;
+    const button = (id, words, on, fn) => press(h_flex().id(id).flex_none().h(30).px(12).items_center().rounded(8).bg(on ? t.solid : t.raised).text_color(on ? t.solid_foreground : t.foreground).text_size(12.5).font_medium().hover(s => s.opacity(0.85)).child(words), fn);
+    return v_flex().gap(8).p(10).rounded(8).border_1().border_color(INK.setup + TINT.line)
+      .child(div().text_size(12.5).child(`${repos.length} repositories in ${folder}`))
+      .child(v_flex().gap(2).children(repos.map(r => {
+        const on = !off.has(r.path);
+        return press(h_flex().id(`found-${r.path}`).h(28).px(6).gap(8).items_center().rounded(6).text_size(12.5).hover(s => s.bg(t.raised))
+          .child(h_flex().flex_none().w(16).h(16).items_center().justify_center().rounded(4).border_1().border_color(on ? INK.setup : t.dim).bg(on ? INK.setup : t.background).when(on, el => el.child(icon("check", 11, t.background))))
+          .child(div().flex_none().max_w(300).truncate().font_medium().text_color(on ? t.foreground : t.muted).child(r.name))
+          .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(r.host ? `${HOSTS[r.host]}  ${r.slug}` : "Not on GitHub or Azure DevOps")), (_e, cx) => { if (on) off.add(r.path); else off.delete(r.path); cx.notify(); });
+      })))
+      .when(!all, el => el.child(div().text_size(11.5).line_height("16px").text_color(t.working).child("That folder is too big to look through all of it. Choose a smaller one if a repository is missing.")))
+      .child(h_flex().gap(8).child(button("found-add", n ? `Add ${n}` : "Tick at least one", n > 0, (_e, cx) => this.addFound(cx))).child(button("found-cancel", "Cancel", false, (_e, cx) => { this.found = null; cx.notify(); })));
+  }
+
   repos(s, t) {
     const list = s?.repos ?? [];
     return this.step(1, list.length > 0 && !list.some(r => r.error), "Repositories", t,
@@ -144,9 +174,9 @@ export class Setup {
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(r.error ? t.blocked : t.dim).child(r.error ?? (r.host ? `${HOSTS[r.host]}  ${r.slug}` : "Its remote isn't on GitHub or Azure DevOps, so no pull requests show")))
         .child(closeX(`drop-${r.path}`, 22, "Take it off the list. Nothing on disk changes.", t,
           (_e, cx) => this.act(cx, "repos", "drop", r.path))))),
-      h_flex().gap(10).items_center().child(press(h_flex().id("repo-add").flex_none().h(30).px(12).gap(7).items_center().rounded(8).bg(list.length || !s ? t.raised : t.solid).text_color(list.length || !s ? t.foreground : t.solid_foreground).text_size(12.5).font_medium().hover(s => s.opacity(0.85))
-        .child(icon(this.busy === "repos" ? "spinner" : "folder-plus", 14, list.length || !s ? t.foreground : t.solid_foreground)).child(list.length ? "Add another" : "Choose a folder"), (_e, cx) => this.choose(cx)))
-        .when(s && !list.length, el => el.child(div().flex_1().min_w(0).text_size(12).text_color(t.dim).child("Where you cloned a repository"))));
+      this.found ? this.several(t) : h_flex().gap(10).items_center().child(press(h_flex().id("repo-add").flex_none().h(30).px(12).gap(7).items_center().rounded(8).bg(list.length || !s ? t.raised : t.solid).text_color(list.length || !s ? t.foreground : t.solid_foreground).text_size(12.5).font_medium().hover(s => s.opacity(0.85))
+        .child(icon(this.busy === "repos" || this.finding ? "spinner" : "folder-plus", 14, list.length || !s ? t.foreground : t.solid_foreground)).child(list.length ? "Add another" : "Choose a folder"), (_e, cx) => this.choose(cx)))
+        .when(s && !list.length, el => el.child(div().flex_1().min_w(0).text_size(12).text_color(t.dim).child("A repository, or a workspace that holds several"))));
   }
 
   agent(s, t) {

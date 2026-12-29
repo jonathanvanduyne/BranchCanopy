@@ -31,6 +31,60 @@ class Setup(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "plain isn't a git repository"):
             setup.add({}, [self.dir + "/plain"])
 
+    def workspace(self):
+        """ws, a repository, with others inside as they come: clones, a clone in a clone, a worktree, a submodule, and what a package manager left."""
+        git = lambda at, *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", *a], cwd=f"{self.dir}/{at}", check=True, capture_output=True)
+        for at in ("lib", "ws", "ws/repos/api", "ws/repos/web", "ws/repos/web/tools", "ws/node_modules/x", "ws/.cache/y", "ws/a/b/c/d/deep"):
+            os.makedirs(f"{self.dir}/{at}")
+            git(at, "init", "-b", "main"); git(at, "commit", "--allow-empty", "-m", "a")
+        git("ws/repos/api", "remote", "add", "origin", "https://dev.azure.com/acme/shop/_git/api")
+        git("ws/repos/web", "remote", "add", "origin", "git@github.com:acme/web.git")
+        git("ws/repos/api", "worktree", "add", "-b", "b", "../api-b")
+        git("ws", "submodule", "add", self.dir + "/lib", "sub")
+        return self.dir + "/ws"
+
+    def test_a_workspace_shows_the_repositories_in_it(self):
+        ws = self.workspace()
+        got = setup.find({"repos": []}, ws)
+        self.assertEqual([(r["name"], r["host"], r["slug"]) for r in got["repos"]],
+                         [("ws", None, None), ("repos/api", "azure", "acme/shop/api"), ("repos/web", "github", "acme/web"), ("repos/web/tools", None, None)])
+        self.assertEqual((got["folder"], got["all"]), ("ws", True))
+        cfg = setup.add({"repos": []}, [r["path"] for r in got["repos"]])
+        self.assertEqual(len(cfg["repos"]), 4)
+        self.assertEqual(setup.find(cfg, ws)["repos"], [], "what is on the list isn't offered again")
+        self.assertEqual([r["name"] for r in setup.find({"repos": cfg["repos"][:3]}, ws)["repos"]], ["repos/web/tools"])
+        self.assertEqual([r["name"] for r in setup.find({}, ws + "/repos")["repos"]], ["ws", "api", "web", "web/tools"], "a folder in a repository stands for it")
+
+    def test_a_folder_that_only_holds_repositories(self):
+        for at in ("all/one", "all/two", "empty"):
+            os.makedirs(f"{self.dir}/{at}")
+        for at in ("one", "two"):
+            subprocess.run(["git", "init", "-b", "main"], cwd=f"{self.dir}/all/{at}", check=True, capture_output=True)
+        self.assertEqual([r["name"] for r in setup.find({}, self.dir + "/all/")["repos"]], ["one", "two"])
+        with self.assertRaisesRegex(SystemExit, "empty isn't a git repository"):
+            setup.find({}, self.dir + "/empty")
+
+    def test_a_submodule_is_refused_with_the_reason(self):
+        with self.assertRaisesRegex(SystemExit, "sub is a submodule"):
+            setup.add({}, [self.workspace() + "/sub"])
+
+    def test_a_search_that_takes_too_long_says_so(self):
+        os.makedirs(self.dir + "/big/one/.git")
+        Path(self.dir + "/big/one/.git/HEAD").write_text("ref: refs/heads/main")
+        with mock.patch.object(setup, "SECONDS", -1):
+            self.assertEqual(setup.under(self.dir + "/big"), ([], False))
+        self.assertEqual(setup.under(self.dir + "/big"), ([self.dir + "/big/one"], True))
+        os.mkdir(self.dir + "/big/two")
+        clock = iter([0, 1, 1, 99])  # it runs out of time in the second folder of the second level
+        with mock.patch.object(setup.time, "monotonic", lambda: next(clock)):
+            self.assertEqual(setup.under(self.dir + "/big"), ([self.dir + "/big/one"], False), "what it found until then counts")
+
+    def test_a_whole_disk_can_be_chosen(self):
+        disk = setup.system.tidy(os.path.abspath(os.sep))
+        with mock.patch.object(setup, "under", return_value=([disk + "r"], True)) as looked, mock.patch.object(setup, "main_checkout", side_effect=SystemExit("no")):
+            self.assertEqual([r["name"] for r in setup.find({}, disk)["repos"]], ["r"])
+        looked.assert_called_once_with(disk)
+
     def test_changes(self):
         self.assertEqual(setup.change({}, "agent", "aider --yes")["agent"], ["aider", "--yes"])
         for typed in ("acme.atlassian.net", " https://Acme.atlassian.net/ ", "https://acme.atlassian.net/browse/AB-1?x=1"):
