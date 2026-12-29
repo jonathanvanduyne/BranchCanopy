@@ -1,7 +1,6 @@
 name: Tests
 on:
-  push:
-  pull_request:
+  push: # a pull request shows the result of its last push: running for both would do everything twice
   workflow_dispatch:
   schedule:
     - cron: "17 5 * * 1" # every Monday, with the newest Herdr: to hear early when it changes something BranchCanopy uses
