@@ -292,7 +292,7 @@ class Status(unittest.TestCase):
 
     def test_a_repo_that_fails_is_named_and_the_others_answer(self):
         repo = lambda name: {"path": "/" + name, "host": "github", "slug": "o/" + name, "worktrees": [], "error": None}
-        def prs(slug, _branches):
+        def prs(slug, _branches, _state_dir):
             if slug == "o/bad":
                 raise RuntimeError("no")
             return "me", [dict(pull(comments=[said("c1", "sam", "2026-01-02")]), author={"login": "me"})], []
@@ -308,6 +308,38 @@ class Status(unittest.TestCase):
             self.assertEqual((out["failed"], [p["repo"] for p in out["prs"]]), (["/bad"], ["/good"]))
             self.assertEqual([e["id"] for e in out["new"]], ["c1"], "a look that was cut off must not swallow it")
             self.assertEqual(look(d, lambda *_: ("ok", {}, []))["new"], [])
+
+    def test_a_pull_request_is_only_read_in_full_when_it_changed(self):
+        glance = lambda n, **more: {"id": f"P{n}", "number": n, "updatedAt": "1", "reviewThreads": {"nodes": []}, **more}
+        lists, asked = [glance(1), glance(2)], []
+
+        def sh(args):
+            query, given = args[4], dict(a.split("=", 1) for a in args[6::2])
+            if "search(" in query:
+                self.assertNotIn("bodyText", query)
+                return json.dumps({"data": {"viewer": {"login": "me"}, "search": {"nodes": lists}, "reviews": {"nodes": []}, "repository": {"b0": {"nodes": lists[:1]}}}})
+            asked.append(sorted(given.values()))
+            return json.dumps({"data": {p: {"number": int(id[1:]), "full": True} for p, id in given.items()}})
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(status, "sh", sh):
+            look = lambda: [pr["number"] for pr in status.prs_of("a/b", ["x"], d)[1] if pr["full"]]
+            self.assertEqual((look(), look(), asked), ([1, 2], [1, 2], [["P1", "P2"]]))
+            lists[1] = glance(2, reviewThreads={"nodes": [{"id": "t", "isResolved": True}]})
+            self.assertEqual((look(), asked[1:]), ([1, 2], [["P2"]]))
+            del lists[1]
+            self.assertEqual((look(), len(asked), len(status.load(Path(d) / "prs-a-b.json", {}))), ([1], 2, 1), "one that was closed is forgotten")
+            with mock.patch.object(status.time, "time", return_value=time.time() + status.KNOWN_SECONDS):
+                self.assertEqual((look(), asked[2:]), ([1], [["P1"]]))
+            lists[:] = [glance(n) for n in range(1, 24)]
+            self.assertEqual((len(look()), [len(a) for a in asked[3:]]), (23, [10, 10, 3]))
+
+    def test_a_look_at_github_costs_little(self):
+        """By GitHub's rule: every list counts as if it were full. A hundred of them is one point, and there are 5,000 points in an hour."""
+        lists = lambda fields: 1 + fields.count("(last:") + fields.count("(first:") + fields.count("contexts{") + fields.count("{totalCount}")
+        with mock.patch.object(status, "sh", return_value=json.dumps({"data": {"viewer": {"login": "me"}, "search": {"nodes": []}, "reviews": {"nodes": []}, "repository": {f"b{i}": {"nodes": []} for i in range(8)}}})) as sh:
+            status.prs_of("a/b", [f"x{i}" for i in range(8)])
+        self.assertEqual(sh.call_count, 1)
+        self.assertNotIn("comments(", status.GLANCE + status.REVIEW_FIELDS)
+        self.assertLessEqual((30 + 8) * lists(status.GLANCE) + 50 * lists(status.REVIEW_FIELDS), 500)
 
     def test_one_code_host_at_a_time(self):
         repos = [{"host": None}, {"host": "github"}, {"host": "azure"}]
