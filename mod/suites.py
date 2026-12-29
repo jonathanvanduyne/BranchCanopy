@@ -1,0 +1,252 @@
+"""Which tests a project has, and which of them belong to the files that changed: read from the project itself, for any language.
+
+A suite is {folder, command}, as `tests` in canopy.json holds it. In its command BranchCanopy fills in, from the suite's folder:
+  $FILES    the test files that belong to the changes      $MODULES  the same as Python modules (a.b.test_c)
+  $CHANGED  the changed files themselves                   $FOLDERS  the folders with changes, as ./a/b
+  ${FILES:-text} is `text` when there are none, ${FILES:+text} is `text` when there are some.
+A command without any of these runs everything. Nothing is run here. Python 3.9 stdlib only.
+"""
+import json
+import os
+import re
+import shlex
+
+import system
+from suggest import LOCKS, SKIPPED, text, there
+
+DEEP, MOST = 3, 8  # folders down, suites
+LANGUAGES = {  # words in a command -> what the files it is about end in
+    r"vitest|jest|mocha|ava|node|npm|npx|pnpm|yarn|bunx?|deno|playwright|react-scripts|tsx": "js jsx ts tsx mjs cjs mts cts vue svelte",
+    r"pytest|python3?|unittest|django|manage\.py|tox|nox": "py",
+    r"go": "go", r"cargo|nextest": "rs", r"rspec|rails|rake|ruby": "rb", r"phpunit|pest|php|artisan": "php",
+    r"mvnw?|gradlew?": "java kt kts groovy scala", r"dotnet": "cs fs vb razor", r"mix": "ex exs", r"swift|xcodebuild": "swift", r"dart|flutter": "dart",
+}
+# Changes to these can't break a test. Everything else might, whatever language it is in.
+PROSE = re.compile(r"(?:^|/)(?:docs?|\.github|\.vscode|\.idea)/|\.(?:md|mdx|rst|adoc|txt|png|jpe?g|gif|svg|webp|avif|ico|pdf|mp4|woff2?)$|(?:^|/)(?:LICENSE|CODEOWNERS|\.gitignore|\.editorconfig)$", re.I)
+TEST = re.compile(r"(?:^|/)(?:test_[^/]+|[^/]+[._-](?:test|spec)s?|[^/]*[a-z0-9](?:Tests?|Spec|TestCase)|tests)\.[a-z]+$|(?:^|/)__tests__/[^/]+$")
+COMMON = {"index", "utils", "util", "helpers", "models", "views", "main", "mod", "lib", "types", "__init__", "constants", "config", "app", "urls", "admin", "serializers", "tasks", "forms", "page", "route", "layout"}
+SLOT = re.compile(r"\$\{(FILES|MODULES|CHANGED|FOLDERS)(?::([-+])((?:[^{}]|\$\{\w+\})*))?\}|\$(FILES|MODULES|CHANGED|FOLDERS)\b")
+
+
+# --- what a project has ---------------------------------------------------------------
+
+def manager(root, folder):
+    """What runs a package's scripts, and how it runs one of its programs."""
+    name = next((tool for at in dict.fromkeys((folder, "")) for file, tool in LOCKS if there(os.path.join(root, at), file)), "npm")
+    return name, {"npm": "npx", "bun": "bunx"}.get(name, f"{name} exec")
+
+
+def package(root, folder):
+    """(its suite, whether its script only starts those of other packages)."""
+    try:
+        data = json.loads(text(root, folder, "package.json"))
+        script = str((data.get("scripts") or {}).get("test") or "").strip()
+        tools = {**(data.get("devDependencies") or {}), **(data.get("dependencies") or {})}
+    except (ValueError, AttributeError, TypeError):
+        return None, False
+    npm, execute = manager(root, folder)
+    if not script or "no test specified" in script:
+        script = next((t for t in ("vitest", "jest") if t in tools), "")
+        if not script:
+            return None, False
+    if re.search(r"\b(?:turbo|nx|lerna|wireit)\b|--workspaces|(?:^|\s)-r\b|--recursive|\bworkspaces foreach\b", script):
+        return f"{npm} test", True
+    simple = not re.search(r"[&|;<>$`]", script)
+    words = re.match(r"((?:cross-env\s+)?(?:[A-Z_]+=\S+\s+)*)(vitest|jest)\b(?: run\b)?(.*)$", script)
+    if simple and words:
+        before, tool, rest = words[1], words[2], re.sub(r"\s--(?:watch(?:All)?|run)\b(?:=\S+)?", "", words[3]).rstrip()
+        related = "${CHANGED:+related $CHANGED} --run" if tool == "vitest" else "${CHANGED:+--findRelatedTests $CHANGED}"
+        # Vitest takes its command first; Jest wants the files last, away from an option that takes a list.
+        line = f"{tool} {related}{rest}" if tool == "vitest" else f"{tool}{rest} {related}"
+        return f"{execute} {before}{line} --passWithNoTests", False
+    node = re.match(r"node\s+(?:--\S+\s+)*--test((?:\s+(?!-)\S+)*)$", script)
+    if simple and node:
+        return f"{script[:len(script) - len(node[1])]} ${{FILES:-{node[1].strip()}}}", False
+    return f"{npm} test", False
+
+
+def has_unittests(at):
+    """Whether there are tests for Python's own runner, which needs no setting up and so leaves no trace in the project's files."""
+    tests = os.path.join(at, "tests")
+    return os.path.isdir(tests) and (there(at, "pyproject.toml", "setup.py") or any(n.startswith("test_") and n.endswith(".py") for n in os.listdir(tests)))
+
+
+def python(root, folder):
+    at = os.path.join(root, folder)
+    said = text(at, "pyproject.toml") + text(at, "setup.cfg") + text(at, "tox.ini")
+    pytest = there(at, "pytest.ini", "conftest.py") or "pytest" in said + text(at, "requirements.txt") + text(at, "requirements-dev.txt") + text(at, "Pipfile")
+    django = there(at, "manage.py")
+    if not pytest and not django and not has_unittests(at):
+        return None
+    lock = lambda name: there(at, name) or there(root, name)
+    start = "uv run " if lock("uv.lock") else "poetry run " if lock("poetry.lock") else "pipenv run " if lock("Pipfile.lock") else ""
+    runs = f"{start}python" if start else f"{system.VENV}/python" if there(at, "requirements.txt") or os.path.isdir(os.path.join(at, ".venv")) else system.PROJECT_PYTHON
+    return f"{runs} -m pytest $FILES" if pytest else f"{runs} manage.py test $MODULES" if django else f"{runs} -m unittest {'$MODULES' if there(at, 'tests/__init__.py') else '${MODULES:-discover -s tests}'}"
+
+
+def others(root, folder):
+    at = os.path.join(root, folder)
+    has = lambda *names: there(at, *names)
+    if has("go.mod"):
+        return "go test ${FOLDERS:-./...}"
+    if has("Cargo.toml"):
+        return "cargo test"
+    if has("Gemfile"):
+        return "bundle exec rspec $FILES" if has(".rspec") or os.path.isdir(os.path.join(at, "spec")) else "bin/rails test $FILES" if has("bin/rails") else "bundle exec rake test"
+    if has("artisan"):
+        return "php artisan test"
+    if has("phpunit.xml", "phpunit.xml.dist"):
+        return "vendor/bin/phpunit"
+    if has("mix.exs"):
+        return "mix test $FILES"
+    if has("pom.xml"):
+        return "./mvnw test" if has("mvnw") else "mvn test"
+    if has("build.gradle", "build.gradle.kts"):
+        return "./gradlew test" if has("gradlew") else "gradle test"
+    if has("Package.swift"):
+        return "swift test"
+    if has("pubspec.yaml"):
+        return "flutter test $FILES" if "flutter:" in text(at, "pubspec.yaml") else "dart test $FILES"
+    try:
+        if any(n.endswith((".sln", ".slnx", ".csproj", ".fsproj")) for n in os.listdir(at)):
+            return "dotnet test"
+    except OSError:
+        pass
+    return None
+
+
+def runner(root, folder):
+    """The project's own `test` target, when nothing better is known."""
+    at = os.path.join(root, folder)
+    for files, tool, target in (
+        (("Taskfile.yml", "Taskfile.yaml", "taskfile.yml"), "task", r"^(?:  |    |\t)test:\s*(?:$|#|\{)"),
+        (("Makefile", "makefile", "GNUmakefile"), "make", r"^test\s*:(?!=)"),
+        (("justfile", "Justfile", ".justfile"), "just", r"^@?test\b(?!\s*:=)[^:\n]*:(?!=)"),
+    ):
+        file = there(at, *files)
+        if file and re.search(target, text(at, file), re.M):
+            return f"{tool} test"
+    return None
+
+
+def folders(root):
+    """The project's folder and the ones below it, the nearest first."""
+    now, out = [""], [""]
+    for _ in range(DEEP):
+        now = [os.path.join(f, e).replace("\\", "/") for f in now for e in names(os.path.join(root, f))][:200]
+        out += now
+    return out
+
+
+def names(folder):
+    try:
+        with os.scandir(folder) as entries:
+            return sorted(e.name for e in entries if e.is_dir(follow_symlinks=False) and e.name[0] != "." and e.name not in SKIPPED)
+    except OSError:
+        return []
+
+
+def detect(root):
+    """The likely suites of a project. A folder inside one of the same language isn't one of its own, unless the outer one only passes the work on."""
+    found, passing = [], set()
+    for folder in folders(root):
+        for kind, look in (("js", package), ("py", python), ("", others)):
+            command, passes = look(root, folder) if look is package else (look(root, folder), False)
+            if not command:
+                continue
+            kind_ = kind or command.split()[0]
+            if kind != "js" and any(k == kind_ and (not f or folder.startswith(f + "/")) for f, k, _ in found):
+                continue
+            if passes:
+                passing.add(folder)
+            found.append((folder, kind_, command))
+    if any(k == "js" and f not in passing for f, k, _ in found):
+        found = [x for x in found if not (x[1] == "js" and x[0] in passing)]
+    if not found:
+        found = [(f, "", c) for f, c in ((f, runner(root, f)) for f in folders(root)[:60]) if c][:1]
+    return [{"folder": f, "command": c} for f, _, c in found[:MOST]]
+
+
+# --- which of them the changes are about ------------------------------------------------
+
+def endings(command):
+    """What the files a command tests end in, or None when it doesn't tell."""
+    said = re.sub(r"\$\{?\w+", " ", command)
+    return next((set(ends.split()) for words, ends in LANGUAGES.items() if re.search(rf"(?<![\w.-])(?:{words})(?![\w-])", said)), None)
+
+
+def below(folder, file):
+    """The file as seen from the folder, or None when it is elsewhere."""
+    return file if not folder else file[len(folder) + 1:] if file.startswith(folder + "/") else None
+
+
+def stem(file):
+    """What a test file and the file it tests have in common."""
+    name = file.rsplit("/", 1)[-1].split(".")[0]
+    if TEST.search(file):
+        name = re.sub(r"^test_|[._-](?:test|spec)s?$|(?<=[a-z0-9])(?:Tests?|Spec|TestCase)$", "", name)
+    return name
+
+
+def near(a, b):
+    """How many folders two files share at their start."""
+    n = 0
+    for x, y in zip(a.split("/")[:-1], b.split("/")[:-1]):
+        if x != y:
+            break
+        n += 1
+    return n
+
+
+def tests_for(file, tests):
+    """The test files named after a file: the nearest, when several are."""
+    own = stem(file)
+    like = [t for t in tests if stem(t) == own and t != file]
+    if own in COMMON:  # there are many files with this name
+        home = os.path.dirname(file)
+        like = [t for t in like if os.path.dirname(t) in (home, f"{home}/tests".lstrip("/"), f"{home}/test".lstrip("/"), f"{home}/__tests__".lstrip("/"))]
+    best = max((near(file, t) for t in like), default=0)
+    return [t for t in like if near(file, t) == best]
+
+
+def plan(suite, changed, files):
+    """What a suite has to run for these changes: {files, changed, alone: [changed files no test is named after]}, or None when they aren't its business.
+    `changed`: [(path, is it still there)], `files`: all of the project's."""
+    folder, ends = suite["folder"], endings(suite["command"])
+    mine = [(p, there_) for p, there_ in ((below(folder, f), t) for f, t in changed) if p and not PROSE.search(p) and (ends is None or p.rsplit(".", 1)[-1] in ends)]
+    if not mine:
+        return None
+    all_ = [p for p in (below(folder, f) for f in files) if p and (ends is None or p.rsplit(".", 1)[-1] in ends)]
+    tests, picked, alone = [p for p in all_ if TEST.search(p)], [], []
+    for p, still in mine:
+        if TEST.search(p):
+            picked += [p] if still else []
+            continue
+        found = tests_for(p, tests)
+        picked += found
+        if not found:
+            alone.append(p)
+    return {"files": list(dict.fromkeys(picked)), "changed": [p for p, still in mine if still], "alone": alone}
+
+
+def quoted(name):
+    """A file's name as one word of a command. A name can't become an option, or more than a name."""
+    return shlex.quote(f"./{name}" if name.startswith("-") else name)
+
+
+def fill(command, files, changed):
+    """The command to run. Names with control characters are left out: no shell line is safe from them."""
+    clean = lambda names_: [n for n in names_ if not re.search(r"[\x00-\x1f\x7f]", n)]
+    files, changed = clean(files), clean(changed)
+    values = {
+        "FILES": files, "CHANGED": changed,
+        "MODULES": [re.sub(r"\.py$", "", f).replace("/", ".") for f in files if f.endswith(".py")],
+        "FOLDERS": list(dict.fromkeys("./" + os.path.dirname(f) for f in changed)),
+    }
+
+    def put(m):
+        have = values[m[1] or m[4]]
+        if m[2] == "+":
+            return SLOT.sub(put, m[3]) if have else ""
+        return " ".join(map(quoted, have)) if have else m[3] or ""
+    return re.sub(r"  +", " ", SLOT.sub(put, command)).strip()

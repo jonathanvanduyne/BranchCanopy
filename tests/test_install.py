@@ -26,16 +26,31 @@ class Install(unittest.TestCase):
         (self.app / "canopy.json").write_text('{"repos": ["mine"]}')
         mod = install.install(self.app)
         first = {f.name: f.stat().st_mtime_ns for f in mod.iterdir()}
-        self.assertLessEqual({f.name for f in (HERE / "mod").iterdir() if f.is_file()}, set(first))
+        self.assertLessEqual({f.name for f in (HERE / "mod").iterdir() if f.is_file() and f.suffix != ".ts"}, set(first))
         (mod / "main.js").write_text("old")
         install.install(self.app)
         self.assertEqual((mod / "main.js").read_bytes(), (HERE / "mod" / "main.js").read_bytes())
         self.assertEqual({n for n, at in first.items() if (mod / n).stat().st_mtime_ns != at} - {"main.js", "__pycache__"}, set())
         self.assertEqual((self.app / "canopy.json").read_text(), '{"repos": ["mine"]}')
-        self.assertTrue((self.app / "layouts" / "canopy.json").is_file() and (self.app / "themes" / "proton.json").is_file())
+        self.assertTrue((self.app / "themes" / "proton.json").is_file() and (self.app / "mods" / "canopy" / "theme.json").is_file())
         where = "import importlib.util, sys; print(importlib.util.cache_from_source(sys.argv[1]))"  # Apple's Python keeps compiled files in a folder of its own
         compiled = subprocess.run([install.system.python(), "-X", "utf8", "-c", where, str(mod / "system.py")], capture_output=True, encoding="utf-8").stdout.strip()
         self.assertTrue(os.path.isfile(compiled), compiled)
+
+    def test_the_layout_has_its_name_and_picture_in_herdr(self):
+        self.app.mkdir()
+        install.install(self.app)
+        layout = json.loads((self.app / "layouts" / "BranchCanopy.json").read_text(encoding="utf-8"))
+        self.assertEqual((self.app / layout["preview"]).read_bytes(), (HERE / "layout.svg").read_bytes())
+
+    def test_a_layout_with_the_old_name_is_renamed_with_your_sizes(self):
+        layouts = self.app / "layouts"
+        (layouts / ".state").mkdir(parents=True)
+        (layouts / "canopy.json").write_text("{}")
+        (layouts / ".state" / "canopy.json").write_text('{"nodes": "mine"}')
+        install.install(self.app)
+        self.assertEqual(sorted(f.name for f in layouts.rglob("*.*") if f.is_file()), ["BranchCanopy.json", "BranchCanopy.json", "BranchCanopy.svg"])
+        self.assertEqual((layouts / ".state" / "BranchCanopy.json").read_text(), '{"nodes": "mine"}')
 
     def test_what_it_found_runs_the_installed_helpers(self):
         self.app.mkdir()

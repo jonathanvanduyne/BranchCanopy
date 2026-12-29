@@ -1,21 +1,28 @@
-// BranchCanopy: one mod, drawn in several places of layouts/canopy.json by its `part` prop.
+// BranchCanopy: one mod, drawn in several places of layouts/BranchCanopy.json by its `part` prop.
 import { View } from "gpui-kit";
-import { props } from "herdr";
+import { props, shared } from "herdr";
 import { Chat } from "./chat.js";
+import { wear } from "./colors.js";
 import { Edge } from "./edge.js";
 import { Explorer } from "./explorer.js";
+import { Menu } from "./menu.js";
 import { New } from "./new.js";
+import { Notes } from "./notes.js";
 import { Progress } from "./jobs.js";
+import { Past } from "./past.js";
 import { Pull } from "./pr.js";
 import { Remove } from "./remove.js";
 import { Reviews } from "./reviews.js";
 import { Setup } from "./setup.js";
+import { Skills } from "./skills.js";
 import { Stack } from "./stack.js";
+import { Tests } from "./tests.js";
 import { Status } from "./status.js";
+import { Stuck } from "./stuck-view.js";
 import { Strip } from "./strip.js";
 import { Viewer } from "./viewer.js";
 
-const PARTS = { strip: Strip, status: Status, chat: Chat, explorer: Explorer, viewer: Viewer, new: New, remove: Remove, progress: Progress, edge: Edge, pr: Pull, stack: Stack, reviews: Reviews, setup: Setup };
+const PARTS = { strip: Strip, status: Status, chat: Chat, explorer: Explorer, viewer: Viewer, new: New, menu: Menu, remove: Remove, progress: Progress, edge: Edge, pr: Pull, stack: Stack, tests: Tests, past: Past, skills: Skills, notes: Notes, reviews: Reviews, stuck: Stuck, setup: Setup };
 
 export default class BranchCanopy extends View {
   init(_p, cx) {
@@ -23,5 +30,5 @@ export default class BranchCanopy extends View {
     this.part = new (PARTS[props()?.part] ?? Strip)();
     this.part.init?.(null, cx);
   }
-  render(cx) { return this.part.render(cx); }
+  render(cx) { wear(shared("canopy.config")); return this.part.render(cx); }
 }

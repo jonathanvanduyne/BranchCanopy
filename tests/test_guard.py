@@ -21,7 +21,7 @@ JS_ASKS = {"data.js", "close.js", "explorer.js", "strip.js", "viewer.js"}  # the
 
 class Guard(unittest.TestCase):
     def test_only_system_py_knows_which_system_this_is(self):
-        found = [f"{f.name}:{i}: {line.strip()[:90]}" for f in sorted([*MOD.glob("*.py"), *MOD.glob("*.js")]) if f.name not in ("system.py", "syntax.js", "pulls.js")
+        found = [f"{f.name}:{i}: {line.strip()[:90]}" for f in sorted([*MOD.glob("*.py"), *MOD.glob("*.js")]) if f.name not in ("system.py", "pulls.js")
                  for i, line in enumerate(f.read_text(encoding="utf-8").split("\n"), 1) if ONE_SYSTEM.search(line) and not line.lstrip().startswith(("#", "//"))]
         self.assertEqual(found, [], "put it in system.py")
         self.assertEqual({f.name for f in MOD.glob("*.js") if re.search(r"\bon(?:Windows|Mac)\b", f.read_text(encoding="utf-8"))} - JS_ASKS, set(), "can system.py, or a value it returns, decide that?")

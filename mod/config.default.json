@@ -4,6 +4,12 @@
   "jira": { "site": "" },
   "ticket": "\\b[A-Z][A-Z0-9]+-\\d+",
   "stacks": {},
+  "tests": {},
+  "theme": "proton",
+  "colored_frames": true,
+  "card_icons": ["ticket", "pull", "stack", "tests"],
+  "notes": true,
+  "note_font": "handwritten",
   "notify_bots": false,
   "notify_claude": true,
   "notify_checks": true,
@@ -11,5 +17,11 @@
   "poll_seconds": 60,
   "jira_minutes": 15,
   "code_size": 11,
-  "indent_rainbow": true
+  "indent_rainbow": true,
+  "editor": "vscode",
+  "editor_command": "",
+  "stuck_labels": ["do not merge", "dnm", "blocked", "on hold"],
+  "stale_days": 14,
+  "skills_hidden": [],
+  "skill_groups_hidden": []
 }

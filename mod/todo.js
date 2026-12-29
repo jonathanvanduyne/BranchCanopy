@@ -4,7 +4,6 @@ import { INK } from "./colors.js";
 import { prPage, ticketName } from "./pulls.js";
 
 const placeOf = n => n.path ? `${n.path.split("/").pop()}${n.line ? `:${n.line}` : ""}` : n.kind === "review" ? "review" : "conversation";
-const shortKey = key => key.includes("#") ? key.slice(key.indexOf("#")) : key; // a GitHub issue's key names its repo
 const HELD = /hold|block/i, BACK = /revision|reject|fail/i;
 
 /** [{id, group, from, title, where, text, at, url}]. `tickets`: [[key, ticket]]; `ticketUrl`: key -> its page. */
@@ -12,7 +11,7 @@ function todo(pr, tickets, ticketUrl) {
   const out = [], add = (group, from, id, title, text, url, more) => out.push({ group, from, id, title, text, url, ...more });
   const reply = (n, from, where) => add("reply", from, `need-${n.id}`, n.author, n.text || "(no text)", n.url, { where, at: n.at, author: n.author, path: n.path, line: n.line });
   for (const n of pr?.needs ?? []) reply(n, "pr", placeOf(n));
-  for (const [key, k] of tickets) for (const n of k.needs ?? []) reply(n, "ticket", shortKey(key));
+  for (const [key, k] of tickets) for (const n of k.needs ?? []) reply(n, "ticket", ticketName(key));
 
   if (pr) {
     if (pr.conflict) add("fix", "pr", "conflict", `Resolve the conflicts with ${pr.base ?? "the base branch"}`, null, prPage(pr, "conflicts"));
@@ -20,7 +19,7 @@ function todo(pr, tickets, ticketUrl) {
     for (const c of failed) add("fix", "pr", `check-${c.name}`, `${c.name} fails`, null, c.url, { check: c.name });
     if (bad && !failed.length) add("fix", "pr", "checks", `${bad} ${bad === 1 ? "check fails" : "checks fail"}`, null, prPage(pr, "checks"));
   }
-  for (const [key, k] of tickets) if (k.mine && k.category !== "done" && BACK.test(k.status ?? "")) add("fix", "ticket", `state-${key}`, `${shortKey(key)} came back: ${k.status}`, null, ticketUrl(key), { key });
+  for (const [key, k] of tickets) if (k.mine && k.category !== "done" && BACK.test(k.status ?? "")) add("fix", "ticket", `state-${key}`, `${ticketName(key)} came back: ${k.status}`, null, ticketUrl(key), { key });
 
   // Steps only you can take. They make sense once nothing above is left, and not on a ticket that is on hold or done.
   if (pr?.mine === false) { // a teammate's: the only step of yours is the review
@@ -70,4 +69,25 @@ function openIn(pr, tickets, ticketUrl, t) {
   return { tickets, rows, open, words, count: rest.length + open.length, color: rest.length && open.length ? t.blocked : open.length ? INK.talk : todoColor(rows, t) };
 }
 
-export { openIn, placeOf, promptFor, todoColor };
+const many = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+/** [words, theme color] for a worktree's last test run. `stamp` is how its files are now: another one than the run's means they changed since. */
+function testState(r, stamp) {
+  if (!r) return ["Not run yet", "dim"];
+  if (r.running) return ["Running the tests…", "working"];
+  if (r.state === "none") return ["No tests for what changed here", "dim"];
+  if (r.state === "stopped") return ["Stopped before it was done", "dim"];
+  if (r.state === "late") return ["Stopped: it took too long", "blocked"];
+  const old = r.old || Boolean(stamp && r.stamp !== stamp), said = r.state === "failed" ? (r.failed ? `${many(r.failed, "test")} failed` : "The tests failed") : r.passed ? `${many(r.passed, "test")} passed` : "The tests passed";
+  return old ? [`${said}, before your last changes`, "dim"] : [said, r.state === "failed" ? "blocked" : "done"];
+}
+
+/** What to ask the AI tool after a failed run. What the tests printed is quoted, cut to its start. */
+function failedTests(r) {
+  const quote = (text, lines) => text.split("\n").slice(0, lines).map(l => `> ${l.slice(0, 300)}`).join("\n");
+  const list = r.failures.slice(0, 10).map(f => [`- ${f.name}${f.file ? ` (${f.file}${f.line ? `:${f.line}` : ""})` : ""}`, f.message && quote(f.message, 8)].filter(Boolean).join("\n"));
+  const rest = r.failures.length - list.length, last = r.ran.filter(s => s.last).map(s => quote(s.last, 30));
+  return ["These tests fail on this branch:", ...list, rest > 0 && `And ${rest} more.`, ...last, `This is what ran:\n${r.ran.filter(s => !s.ok).map(s => `- ${s.command}${s.folder ? ` (in ${s.folder})` : ""}`).join("\n")}`,
+    "Find out why, and fix the cause here. If a test is wrong rather than the code, say so and why before you change it. Then run these tests again.", HOLD].filter(Boolean).join("\n\n");
+}
+
+export { failedTests, openIn, placeOf, promptFor, testState, todoColor };

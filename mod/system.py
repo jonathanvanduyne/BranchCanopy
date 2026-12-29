@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 WINDOWS, MAC = os.name == "nt", sys.platform == "darwin"
+HAS_XCODE = MAC
 KEEPS_WINDOW = MAC  # Terminal shows a window's text after its program ended; the others close it
 PYTHON = [sys.executable, "-X", "utf8"]  # utf8: Windows would read and print in a code page of its own
 PROJECT_PYTHON, VENV = ("python", ".venv/Scripts") if WINDOWS else ("python3", ".venv/bin")  # as a project's own commands name them
@@ -81,6 +82,22 @@ def run(args, **more):
             end_tree(p)
             raise
     return subprocess.CompletedProcess(args, p.returncode, out, err)
+
+
+def end_group(process):
+    """Ends a program started `apart`, and everything it started: asked first, then for good. False on Windows: there it is `end_tree`."""
+    if WINDOWS:
+        return False
+    import signal
+    for how, seconds in ((signal.SIGTERM, 3), (signal.SIGKILL, 3)):
+        try:
+            os.killpg(process.pid, how)
+            process.wait(seconds)
+        except (ProcessLookupError, PermissionError):
+            break
+        except subprocess.TimeoutExpired:
+            continue
+    return True
 
 
 def end_tree(process):
@@ -184,6 +201,11 @@ def apart():
     return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
 
 
+def launch(args, folder):
+    """Starts a program with a window of its own, which stays when this one ends."""
+    return subprocess.Popen(program(args), cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **apart())
+
+
 # --- where programs are ---------------------------------------------------------------
 
 def python():
@@ -207,8 +229,23 @@ def lacking():
 
 def usual_path():
     """Folders that an app started from the desktop may not have on its PATH."""
-    here = [os.path.expanduser(os.path.join("~", ".local", "bin"))]
+    toolbox = r"%LOCALAPPDATA%\JetBrains\Toolbox\scripts" if WINDOWS else "~/.local/share/JetBrains/Toolbox/scripts"
+    here = [os.path.expanduser(os.path.join("~", ".local", "bin")), os.path.expandvars(os.path.expanduser(toolbox))]
     return (["/opt/homebrew/bin", "/usr/local/bin"] if MAC else registry_path() if WINDOWS else []) + here
+
+
+def app(command, inside=None, bundle=None, windows=()):
+    """What starts an app that you installed, as the start of a command, or None. Most aren't on the PATH. On a Mac, `inside` is its command within the app, and
+    a `bundle` is an app that passes a file on to its running window only if `open` starts it. `windows`: where its installer puts it, within Windows' folders for programs, without `.exe`."""
+    import glob
+    def first(*patterns):
+        return next((found[-1] for found in (sorted(glob.glob(os.path.expandvars(os.path.expanduser(p)))) for p in patterns) if found), None)
+    if MAC and bundle:
+        at = first(f"/Applications/{bundle}.app", f"~/Applications/{bundle}.app")
+        if at:
+            return ["open", "-na", at, "--args"]
+    at = (first(f"/Applications/{inside}", f"~/Applications/{inside}") if MAC and inside else first(*(f"{folder}/{at}.exe" for at in windows for folder in (r"%LOCALAPPDATA%\Programs", "%ProgramFiles%"))) if WINDOWS else None) or find(command)
+    return [at] if at else None
 
 
 def registry_path():
@@ -269,7 +306,7 @@ def write_whole(path, text):
 def hold(path, seconds=3):
     """Marks something as running: returns a handle to keep, or None if another program holds it. The system lets go of it when this program ends, however
     it ends."""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    os.makedirs(os.path.dirname(path), exist_ok=True, mode=0o700)
     handle, end = os.open(path, os.O_RDWR | os.O_CREAT), time.monotonic() + seconds
     while True:  # somebody may just be looking (see `held`)
         try:
@@ -331,10 +368,13 @@ def delete_rest(folder):
     import stat
     at = "\\\\?\\" + os.path.abspath(folder) if WINDOWS and os.path.splitdrive(os.path.abspath(folder))[0][1:] == ":" else folder  # else paths over 260 characters fail there
 
-    def again(remove, path, _why):
+    def again(what, path, why):
         try:
-            os.chmod(path, stat.S_IWRITE)
-            remove(path)
+            if not os.path.islink(path):  # else what it points to would change
+                os.chmod(path, stat.S_IRWXU)
+            if what not in (os.unlink, os.rmdir):
+                raise why[1]  # it couldn't look into a folder: the next round can
+            what(path)
         except FileNotFoundError:
             pass  # that one is gone, which says nothing about the others
 

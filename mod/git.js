@@ -4,7 +4,8 @@ import { current, prOf } from "./data.js";
 import { parseStatus } from "./parse.js";
 
 // Reads write nothing under .git: the folder watch would see it, and every refresh would start the next one.
-const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
+const QUIET = { "core.fsmonitor": false, "diff.autoRefreshIndex": false };
+const READ = ["--no-optional-locks", ...Object.entries(QUIET).flatMap(([key, value]) => ["-c", `${key}=${value}`])];
 const MAX = 1000;
 export const git = (root, args) => exec("git", [...READ, ...args], { cwd: root });
 
@@ -16,18 +17,18 @@ export function folderNow() {
   return space?.machine ? null : panes().find(p => p.pane === focused()?.pane)?.cwd ?? space?.folder ?? null;
 }
 
-/** Where the checked out branch stands, from what is known here without asking the remote: {branch, base, home, ahead, theirs, behind, merging}.
+/** Where the checked out branch stands, from what is known here without asking the remote: {branch, base, home, ahead, theirs, behind, merging, stash}.
  *  `ahead` is null while the branch isn't on the remote, `theirs` counts commits there that aren't here, `behind` what `base` has gained. */
 async function standing(root) {
   const one = async args => { const r = await git(root, args); return r.code === 0 ? r.stdout.trim() : null; };
-  const [branch, head, merge] = await Promise.all([one(["symbolic-ref", "--short", "-q", "HEAD"]), one(["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]), one(["rev-parse", "-q", "--verify", "MERGE_HEAD"])]);
+  const [branch, head, merge, stash] = await Promise.all([one(["symbolic-ref", "--short", "-q", "HEAD"]), one(["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]), one(["rev-parse", "-q", "--verify", "MERGE_HEAD"]), one(["rev-parse", "-q", "--verify", "refs/stash"])]);
   const home = head?.replace(/^origin\//, "") ?? "main", w = current(), base = (w?.path === root && prOf(w)?.base) || home;
   const [both, behind] = await Promise.all([branch && one(["rev-list", "--left-right", "--count", `refs/remotes/origin/${branch}...HEAD`]), one(["rev-list", "--count", `HEAD..refs/remotes/origin/${base}`])]);
   const [theirs, ahead] = both ? both.split(/\s+/).map(Number) : [0, null];
-  return { branch, base, home, ahead, theirs, behind: Number(behind ?? 0), merging: Boolean(merge) };
+  return { branch, base, home, ahead, theirs, behind: Number(behind ?? 0), merging: Boolean(merge), stash };
 }
 
-/** Keeps `canopy.git` = {folder, root, repo, hasHead, files, limited, error, stamp} right for the shown folder. */
+/** Keeps `canopy.git` = {folder, root, repo, hasHead, head, files, limited, error, stamp} right for the shown folder. */
 export class Repo {
   start(cx, onVisit, onRefresh) {
     this.onVisit = onVisit; this.onRefresh = onRefresh;
@@ -76,7 +77,7 @@ export class Repo {
     if (status.code !== 0) throw new Error(status.stderr.trim());
     const hasHead = head.code === 0, entries = status.stdout.split("\0").filter(Boolean);
     const counts = hasHead && entries.length ? await git(root, ["diff", "HEAD", "--numstat", "-z", "--no-renames"]) : null;
-    return { root, repo: true, hasHead, ...(hasHead ? await standing(root) : {}), files: parseStatus(entries.slice(0, MAX).join("\0"), counts?.stdout ?? ""), limited: entries.length > MAX, error: null };
+    return { root, repo: true, hasHead, head: head.stdout.trim(), ...(hasHead ? await standing(root) : {}), files: parseStatus(entries.slice(0, MAX).join("\0"), counts?.stdout ?? ""), limited: entries.length > MAX, error: null };
   }
 
   watch(v, cx) {

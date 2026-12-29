@@ -1,4 +1,6 @@
 """Run: python3 -m unittest discover -s tests"""
+import json
+import os
 import shutil
 import subprocess
 import sys
@@ -89,6 +91,25 @@ class Status(unittest.TestCase):
         counts = status.tally({"checkRunCountsByState": [{"state": s, "count": n} for s, n in (("SUCCESS", 5), ("SKIPPED", 9), ("FAILURE", 2), ("QUEUED", 1))]})
         self.assertEqual((counts["ok"], counts["bad"], counts["running"]), (5, 2, 1))
         self.assertEqual(status.summarize(pull(), "me")[0]["checks"]["ok"], 0)
+
+    def test_labels_and_the_last_thing_that_happened(self):
+        pr, _ = status.summarize(dict(pull(comments=[said("1", "ann", "2026-01-05")]), updatedAt="2026-01-02", labels={"nodes": [{"name": "do not merge"}]}), "me")
+        self.assertEqual((pr["labels"], pr["at"]), (["do not merge"], "2026-01-05"))
+        self.assertEqual(status.summarize(pull(), "me")[0]["labels"], [])
+
+    def test_when_something_last_happened_in_a_worktree(self):
+        with tempfile.TemporaryDirectory() as d:
+            git = lambda *a, at="r": subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a], cwd=f"{d}/{at}", check=True, capture_output=True)
+            Path(d, "r").mkdir()
+            git("init", "-b", "main"); git("commit", "--allow-empty", "-m", "a"); git("worktree", "add", "-b", "b", "../w")
+            for path in (Path(d, "r", ".git", "logs", "HEAD"), Path(d, "r", ".git", "worktrees", "w", "logs", "HEAD")):
+                os.utime(path, (1000, 1000))
+            active = lambda: [w["active"] for w in status.local({"repos": [d + "/r"], "ticket": "x"})["repos"][0]["worktrees"]]
+            self.assertEqual(active(), [1000, 1000])
+            Path(d, "w", "new.txt").write_text("x", encoding="utf-8")
+            os.utime(Path(d, "w", "new.txt"), (2000, 2000))
+            self.assertEqual(active(), [1000, 2000])
+            self.assertEqual(status.last_move(d), 0)
 
     def test_unresolved_has_open_threads_and_what_needs_a_reply(self):
         pr, _ = status.summarize(pull(comments=[said("1", "ann", "2026-01-01"), said("2", "me", "2026-01-03"), said("3", "ann", "2026-01-05")],
@@ -181,13 +202,87 @@ class Status(unittest.TestCase):
         cfg = {**CFG, "tickets": "jira", "jira": {"site": "https://x.atlassian.net"}}
         with mock.patch.object(status, "jira_login", return_value=("a", "b")), mock.patch.object(status, "jira_get", return_value={"accountId": "1"}), mock.patch.object(status, "JIRA_SECONDS", 0.3), \
                 mock.patch.object(status, "by_token", lambda _s, _a, key, _m: stop.wait(20) if key == "A-1" else {"k": key}):
-            state, got = status.jira(cfg, ["A-1", "A-2"])
+            state, got, _ = status.jira(cfg, ["A-1", "A-2"], self.none)
         self.assertEqual(got, {"A-2": {"k": "A-2"}})
         self.assertIn("1 of 2 tickets", state)
 
+    none = "/nowhere"  # a folder for kept pages that can't be written: they are read all the same
+    TWO = {**CFG, "jira": {"site": "https://x.atlassian.net", "sites": {"/other": "https://y.atlassian.net"}}}
+
+    def test_each_repository_has_the_tickets_of_its_own_site(self):
+        self.assertEqual(status.tickets_of("AB-1-x", self.TWO, {"path": "/r"}), ["AB-1"])
+        self.assertEqual(status.tickets_of("AB-1-x", self.TWO, {"path": "/other"}), ["y.atlassian.net/AB-1"])
+        self.assertEqual(status.site_and_key(self.TWO, "y.atlassian.net/AB-1"), ("https://y.atlassian.net", "AB-1"))
+        self.assertEqual(status.site_and_key(self.TWO, "evil.example.com/AB-1")[0], "")
+        self.assertEqual(status.tracker({"jira": {"sites": {"/other": "https://y.atlassian.net"}}}), "jira")
+
+    def two_sites(self, secrets, broken=(), agent="codex"):
+        """What both sites answer to AB-1, and which token each was shown."""
+        shown = set()
+        def get(site, auth, path):
+            shown.add((site, auth[1]))
+            if site in broken:
+                raise OSError("down")
+            return {"accountId": "me"} if path.endswith("myself") else []
+        def read(site, _auth, key, _me):
+            return {"status": "Open", "summary": f"{key} of {site}", "updated": "u", "pages": [], "blockers": [{"key": "AB-2"}]}
+        with mock.patch.object(status.system, "secret", secrets.get), mock.patch.object(status, "jira_get", get), mock.patch.object(status, "by_token", read):
+            return status.jira({**self.TWO, "agent": [agent]}, ["AB-1", "y.atlassian.net/AB-1"], self.none), shown
+
+    def test_two_sites_side_by_side_each_with_its_own_token(self):
+        (state, got, ask), shown = self.two_sites({"canopy-jira": ("a", "old"), "canopy-jira-y.atlassian.net": ("b", "y")})
+        self.assertEqual((state, ask), ("ok", []))
+        self.assertEqual({k: t["summary"] for k, t in got.items()}, {"AB-1": "AB-1 of https://x.atlassian.net", "y.atlassian.net/AB-1": "AB-1 of https://y.atlassian.net"})
+        self.assertEqual([t["blockers"][0]["key"] for t in got.values()], ["AB-2", "y.atlassian.net/AB-2"])
+        self.assertEqual(shown, {("https://x.atlassian.net", "old"), ("https://y.atlassian.net", "y")})
+
+    def test_one_site_without_a_token_or_an_answer_leaves_the_other(self):
+        (state, got, ask), shown = self.two_sites({"canopy-jira": ("a", "old")})
+        self.assertEqual((state, got["AB-1"]["status"], ask), ("ok", "Open", []))
+        self.assertIn("y.atlassian.net: sign in", got["y.atlassian.net/AB-1"]["error"])
+        self.assertEqual(shown, {("https://x.atlassian.net", "old")}, "a token is only for its own site")
+        (state, got, ask), _ = self.two_sites({"canopy-jira": ("a", "old")}, agent="claude")
+        self.assertEqual((state, list(got), ask), ("ok", ["AB-1"], ["y.atlassian.net/AB-1"]), "Claude reads the other")
+        (state, got, _), _ = self.two_sites({"canopy-jira": ("a", "x"), "canopy-jira-y.atlassian.net": ("b", "y")}, broken=["https://y.atlassian.net"])
+        self.assertEqual((state, got["AB-1"]["status"]), ("ok", "Open"))
+        self.assertIn("down", got["y.atlassian.net/AB-1"]["error"])
+
+    def test_the_pages_a_text_links_to(self):
+        text = json.dumps({"a": "see https://X.atlassian.net/wiki/spaces/ENG/pages/12/How+it+works?x=1 and", "b": "https://x.atlassian.net/wiki/pages/viewpage.action?spaceKey=E&pageId=34",
+                           "c": "[p](https://x.atlassian.net/wiki/spaces/~me/pages/edit-v2/56) https://x.atlassian.net/wiki/spaces/ENG/pages/12 https://x.atlassian.net/browse/AB-1"})
+        got = status.pages_in(text)
+        self.assertEqual([(p["id"], p["title"]) for p in got], [("12", "How it works"), ("34", ""), ("56", "")])
+        self.assertEqual(got[0]["url"], "https://x.atlassian.net/wiki/pages/viewpage.action?pageId=12")
+
+    def test_linked_pages_get_their_titles_and_are_kept(self):
+        import web
+        asked = []
+        def get(site, _auth, path):
+            asked.append(path)
+            if path.endswith("remotelink"):
+                return [{"object": {"url": "https://x.atlassian.net/wiki/pages/viewpage.action?pageId=7"}}, {"object": {"url": "https://github.com/a/b"}}, {}]
+            if path.endswith("/8"):
+                raise web.Refused("u", 404, "no", {}, None)
+            return {"title": "Plan"}
+        def ticket(updated="u"):
+            return {"AB-1": {"status": "Open", "updated": updated, "pages": status.pages_in("https://x.atlassian.net/wiki/spaces/E/pages/8/Old+plan https://y.atlassian.net/wiki/spaces/E/pages/9/Theirs")}, "AB-2": {"error": "gone"}}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(status, "jira_get", get):
+            one, two, three = ticket(), ticket(), ticket("later")
+            status.add_pages("https://x.atlassian.net", ("a", "b"), one, d)
+            self.assertEqual([p["title"] for p in one["AB-1"]["pages"]], ["Plan", "Old plan", "Theirs"])
+            self.assertEqual(len(asked), 3, "another company's page is never asked for with this token")
+            status.add_pages("https://x.atlassian.net", ("a", "b"), two, d)
+            self.assertEqual((len(asked), two), (3, one))
+            status.add_pages("https://x.atlassian.net", ("a", "b"), three, d)
+            self.assertEqual(len(asked), 6, "the ticket changed")
+            with mock.patch.object(status, "jira_get", side_effect=OSError("down")):
+                four = ticket("latest")
+                status.add_pages("https://x.atlassian.net", ("a", "b"), four, d)
+            self.assertEqual(four["AB-1"]["pages"], one["AB-1"]["pages"], "what was known stays")
+
     def test_a_locked_keyring_is_said_and_not_taken_for_a_missing_token(self):
         with mock.patch.object(status, "jira_login", side_effect=status.system.Locked):
-            self.assertIn("locked", status.jira({**CFG, "tickets": "jira", "jira": {"site": "https://x.atlassian.net"}}, [])[0])
+            self.assertIn("locked", status.jira({**CFG, "tickets": "jira", "jira": {"site": "https://x.atlassian.net"}}, [], self.none)[0])
 
     def test_a_repo_keeps_its_worktrees_when_something_else_about_it_fails(self):
         tree = {"path": "/r", "branch": "main", "main": True}
@@ -197,7 +292,7 @@ class Status(unittest.TestCase):
 
     def test_a_repo_that_fails_is_named_and_the_others_answer(self):
         repo = lambda name: {"path": "/" + name, "host": "github", "slug": "o/" + name, "worktrees": [], "error": None}
-        def prs(slug, _branches):
+        def prs(slug, _branches, _state_dir):
             if slug == "o/bad":
                 raise RuntimeError("no")
             return "me", [dict(pull(comments=[said("c1", "sam", "2026-01-02")]), author={"login": "me"})], []
@@ -209,10 +304,55 @@ class Status(unittest.TestCase):
             Path(d, "seen.json").write_text('{"since": "2026-01-01", "ids": []}')
             with self.assertRaises(KeyboardInterrupt):
                 look(d, KeyboardInterrupt)
-            out = look(d, lambda *_: ("ok", {}))
+            out = look(d, lambda *_: ("ok", {}, []))
             self.assertEqual((out["failed"], [p["repo"] for p in out["prs"]]), (["/bad"], ["/good"]))
             self.assertEqual([e["id"] for e in out["new"]], ["c1"], "a look that was cut off must not swallow it")
-            self.assertEqual(look(d, lambda *_: ("ok", {}))["new"], [])
+            self.assertEqual(look(d, lambda *_: ("ok", {}, []))["new"], [])
+
+    def test_a_pull_request_is_only_read_in_full_when_it_changed(self):
+        glance = lambda n, **more: {"id": f"P{n}", "number": n, "updatedAt": "1", "reviewThreads": {"nodes": []}, **more}
+        lists, asked = [glance(1), glance(2)], []
+
+        def sh(args):
+            query, given = args[4], dict(a.split("=", 1) for a in args[6::2])
+            if "search(" in query:
+                self.assertNotIn("bodyText", query)
+                return json.dumps({"data": {"viewer": {"login": "me"}, "search": {"nodes": lists}, "reviews": {"nodes": []}, "repository": {"b0": {"nodes": lists[:1]}}}})
+            asked.append(sorted(given.values()))
+            return json.dumps({"data": {p: {"number": int(id[1:]), "full": True} for p, id in given.items()}})
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(status, "sh", sh):
+            look = lambda: [pr["number"] for pr in status.prs_of("a/b", ["x"], d)[1] if pr["full"]]
+            self.assertEqual((look(), look(), asked), ([1, 2], [1, 2], [["P1", "P2"]]))
+            lists[1] = glance(2, reviewThreads={"nodes": [{"id": "t", "isResolved": True}]})
+            self.assertEqual((look(), asked[1:]), ([1, 2], [["P2"]]))
+            del lists[1]
+            self.assertEqual((look(), len(asked), len(status.load(Path(d) / "prs-a-b.json", {}))), ([1], 2, 1), "one that was closed is forgotten")
+            with mock.patch.object(status.time, "time", return_value=time.time() + status.KNOWN_SECONDS):
+                self.assertEqual((look(), asked[2:]), ([1], [["P1"]]))
+            lists[:] = [glance(n) for n in range(1, 24)]
+            self.assertEqual((len(look()), [len(a) for a in asked[3:]]), (23, [10, 10, 3]))
+
+    def test_a_look_at_github_costs_little(self):
+        """By GitHub's rule: every list counts as if it were full. A hundred of them is one point, and there are 5,000 points in an hour."""
+        lists = lambda fields: 1 + fields.count("(last:") + fields.count("(first:") + fields.count("contexts{") + fields.count("{totalCount}")
+        with mock.patch.object(status, "sh", return_value=json.dumps({"data": {"viewer": {"login": "me"}, "search": {"nodes": []}, "reviews": {"nodes": []}, "repository": {f"b{i}": {"nodes": []} for i in range(8)}}})) as sh:
+            status.prs_of("a/b", [f"x{i}" for i in range(8)])
+        self.assertEqual(sh.call_count, 1)
+        self.assertNotIn("comments(", status.GLANCE + status.REVIEW_FIELDS)
+        self.assertLessEqual((30 + 8) * lists(status.GLANCE) + 50 * lists(status.REVIEW_FIELDS), 500)
+
+    def test_one_code_host_at_a_time(self):
+        repos = [{"host": None}, {"host": "github"}, {"host": "azure"}]
+        self.assertEqual([status.host_of(cfg, repos) for cfg in ({}, {"host": "azure"}, {"host": "gone"})], ["github", "azure", "github"])
+        self.assertEqual(status.host_of({"host": "azure"}, repos[:2]), "github", "a choice no repository is on is left aside")
+        self.assertIsNone(status.host_of({}, repos[:1]))
+
+    def test_only_the_host_in_use_is_asked(self):
+        repos = [{"path": "/" + host, "host": host, "slug": "a/b/c", "name": host, "worktrees": [], "error": None} for host in ("github", "azure")]
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(status, "local", return_value={"repos": repos}), mock.patch.object(status, "prs_of", return_value=("me", [], [])), \
+                mock.patch.object(status, "tracked", return_value=("ok", {}, [])), mock.patch.object(status.azure, "prs_of", side_effect=AssertionError) as other:
+            self.assertEqual(status.remote(CFG, d, "2026-01-03")["failed"], [])
+            other.assert_not_called()
 
     def test_what_went_wrong_is_told_not_the_hint_after_it(self):
         with self.assertRaisesRegex(RuntimeError, "fatal: no such branch"):

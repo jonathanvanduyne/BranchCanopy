@@ -1,6 +1,6 @@
 // What the buttons set going in a worktree: a message to its chat, a merge for the AI tool to finish, a pull request.
 import { agents, hc, notify, openOverlay, run, spaces } from "herdr";
-import { agentName, argvWith, hostName, spaceOf, tool, unsafe, worktreeOf, worktrees } from "./data.js";
+import { agentName, argvWith, hostName, report, spaceOf, tool, unsafe, worktreeOf, worktrees } from "./data.js";
 
 export const branchTool = (...args) => tool("branch.py", args, 600000, { config: true, data: false });
 
@@ -30,7 +30,7 @@ export async function askAgent(w, text) {
     if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n").pop() || "The chat didn't take it");
     return true;
   } catch (e) {
-    notify({ title: `Couldn't send it to ${agentName()}`, body: String(e.message ?? e), level: "error", timeout: 12000 });
+    report(`Couldn't send it to ${agentName()}`, e, w);
     return false;
   }
 }

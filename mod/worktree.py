@@ -2,8 +2,9 @@
 """BranchCanopy's new worktrees. Each call prints one JSON object.
 
 worktree.py ticket <config.json> <text> <repo>   {key, title, branch}: the ticket in a pasted link, key or text, and a branch name for it
-worktree.py create <config.json> <repo> <branch> {path, pushed, error}: the branch in its own worktree. A new branch starts at the
-                                                 latest default branch and is pushed; one that exists is checked out as it is.
+worktree.py create <config.json> <repo> <branch> {path, pushed, error, behind}: the branch in its own worktree. A new branch starts at the
+                                                 latest default branch and is pushed; one that exists gets what is new on the remote.
+                                                 `behind` says so when that isn't possible.
 worktree.py inspect <config.json> <repo> <path>  what removing that worktree would take with it, and `seen`, which stands for that state
 worktree.py remove <config.json> <repo> <path> <seen> <discard 0|1> <drop branch 0|1>
                                                  {branch_deleted, stashed}. Does nothing if the state is no longer the one in `seen`.
@@ -39,7 +40,7 @@ def words_of(title):
 
 
 def branch_for(key, title):
-    return "-".join(filter(None, [(key or "").rpartition("#")[2], words_of(title)]))  # an issue is only its number in a branch
+    return "-".join(filter(None, [status.short(key), words_of(title)]))  # an issue is only its number in a branch
 
 
 def title_of(cfg, key):
@@ -52,10 +53,10 @@ def title_of(cfg, key):
         return issue["title"]
     if status.tracker(cfg) == "azure":
         return boards.title(sh, key)
-    site = (cfg.get("jira") or {}).get("site")
+    site, key = status.site_and_key(cfg, key)
     if not site:
         return ""
-    auth = status.jira_login()
+    auth = status.jira_login(cfg, site)
     if auth:
         try:
             return status.jira_get(site, auth, f"/rest/api/3/issue/{key}?fields=summary")["fields"]["summary"]
@@ -63,8 +64,7 @@ def title_of(cfg, key):
             pass
     if not status.by_agent(cfg):
         raise RuntimeError("Jira isn't connected. Open BranchCanopy's setup to sign in")
-    host = re.sub(r"^https?://|/.*$", "", site)
-    prompt = (f"Read the Jira issue {key} on the site {host} with the Atlassian tools. Reply with only its summary field, exactly as written, "
+    prompt = (f"Read the Jira issue {key} on the site {status.host_name(site)} with the Atlassian tools. Reply with only its summary field, exactly as written, "
               "and nothing else. If you can't read it, reply NONE.")
     out = json.loads(status.ask_claude(prompt, ["getJiraIssue", "getAccessibleAtlassianResources"], ["--output-format", "json"], 60))
     title = " ".join(str(out.get("result") or "").split())
@@ -74,7 +74,11 @@ def title_of(cfg, key):
 def key_in(cfg, text, repo):
     kind = status.tracker(cfg)
     if kind not in ("github", "azure"):
-        return next(iter(status.tickets_of(text, cfg)), None)
+        key = next(iter(status.tickets_of(text, cfg, {"path": repo})), None)
+        pasted, home = re.search(r"https?://([\w.-]+)/(?:browse|jira)/", text), status.host_name(status.site_and_key(cfg, key)[0]) if key else ""
+        if pasted and home != pasted.group(1).lower() and pasted.group(1).lower() in map(status.host_name, [status.common_site(cfg), *status.own_sites(cfg).values()]):
+            raise RuntimeError(f"That ticket is on {pasted.group(1)}, and this repository's are on {home or 'no site yet'}")
+        return key
     if kind == "azure":
         org, n = boards.pasted(text)
         board = boards.board_of(cfg, status.place_of(repo)) if n else None
@@ -95,7 +99,7 @@ def key_in(cfg, text, repo):
 def ticket(cfg, text, repo=None):
     key = key_in(cfg, text, repo)
     rest = re.sub(r"https?://\S+", " ", text)
-    line = next((l.strip(" :-–\t") for l in re.sub(rf"(?:\bAB)?#?{re.escape(key.rpartition('#')[2])}\b" if key else "\0", " ", rest).split("\n") if re.search(r"\w", l)), "")
+    line = next((l.strip(" :-–\t") for l in re.sub(rf"(?:\bAB)?#?{re.escape(status.short(key))}\b" if key else "\0", " ", rest).split("\n") if re.search(r"\w", l)), "")
     title, error = "", None
     if key:
         try:
@@ -142,6 +146,21 @@ def default_ref(git):
     return f"origin/{named.group(1)}"
 
 
+def catch_up(git, path, branch):
+    """Brings a branch that was here already to where the remote is. When it has commits of its own nothing is changed: returns what to know then, else None."""
+    mine, theirs = map(int, git("rev-list", "--left-right", "--count", f"HEAD...refs/remotes/origin/{branch}", cwd=path).split())
+    if not theirs:
+        return None
+    if not mine:
+        try:
+            git("merge", "--ff-only", "--quiet", f"refs/remotes/origin/{branch}", cwd=path)
+            return None
+        except RuntimeError as e:
+            return f"The newest commits couldn't be brought in: {e}"
+    count = lambda n: f"{n} {'commit' if n == 1 else 'commits'}"
+    return f"This is your own copy of the branch: {count(theirs)} on the remote {'is' if theirs == 1 else 'are'} missing in it, and {count(mine)} {'is' if mine == 1 else 'are'} only here. Pull under Source Control to bring them together."
+
+
 def create(repo, branch, base_dir, say=lambda step: None, existing=False):
     git = lambda *a, cwd=repo: sh(["git", *a], cwd, 600)
     if system.run(["git", "check-ref-format", "--branch", branch]).returncode or branch.startswith("-"):
@@ -153,10 +172,13 @@ def create(repo, branch, base_dir, say=lambda step: None, existing=False):
     remote = f"refs/remotes/origin/{branch}"
     there = next((w["path"] for w in trees if w["branch"] == branch), None)
     path = there or system.tidy(free_path(str(Path(base_dir) / os.path.basename(trees[0]["path"]) / folder_of(branch)), trees))
+    behind = None
     if there:
         pass
     elif has(repo, f"refs/heads/{branch}"):
         git("worktree", "add", path, branch)
+        if has(repo, remote):
+            behind = catch_up(git, path, branch)
     elif has(repo, remote):
         git("worktree", "add", "--track", "-b", branch, path, f"origin/{branch}")
     elif existing:  # a pull request's branch: never make up an empty one with its name
@@ -165,13 +187,13 @@ def create(repo, branch, base_dir, say=lambda step: None, existing=False):
         git("worktree", "add", "--no-track", "-b", branch, path, default_ref(git))
     path = next((w["path"] for w in status.trees_of(repo) if w["branch"] == branch), path)  # as git writes it, which is how everything here finds it again
     if has(repo, remote):
-        return {"path": path, "pushed": True, "error": None}
+        return {"path": path, "pushed": True, "error": None, "behind": behind}
     say("Pushing the branch")
     try:
         git("push", "--quiet", "-u", "origin", f"refs/heads/{branch}:refs/heads/{branch}", cwd=path)
     except Exception as e:
-        return {"path": path, "pushed": False, "error": str(e)}
-    return {"path": path, "pushed": True, "error": None}
+        return {"path": path, "pushed": False, "error": str(e), "behind": None}
+    return {"path": path, "pushed": True, "error": None, "behind": None}
 
 
 def on_remote(git):

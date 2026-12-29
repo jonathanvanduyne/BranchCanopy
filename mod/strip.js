@@ -1,18 +1,24 @@
-// The top row: a card per worktree, then your open pull requests that have none yet, then +.
+// The top row: a card per worktree that isn't on hold, then your open pull requests that have none yet, then +.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import * as herdr from "herdr";
 import { agents, checking, notify, playSound, readTextFile, run, setShared, shared, theme, window, writeTextFile } from "herdr";
-import { INK, PALETTE, TINT } from "./colors.js";
+import { INK, TINT } from "./colors.js";
 import {
-  CONFIG, EYE, HERE, agentName, assignColors, busy, closeX, colorOf, current, hostName, icon, job, keepOwners, needsOf, newWorktree, onMac, onWindows, openOn, openReviews, openSetup, openStack, openUrl, openWorktree, ownerOf, press, prOf, prs,
-  removeWorktree, reviews, spaceOf, stackOf, stateOf, ticketName, ticketOf, ticketUrl, tool, tracker, trackerName, worktrees, zoomed,
+  CONFIG, EYE, HERE, agentName, asideOf, assignColors, busy, calls, closeX, colorOf, current, icon, job, keepOwners, keepTheme, needsOf, newWorktree, nextColor, onMac, onWindows, openMenu, openOn, openReviews, openSetup, openStuck, openUrl, openWorktree, ownerOf, prefers, press, prOf, prs, removeWorktree, reviews, spaceOf, stateOf, testsOf, ticketOf, tidyAside, tool, tracker, worktrees, zoomed,
 } from "./data.js";
+import { hint } from "./choices.js";
 import { Jobs } from "./jobs.js";
+import { about } from "./menu.js";
 import { mergeLook } from "./look.js";
-import { stackState, stackTab, stackTool } from "./stack.js";
+import { noteRoom, noteTabs } from "./notes.js";
+import { Requests } from "./past.js";
+import { ticketMinutes } from "./start.js";
+import { stackTool } from "./stack.js";
+import { testTool } from "./tests.js";
+import { testState } from "./todo.js";
 
-const LIGHTS = 84, BUTTON = 34, GAP = 8, CARD = 32, TOP = 8, PLUS = 92, ASKED = 104, GEAR = 30, LEAST = 190, MOST = 440; // LIGHTS clears the Mac's window buttons
+const LIGHTS = 84, BUTTON = 34, GAP = 8, CARD = 32, TOP = 8, PLUS = 132, ASKED = 104, STUCK = 92, GEAR = 30, LEAST = 190, MOST = 440; // LIGHTS clears the Mac's window buttons
 const STATUS = { working: "working", blocked: "blocked", done: "done", idle: "idle" };
 
 const short = text => text.length > 160 ? text.slice(0, 160).replace(/\s+\S*$/, "") + "…" : text;
@@ -30,8 +36,12 @@ export class Strip {
     cx.timer.every(5000, cx => { if (Date.now() >= (this.due ?? Infinity)) this.remote(cx); });
     cx.timer.every(5000, cx => this.jira(cx));
     cx.timer.every(1000, cx => this.stacks(cx));
+    this.testing = new Set(); this.testAsked = shared("canopy.testAsk")?.at;
+    if (!checking()) this.testsAre();
+    cx.timer.every(500, cx => this.tests(cx));
     this.was = new Map();
-    cx.timer.every(1000, () => this.chats());
+    this.requests = new Requests();
+    cx.timer.every(1000, () => { this.chats(); this.requests.look(); });
     this.asked = shared("canopy.refresh");
     cx.timer.every(300, cx => {
       const asked = shared("canopy.refresh");
@@ -53,7 +63,11 @@ export class Strip {
         text = await readTextFile(`${HERE()}/config.default.json`);
         await writeTextFile(CONFIG(), text, null);
       }
-      if (text !== this.configText) setShared("canopy.config", JSON.parse(text));
+      if (text !== this.configText) {
+        const settings = JSON.parse(text);
+        setShared("canopy.config", settings);
+        await keepTheme(settings);
+      }
       this.configText = text;
       this.configError = null;
     } catch (e) { this.configError = `canopy.json: ${e.message ?? e}`; }
@@ -75,6 +89,7 @@ export class Strip {
         this.localText = text;
         setShared("canopy.local", data);
         assignColors(worktrees());
+        tidyAside();
         if (branches && branches !== worktrees().map(w => w.branch).join("\n")) this.again = true; // a new branch: look for its PR now
       }
       this.error = this.configError ?? data.repos.find(r => r.error)?.error ?? null;
@@ -116,6 +131,37 @@ export class Strip {
     });
   }
 
+  async testsAre(path) { try { const now = await testTool("state", ...(path ? [path] : [])); setShared("canopy.tests", { ...(path ? shared("canopy.tests") : {}), ...now }); } catch { /* the last known results stay */ } }
+  /** Runs the tests somebody asked for, one run per worktree, and looks again at results whose files may have changed since. */
+  tests(cx) {
+    const asked = shared("canopy.testAsk"), put = (path, result) => setShared("canopy.tests", { ...(shared("canopy.tests") ?? {}), [path]: result });
+    if (asked && asked.at !== this.testAsked) {
+      this.testAsked = asked.at;
+      if (!this.testing.has(asked.path)) {
+        this.testing.add(asked.path);
+        put(asked.path, { ...(testsOf(asked) ?? {}), path: asked.path, running: true, error: null });
+        cx.spawn(async cx => {
+          const branch = worktrees().find(w => w.path === asked.path)?.branch ?? asked.path;
+          try {
+            const r = await testTool("run", asked.path, ...(asked.all ? ["all"] : []));
+            put(asked.path, r);
+            if (r.state === "failed" || r.state === "passed") notify({ title: testState(r)[0], body: branch, level: r.state === "failed" ? "warning" : "success", timeout: 9000 });
+          } catch (e) { await this.testsAre(asked.path); put(asked.path, { ...(testsOf(asked)?.state ? testsOf(asked) : { failures: [], ran: [], alone: [], state: "stopped" }), running: false, error: String(e.message ?? e) }); }
+          finally { this.testing.delete(asked.path); cx.notify(); }
+        });
+      }
+    }
+    if (Date.now() - (this.testLook ?? 0) > 5000) { // a run that began before this window was reloaded
+      this.testLook = Date.now();
+      const left = worktrees().find(w => testsOf(w)?.running && !this.testing.has(w.path));
+      if (left) { this.testsAre(left.path); return; }
+    }
+    const due = worktrees().find(w => { const r = testsOf(w); return r && !r.running && !r.old && w.stamp && r.stamp !== w.stamp && !this.testing.has(w.path) && this.testSeen?.[w.path] !== w.stamp; });
+    if (!due) return;
+    this.testSeen = { ...(this.testSeen ?? {}), [due.path]: due.stamp };
+    cx.spawn(async cx => { await this.testsAre(due.path); cx.notify(); });
+  }
+
   /** Tells you when a chat is finished or asks something, unless you are looking at it. A state counts once it held for two seconds. */
   chats() {
     const live = new Set();
@@ -127,7 +173,7 @@ export class Strip {
       if (was.told === state || Date.now() - was.at < 2000) continue;
       const before = was.told;
       was.told = state;
-      if (state === "working" || (state === "idle" && before !== "working") || shared("canopy.config")?.notify_claude === false || (window()?.active && a.focused)) continue;
+      if (state === "working" || (state === "idle" && before !== "working") || !prefers("notify_claude") || (window()?.active && a.focused)) continue;
       const w = worktrees().find(w => spaceOf(w)?.id === a.space);
       this.banner(state === "blocked" ? `${agentName()} needs your answer` : `${agentName()} is finished`, `${w?.branch ?? a.space_name}${a.title ? `\n${short(a.title)}` : ""}`);
     }
@@ -136,7 +182,7 @@ export class Strip {
 
   /** Your pull requests whose checks began to fail since the last look. */
   checks(before, now) {
-    if (shared("canopy.config")?.notify_checks === false) return;
+    if (!prefers("notify_checks")) return;
     for (const pr of now) {
       const old = before.find(p => p.url === pr.url);
       if (!old || pr.mine === false || !pr.checks?.bad || old.checks?.bad) continue;
@@ -160,11 +206,9 @@ export class Strip {
   /** Without a saved token, tickets come through Claude's Jira connector. That takes seconds and some of Claude's usage: all keys in
    *  one go, and again only after `jira_minutes`, or when you press refresh. */
   jira(cx, now = false) {
-    const state = shared("canopy.remote")?.tracker, every = Math.max(5, shared("canopy.config")?.jira_minutes ?? 15) * 60000;
+    const keys = shared("canopy.remote")?.ask ?? [], every = ticketMinutes(shared("canopy.config")) * 60000;
     if (this.asking || (!now && Date.now() < (this.jiraDue ?? 0))) return;
     if (now) this.askAgain = false;
-    if (state !== "login") return;
-    const keys = [...new Set([...worktrees().flatMap(w => w.tickets ?? []), ...prs().flatMap(p => p.tickets ?? [])])];
     const age = k => Date.now() - Date.parse(ticketOf(k)?.at ?? 0), old = keys.filter(k => now || age(k) > every / 2);
     if (!old.length || !(now || old.some(k => age(k) > every))) return;
     this.asking = true;
@@ -226,43 +270,37 @@ export class Strip {
     return div().absolute().left(x).top(TOP).w(width).h(CARD).opacity(faded ? 0.4 : 1).child(card).when(alert, el => el.child(this.dot(count, color, t)));
   }
 
-  /** A worktree's dev stack: green while it serves the app. A click opens its controls. */
-  stack(w, t) {
-    const s = stackOf(w);
-    if (!s) return null;
-    const [words, tone] = stackState(s, stackTab(w)), color = t[tone];
-    return press(h_flex().id(`stack-${w.path}`).flex_none().w(16).h(16).items_center().justify_center().rounded(4).when(tone !== "dim", el => el.bg(color + TINT.soft)).hover(s => s.bg(color + TINT.strong)).tooltip(`Dev stack: ${words}`)
-      .child(icon("server", 11, color)), (_e, cx) => { cx.stop_propagation(); openStack(w); });
+  /** The three dots at the end of a card's badge: everything else you can do with the worktree. They spread under the pointer, and take the color of what is going on. */
+  dots(w, x, color) {
+    const what = about(w), told = hint(what), t = theme(), tone = told ? t[told[0]] : color;
+    return press(h_flex().id(`menu-${w.path}`).flex_none().w(26).h(17).gap(2.5).items_center().justify_center().rounded(6).when(Boolean(told), el => el.bg(tone + TINT.soft)).hover(s => s.bg(tone + TINT.strong).gap(4.5)).tooltip([...(told ? [told[1]] : []), "Everything else for this worktree"].join("\n")),
+      (_e, cx) => { cx.stop_propagation(); openMenu(w, x); })
+      .children(what.tests?.running ? [icon("spinner", 11, tone).spin(900)] : [0, 1, 2].map(() => div().flex_none().w(3.5).h(3.5).rounded(2).bg(tone)));
   }
 
   /** How wide a card would like to be: its branch name in full, next to what else it shows. */
-  want(branch, links, pr, rest) {
-    return Math.max(LEAST, Math.min(MOST, 46 + (branch?.length ?? 13) * 6.7 + links * 18 + (pr ? 48 + stateOf(pr)[0].length * 6 + String(pr.number).length * 6 : 0) + rest));
+  want(branch, pr, rest) {
+    return Math.max(LEAST, Math.min(MOST, 46 + (branch?.length ?? 13) * 6.7 + (pr ? 48 + stateOf(pr)[0].length * 6 + String(pr.number).length * 6 : 0) + rest));
   }
 
-  /** One row: the branch name as a badge in the worktree's color, with small buttons for its ticket, pull request and dev stack, then its uncommitted files. */
+  /** One row: the branch name as a badge in the worktree's color, with the dots that open its menu, then its uncommitted files. */
   card(w, x, width, selected, t) {
-    const color = colorOf(w), owner = ownerOf(w), tickets = w.tickets ?? [], pr = prOf(w), has = openOn(pr, tickets, t), stack = this.stack(w, t), space = spaceOf(w), status = STATUS[space?.status];
+    const color = colorOf(w), owner = ownerOf(w), tickets = w.tickets ?? [], pr = prOf(w), has = openOn(pr, tickets, t), notes = noteTabs(w, selected, t), space = spaceOf(w), status = STATUS[space?.status];
     const now = busy() ? job() : null, mine = Boolean(now) && (now.path === w.path || (now.kind === "create" && now.repo === w.repo && now.branch === w.branch)), alert = has.count > 0 || status === "blocked";
     const doing = mine ? (now.kind === "remove" ? "Removing" : "Opening") : status === "working" ? `${agentName()} is working` : null;
     const about = [w.branch, owner && `${owner}'s work, here for your review`, ...tickets.map(k => ticketOf(k)?.summary), pr && `#${pr.number} ${stateOf(pr)[0]}`, w.path, has.words, doing, status === "blocked" ? `${agentName()} is asking you something` : null].filter(Boolean).join("\n");
     return this.place(x, width, has, alert, now && !mine, t, press(h_flex().id(`wt-${w.path}`).size_full().pl(5).pr(6).gap(6).items_center().rounded(9).overflow_hidden()
       .bg(selected ? color + TINT.soft : t.background).when(selected, el => el.border_2().border_color(color)).when(!selected, el => el.border_1().border_color(t.input)).when(Boolean(owner), el => el.border_dashed())
       .when(!now, el => el.hover(s => s.bg(selected ? color + TINT.medium : t.hover))).tooltip(about), () => this.select(w))
-      .child(h_flex().min_w(0).flex_shrink_1().h(21).pl(7).pr(tickets.length || pr || stack ? 3 : 8).gap(6).items_center().rounded(6).overflow_hidden().bg(color + (selected ? TINT.strong : TINT.soft))
+      .child(h_flex().min_w(0).flex_shrink_1().h(21).pl(7).pr(2).gap(6).items_center().rounded(6).overflow_hidden().bg(color + (selected ? TINT.strong : TINT.soft))
         .child(doing ? icon("spinner", 11, color).spin(900) : owner ? icon(EYE, 12, color) : press(div().id(`swatch-${w.path}`).w(9).h(9).flex_none().rounded(5).bg(color).tooltip("Change color"), (_e, cx) => {
           cx.stop_propagation();
-          const all = shared("canopy.colors") ?? {};
-          setShared("canopy.colors", { ...all, [w.path]: ((all[w.path] ?? 0) + 1) % PALETTE.length });
+          setShared("canopy.colors", { ...shared("canopy.colors"), [w.path]: nextColor(w) });
         }))
         .child(div().min_w(0).flex_shrink_1().truncate().text_size(12.5).font_semibold().text_color(selected ? t.foreground : color).child(w.main && (shared("canopy.local")?.repos ?? []).length > 1 ? `${w.repo.split("/").pop()} ${w.branch ?? ""}` : w.branch ?? "detached HEAD"))
-        .children(tickets.map(key => press(h_flex().id(`ticket-${w.path}-${key}`).flex_none().w(16).h(16).items_center().justify_center().rounded(4).hover(s => s.bg(color + TINT.strong))
-          .tooltip(`${ticketName(key)} ${ticketOf(key)?.summary ?? ""}\nOpen in ${trackerName()}`).child(icon("mods/canopy/external.svg", 11, color)), (_e, cx) => { cx.stop_propagation(); openUrl(cx, ticketUrl(key)); })))
-        .when(Boolean(pr), el => el.child(press(h_flex().id(`pr-${w.path}`).flex_none().w(16).h(16).items_center().justify_center().rounded(4).hover(s => s.bg(color + TINT.strong))
-          .tooltip(`#${pr.number} ${pr.title}\n${stateOf(pr)[0]}\nOpen on ${hostName(w.repo)}`).child(icon("mods/canopy/pull-request.svg", 11, color)), (_e, cx) => { cx.stop_propagation(); openUrl(cx, pr.url); })))
-        .when(Boolean(stack), el => el.child(stack)))
+        .child(this.dots(w, x + this.left, color)))
       .when(Boolean(owner), el => el.child(div().flex_none().max_w(110).truncate().text_size(11).text_color(INK.review).child(owner)))
-      .child(div().flex_1())
+      .children(notes ? [notes] : []).child(div().flex_1())
       .when(w.dirty > 0, el => el.child(div().flex_none().text_size(10.5).text_color(t.working).child(`±${w.dirty}`)))
       .child(closeX(`remove-${w.path}`, 17, w.main ? "Done with this branch…" : "Remove this worktree…", t, () => removeWorktree(w))));
   }
@@ -293,11 +331,13 @@ export class Strip {
 
   render() {
     const buttons = Boolean(window()?.buttons), LEFT = onMac() ? LIGHTS : 10, side = buttons ? 3 * BUTTON : 0;
-    const t = theme(), every = worktrees(), all = [...every.filter(w => !ownerOf(w)), ...every.filter(ownerOf)], sel = current(all), asked = reviews().length, yours = reviews().filter(r => r.yours).length, repo = shared("canopy.local")?.repos?.[0]?.path;
-    const now = busy() ? job() : null, coming = now?.kind === "create" && !all.some(w => w.repo === now.repo && w.branch === now.branch) ? now : null;
-    const loose = prs().filter(p => p.mine !== false && !all.some(w => w.repo === p.repo && w.branch === p.branch) && !(coming?.repo === p.repo && coming.branch === p.branch));
-    const room = this.width - side - LEFT - PLUS - GEAR - GAP - (asked ? ASKED + GAP : 0) - 10 - GAP;
-    const wants = [...all.map(w => this.want(w.branch, (w.tickets?.length ?? 0) + (prOf(w) ? 1 : 0), null, 24 + (w.dirty > 0 ? 28 : 0) + (stackOf(w) ? 24 : 0) + (ownerOf(w) ? Math.min(110, ownerOf(w).length * 6.2) + 6 : 0))), ...loose.map(p => Math.min(300, this.want(p.branch, 0, p, 0))), ...(coming ? [this.want(coming.branch, 0, null, 0)] : [])];
+    const t = theme(), every = worktrees(), sel = current(every), here = every.filter(w => !asideOf(w) || w.path === sel?.path), all = [...here.filter(w => !ownerOf(w)), ...here.filter(ownerOf)],
+      aside = every.filter(asideOf), hold = aside.length, calling = aside.filter(calls).length, asked = reviews().length, yours = reviews().filter(r => r.yours).length, repo = shared("canopy.local")?.repos?.[0]?.path;
+    const now = busy() ? job() : null, coming = now?.kind === "create" && !every.some(w => w.repo === now.repo && w.branch === now.branch) ? now : null;
+    const loose = prs().filter(p => p.mine !== false && !every.some(w => w.repo === p.repo && w.branch === p.branch) && !(coming?.repo === p.repo && coming.branch === p.branch));
+    const room = this.width - side - LEFT - PLUS - GEAR - GAP - (asked ? ASKED + GAP : 0) - (hold ? STUCK + GAP : 0) - 10 - GAP;
+    const wants = [...all.map(w => this.want(w.branch, null, 46 + noteRoom(w) + (w.dirty > 0 ? 28 : 0) + (ownerOf(w) ? Math.min(110, ownerOf(w).length * 6.2) + 6 : 0))), ...loose.map(p => Math.min(300, this.want(p.branch, p, 0))), ...(coming ? [this.want(coming.branch, null, 0)] : [])];
+    this.left = LEFT;
     const share = Math.min(1, (room - wants.length * GAP) / wants.reduce((sum, w) => sum + w, 0)), widths = wants.map(w => Math.max(LEAST, w * share)); // too many: all get narrower, then the row scrolls
     const at = widths.map((_, n) => widths.slice(0, n).reduce((sum, w) => sum + w + GAP, 0)), total = widths.reduce((sum, w) => sum + w + GAP, 0);
     const i = all.findIndex(w => w.path === sel?.path);
@@ -307,7 +347,7 @@ export class Strip {
       this.offset = Math.max(Math.min(this.offset, at[i]), at[i] + widths[i] + GAP - room);
     }
     this.offset = Math.max(0, Math.min(this.offset, total - room));
-    const empty = shared("canopy.config")?.repos?.length === 0, note = this.error ?? (empty ? "Add your repositories to start" : all.length ? null : (shared("canopy.local")?.repos?.length ?? 0) < (shared("canopy.config")?.repos?.length ?? 1) ? "Reading worktrees…" : "No worktrees found");
+    const empty = shared("canopy.config")?.repos?.length === 0, note = this.error ?? (empty ? "Add your repositories to start" : every.length ? null : (shared("canopy.local")?.repos?.length ?? 0) < (shared("canopy.config")?.repos?.length ?? 1) ? "Reading worktrees…" : "No worktrees found");
     return div().id("canopy-strip").relative().size_full().overflow_hidden().bg(INK.header).border_b(1).border_color(t.input)
       .on_size_change((size, cx) => { this.width = zoomed(size).w; cx.notify(); })
       .on_scroll_wheel((e, cx) => { this.offset -= Math.abs(e.delta.x) > Math.abs(e.delta.y) ? e.delta.x : e.delta.y; cx.notify(); })
@@ -316,14 +356,19 @@ export class Strip {
         .children(loose.map((p, n) => this.ghost(p, at[all.length + n] - this.offset, widths[all.length + n], t)))
         .when(Boolean(coming), el => el.child(this.coming(coming, at.at(-1) - this.offset, widths.at(-1), t)))
         .when(Boolean(note), el => el.child(press(h_flex().id("strip-note").absolute().left(total).top(TOP).h(CARD).items_center().text_size(12).text_color(this.error ? t.blocked : empty ? t.accent : t.dim).child(note), () => { if (empty) openSetup(); }))))
-      .when(asked > 0, el => el.child(press(h_flex().id("reviews").absolute().right(side + 10 + GEAR + GAP + PLUS + GAP).top(TOP).w(ASKED).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
+      .when(asked > 0, el => el.child(press(h_flex().id("reviews").absolute().right(side + 10 + GEAR + GAP + PLUS + GAP + (hold ? STUCK + GAP : 0)).top(TOP).w(ASKED).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
         .bg(INK.review + TINT.wash).border_1().border_dashed().border_color(INK.review + TINT.line).text_size(12).font_medium().text_color(INK.review).hover(s => s.bg(INK.review + TINT.medium)).tooltip(yours ? `${yours} of these ${yours === 1 ? "is" : "are"} assigned to you` : "Teammates' pull requests that wait for your review")
         .child(icon(EYE, 13, INK.review)).child(`Reviews ${asked}`), () => openReviews())
         .when(yours > 0, el => el.child(div().absolute().top(-6).right(-5).min_w(15).h(15).px(4).rounded(8).bg(t.solid).text_size(9.5).line_height("15px").font_semibold().text_center().text_color(t.solid_foreground).child(String(yours))))))
+      .when(hold > 0, el => el.child(press(h_flex().id("stuck").absolute().right(side + 10 + GEAR + GAP + PLUS + GAP).top(TOP).w(STUCK).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
+        .bg(INK.holdFill).border_1().border_color(INK.holdLine).text_size(12).font_medium().text_color(INK.hold).hover(s => s.bg(INK.holdOver))
+        .tooltip([`${hold} ${hold === 1 ? "worktree" : "worktrees"} on hold`, calling && `${calling} of them ${calling === 1 ? "waits" : "wait"} for your answer`].filter(Boolean).join("\n"))
+        .child(icon("mods/canopy/hand.svg", 14, INK.hold)).child("On hold"), () => openStuck())
+        .child(this.dot(hold, calling ? t.blocked : INK.hold, t))))
       .when(Boolean(repo), el => el.child(press(h_flex().id("wt-new").absolute().right(side + 10 + GEAR + GAP).top(TOP).w(PLUS).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
-        .bg(t.accent + TINT.soft).border_1().border_color(t.accent + TINT.line).text_size(12).font_medium().text_color(t.accent).hover(s => s.bg(t.accent + TINT.medium)).tooltip(tracker() === "none" ? "New worktree" : "New worktree from a ticket")
-        .child(icon("plus", 14, t.accent)).child(tracker() === "none" ? "Task" : "Ticket"), () => newWorktree(sel?.repo ?? repo))))
-      .child(press(h_flex().id("setup").absolute().right(side + 10).top(TOP).w(GEAR).h(CARD).items_center().justify_center().rounded(9).hover(s => s.bg(t.hover)).tooltip("Repositories, AI tool and sign-ins").child(icon("settings", 15, t.dim)), openSetup))
+        .bg(t.done + TINT.soft).border_1().border_color(t.done + TINT.line).text_size(12).font_medium().text_color(t.done).hover(s => s.bg(t.done + TINT.medium)).tooltip(tracker() === "none" ? "Say what you want to do, and it gets a branch and a folder of its own" : "From a ticket, or from your own words")
+        .child(icon("plus", 14, t.done)).child("New Worktree"), () => newWorktree(sel?.repo ?? repo))))
+      .child(press(h_flex().id("setup").absolute().right(side + 10).top(TOP).w(GEAR).h(CARD).items_center().justify_center().rounded(9).hover(s => s.bg(t.hover)).tooltip("Settings").child(icon("settings", 15, t.dim)), openSetup))
       .when(buttons, el => el.child(this.controls(t)));
   }
 }

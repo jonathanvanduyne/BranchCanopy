@@ -1,0 +1,135 @@
+// The tests of what a branch changed: how they went, which failed and where, and which command runs them.
+import { div } from "gpui-kit";
+import { Input, InputState, h_flex, v_flex } from "gpui-base";
+import { checking, closeOverlay, props, readTextFile, run, setShared, theme } from "herdr";
+import { TINT } from "./colors.js";
+import { backdrop, gone, sheet, wrong } from "./dialog.js";
+import { CONFIG, agentName, agentOf, button, closeX, colorOf, icon, mono, openFile, openStack, openWorktree, otherOptions, press, spaceOf, stackOf, testsOf, tool, worktrees } from "./data.js";
+import { failedTests, testState } from "./todo.js";
+import { askAgent } from "./work.js";
+
+export const testTool = (mode, ...args) => tool("testing.py", [mode, ...args], mode === "run" ? 3 * 3600 * 1000 : 60000, { config: true });
+/** Asks the top row, which is always there, to run them: a run outlives this dialog. */
+const ask = (w, all) => setShared("canopy.testAsk", { path: w.path, all, at: Date.now() });
+
+export class Tests {
+  init(_props, cx) {
+    this.handle = cx.focus_handle();
+    this.rows = []; this.options = null; this.now = []; this.error = null; this.menu = false; this.output = null;
+    if (checking()) return;
+    this.handle.focus();
+    this.look(cx);
+    cx.timer.every(500, cx => cx.notify());
+  }
+  close() { closeOverlay(props().overlay); }
+
+  /** The commands in use, and what the project's own files suggest. Nothing runs before you say so. */
+  look(cx) {
+    cx.spawn(async cx => {
+      try {
+        const { now, options } = await testTool("suggest", props().path);
+        this.now = now; this.options = options;
+        this.rows = (now.length ? now : options.length ? options : [{ folder: "", command: "" }]).map(s => this.row(s));
+      } catch (e) { this.options = []; this.error = String(e.message ?? e); }
+      cx.notify();
+    });
+  }
+  row({ folder, command }) {
+    const row = { id: this.made = (this.made ?? 0) + 1, folder: InputState.new({ placeholder: "folder", value: folder }), command: InputState.new({ placeholder: "The command that runs the tests", value: command }) };
+    for (const input of [row.folder, row.command]) {
+      input.on("focus", (_e, cx) => { this.typing = input; cx.notify(); });
+      input.on("blur", (_e, cx) => { if (this.typing === input) this.typing = null; cx.notify(); });
+    }
+    return row;
+  }
+  save(w, cx, run) {
+    if (this.busy) return;
+    this.busy = true; this.error = null;
+    cx.spawn(async cx => {
+      try {
+        const given = this.rows.map(r => ({ folder: r.folder.value(), command: r.command.value() })).filter(s => s.command.trim());
+        await testTool("set", w.path, JSON.stringify(given));
+        setShared("canopy.config", JSON.parse(await readTextFile(CONFIG())));
+        this.now = given; this.editing = false;
+        if (run && given.length) ask(w);
+      } catch (e) { this.error = String(e.message ?? e); }
+      finally { this.busy = false; cx.notify(); }
+    });
+  }
+  /** Runs one of the tool's modes, and shows here what went wrong. */
+  call(cx, what) {
+    this.error = null;
+    cx.spawn(async cx => { try { await what(); } catch (e) { this.error = String(e.message ?? e); } cx.notify(); });
+  }
+
+  /** What a run starts, so that nobody has to press the button to find out. */
+  plan(all, t) {
+    return v_flex().gap(4).pl(17).child(div().text_size(12).text_color(t.dim).child(all ? "All tests, with:" : "The tests for what changed here, with:"))
+      .children(this.now.map(s => div().max_h(32).overflow_hidden().font_family(mono()).text_size(11.5).line_height("16px").text_color(t.muted).child(s.folder ? `${s.folder}: ${s.command}` : s.command)));
+  }
+
+  form(t) {
+    const field = (input, id, el) => el.child(div().id(id).flex_none().h(32).px(10).rounded(8).bg(t.background).border_1().border_color(this.typing === input ? t.accent : t.input).text_size(12.5).text_color(t.foreground).cursor_text().child(Input.new(input).h_full()));
+    return v_flex().gap(10)
+      .child(div().text_size(12).line_height("18px").text_color(t.dim).child(this.options === null ? "Looking at how this project is tested…" : this.options.length ? "Found in the project's files. Check it, and change what isn't right. It counts for every worktree of this repository." : "Nothing in the project's files says how it is tested. Which command does it?"))
+      .children(this.rows.map(r => h_flex().gap(6).items_center()
+        .child(field(r.folder, `tests-folder-${r.id}`, div().w(120).flex_none())).child(field(r.command, `tests-command-${r.id}`, div().flex_1().min_w(0)))
+        .child(closeX(`tests-drop-${r.id}`, 22, "Leave this one out", t, () => { this.rows = this.rows.filter(o => o !== r); }))))
+      .child(press(h_flex().id("tests-more").h(24).gap(6).items_center().text_size(12).text_color(t.muted).hover(s => s.text_color(t.foreground)).child(icon("plus", 12, t.dim)).child("Add another command"), () => { this.rows.push(this.row({ folder: "", command: "" })); }))
+      .child(div().text_size(11.5).line_height("17px").text_color(t.dim).child("$FILES stands for the test files that belong to your changes, $CHANGED for the changed files. Without either, everything runs. The folder is where the command starts; empty is the project's own."));
+  }
+
+  failure(w, f, i, t) {
+    const open = () => { openFile(w.path, f.file, "file", f.line); if (spaceOf(w)) run("space.select", { id: spaceOf(w).id }); this.close(); };
+    const row = v_flex().id(`failure-${i}`).px(10).py(8).gap(4).rounded(8).bg(t.background).border_1().border_color(t.input)
+      .child(h_flex().gap(8).items_center().child(icon("x", 11, t.blocked)).child(div().flex_1().min_w(0).truncate().text_size(12.5).font_medium().child(f.name))
+        .when(Boolean(f.file), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${f.file.split("/").pop()}${f.line ? `:${f.line}` : ""}`))))
+      .when(Boolean(f.message), el => el.child(div().max_h(66).overflow_hidden().font_family(mono()).text_size(11).line_height("16px").text_color(t.muted).child(f.message.split("\n").slice(0, 4).join("\n"))));
+    return f.file ? press(row.hover(s => s.border_color(t.accent)).tooltip(`Open ${f.file}`), open) : row;
+  }
+
+  /** What the last run came to: what failed, and what to know about it. */
+  result(w, r, t) {
+    const last = r.ran.filter(s => s.last), hints = new Set(r.ran.map(s => s.hint)), say = (text, ...more) => h_flex().flex_wrap().gap(8).items_center().text_size(12).line_height("18px").text_color(t.dim).child(div().min_w(0).flex_shrink_1().child(text)).children(more);
+    return v_flex().gap(8)
+      .when(r.state === "none", el => el.child(say("Nothing that this branch changed has tests to run. You can still run all of them.")))
+      .when(hints.has("stack"), el => el.child(say("Something these tests need isn't running, like a database.", ...(stackOf(w) ? [press(div().id("tests-stack").text_color(t.accent).child("Open the dev stack"), () => { this.close(); openStack(w); })] : []))))
+      .when(hints.has("missing"), el => el.child(say("Something isn't installed in this worktree. Install the project's dependencies here, then run them again.")))
+      .children(r.failures.map((f, i) => this.failure(w, f, i, t)))
+      .children(last.map(s => div().p(10).rounded(8).bg(t.background).overflow_hidden().font_family(mono()).text_size(11).line_height("16px").text_color(t.muted).child(s.last)))
+      .when(r.alone.length > 0, el => el.child(say(`No test is named after ${r.alone.length === 1 ? r.alone[0] : `${r.alone.length} of the changed files`}, so ${r.alone.length === 1 ? "it was" : "they were"} left out.`).id("tests-alone").tooltip(r.alone.join("\n"))));
+  }
+
+  render() {
+    const t = theme(), w = worktrees().find(w => w.path === props()?.path), color = w ? colorOf(w) : t.dim;
+    const root = backdrop(this, "canopy-tests", t);
+    if (!w) return root.child(gone("This worktree is gone.", t));
+    const r = testsOf(w), [words, tone] = testState(r, w.stamp), closed = !spaceOf(w), form = this.options !== null && (!this.now.length || this.editing) && !r?.running, loading = this.options === null, done = r && !r.running;
+    const failed = done && r.state === "failed", error = this.error ?? r?.error;
+    const main = (id, text, fn) => button(id, text, t.solid, t.solid_foreground, t.solid, fn), quiet = (id, text, fn) => button(id, text, t.raised, t.foreground, t.input, fn);
+    const lesser = [
+      !r?.running && { id: "tests-all", text: "Run all tests", fn: () => ask(w, true) },
+      done && { id: "tests-output", text: this.output === null ? "Show the full output" : "Hide the output", fn: (_e, cx) => this.output === null ? this.call(cx, async () => { this.output = (await readTextFile((await testTool("output", w.path)).file)).slice(-20000); }) : (this.output = null) },
+      !r?.running && { id: "tests-edit", text: "Change commands", fn: () => { this.editing = true; } },
+    ].filter(Boolean);
+    return root.child(sheet(this, {
+      id: "tests", mark: "mods/canopy/flask.svg", title: "Tests", w, color, tip: r?.running ? "Close. The tests keep running." : "Close",
+      rows: v_flex().gap(12)
+        .when(form || loading, el => el.child(this.form(t)))
+        .when(!form && !loading, el => el.child(h_flex().gap(8).items_center().child(r?.running ? icon("spinner", 13, t.accent).spin(900) : div().w(9).h(9).flex_none().rounded(5).bg(t[tone])).child(div().flex_1().min_w(0).truncate().child(words))
+          .when(Boolean(done && r.seconds), el => el.child(div().flex_none().text_size(12).text_color(t.dim).child(`${r.seconds} s`)))))
+        .when(!form && !loading && !done, el => el.child(this.plan(r?.running && r.all, t)))
+        .when(!form && !loading && Boolean(done) && this.output === null, el => el.child(this.result(w, r, t)))
+        .when(!form && this.output !== null, el => el.child(div().p(10).rounded(8).bg(t.background).font_family(mono()).text_size(11).line_height("16px").text_color(t.muted).child(this.output)))
+        .when(Boolean(error), el => el.child(wrong(error, t))),
+      foot: h_flex()
+        .when(!form && !loading && !r?.running, el => el.child(otherOptions("tests-options", lesser, this.menu, (open, cx) => { this.menu = open; cx.notify(); }, t)))
+        .child(div().flex_1())
+        .when(form && this.now.length > 0, el => el.child(quiet("tests-back", "Cancel", (_e, cx) => { this.editing = false; this.error = null; this.look(cx); })))
+        .when(form, el => el.child(main("tests-save", this.now.length ? "Save" : "Save and run", (_e, cx) => this.save(w, cx, !this.now.length))))
+        .when(Boolean(failed) && !form, el => el.child(button("tests-ask", `Ask ${agentName()} to fix`, agentOf().color + TINT.soft, agentOf().color, agentOf().color + TINT.line, () => { if (closed) openWorktree(w); else askAgent(w, failedTests(r)); this.close(); })))
+        .when(!form && !loading && !r?.running, el => el.child(main("tests-run", r ? "Run again" : "Run tests", () => { this.output = null; ask(w); })))
+        .when(Boolean(r?.running), el => el.child(button("tests-stop", "Stop", t.chrome, t.blocked, t.blocked + TINT.heavy, (_e, cx) => this.call(cx, () => testTool("stop", w.path))))),
+    }, t));
+  }
+}

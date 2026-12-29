@@ -1,10 +1,13 @@
 // Run: node --test tests/*.mjs
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { carry, drawable, tabbed } from "../mod/columns.js";
-import { MAX_HITS, PER_FILE, ancestors, diffRows, find, parseHits, parseStatus, untab } from "../mod/parse.js";
-import { ago, checksOf, forGitSh, holding, parts, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "../mod/pulls.js";
+import { LOG, MAX_HITS, PER_FILE, ancestors, diffRows, find, parseBlame, parseHits, parseLog, parseStatus, treeRows, untab } from "../mod/parse.js";
+import { ago, bareTitle, checksOf, forGitSh, holding, parts, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "../mod/pulls.js";
 
 test("git status: staged, unstaged, new, deleted and conflicts, with their line counts", () => {
   const got = parseStatus("M  a\0 M b\0MM c\0?? new file\0 D gone\0UU both\0", "3\t1\ta\0-\t-\tb\0");
@@ -69,9 +72,41 @@ test("what is said first about a pull request is what blocks it", () => {
   assert.equal(reviewOf({ review: "CHANGES_REQUESTED", reviewers: [{ state: "AGAIN" }] })[0], "In review again");
   assert.equal(reviewOf({ review: "CHANGES_REQUESTED", reviewers: [{ state: "AGAIN" }, { state: "CHANGES_REQUESTED" }] })[0], "Changes requested");
 });
+test("a pull request's title without its ticket", () => {
+  const bare = (title, ...keys) => bareTitle(title, keys);
+  assert.equal(bare("AB-1: Fix the lists", "y.atlassian.net/AB-1"), "Fix the lists");
+  assert.equal(bare("[ab-1] Fix the lists", "AB-1"), "Fix the lists");
+  assert.equal(bare("#12 - Dark mode", "me/app#12"), "Dark mode");
+  for (const same of ["AB-10: Fix", "AB-1", "Fix AB-1", "feat(AB-1): fix"]) assert.equal(bare(same, "AB-1"), same);
+  assert.equal(bare("AB-1: Fix"), "AB-1: Fix");
+});
+test("changed files as a tree", () => {
+  const files = ["z.txt", "src/ui/deep/b.js", "src/ui/deep/a.js", "src/ui/deep/x/c.js", "docs/a.md", "a/b/c/d"].map(path => ({ path }));
+  const draw = closed => treeRows(files, closed).map(r => `${"  ".repeat(r.depth)}${r.dir ? `${r.name}/ ${r.files.length}` : r.file.path}`);
+  assert.deepEqual(draw(), ["a/b/c/ 1", "  a/b/c/d", "docs/ 1", "  docs/a.md", "src/ui/deep/ 3", "  x/ 1", "    src/ui/deep/x/c.js", "  src/ui/deep/a.js", "  src/ui/deep/b.js", "z.txt"]);
+  assert.deepEqual(draw(dir => dir === "src/ui/deep"), ["a/b/c/ 1", "  a/b/c/d", "docs/ 1", "  docs/a.md", "src/ui/deep/ 3", "z.txt"]);
+  assert.deepEqual(treeRows([]), []);
+});
 test("pages, names and ages", () => {
   assert.equal(prPage({ host: "github", url: "u" }, "files"), "u/files");
   assert.equal(prPage({ host: "azure", url: "u" }, "files"), "u?_a=files");
-  assert.deepEqual([ticketName("me/app#12"), ticketName("AB-1")], ["#12", "AB-1"]);
+  assert.deepEqual([ticketName("me/app#12"), ticketName("AB-1"), ticketName("y.atlassian.net/AB-1")], ["#12", "AB-1", "AB-1"]);
   assert.deepEqual([0, 5, 125, 3000].map(m => ago(new Date(Date.now() - m * 60000 - 1000).toISOString())), ["now", "5m", "2h", "2d"]);
+});
+
+test("a file's history follows it through a rename, and a line's author is found", () => {
+  const root = mkdtempSync(join(tmpdir(), "canopy-")), git = (...args) => spawnSync("git", ["-c", "user.name=Ada", "-c", "user.email=ada@example.com", ...args], { cwd: root, encoding: "utf8" }).stdout;
+  try {
+    git("init", "-q");
+    writeFileSync(join(root, "old name.txt"), "one\ntwo\nthree\n"); git("add", "."); git("commit", "-qm", "First (#1)");
+    git("mv", "old name.txt", "né.txt"); git("commit", "-qm", "Rename");
+    writeFileSync(join(root, "né.txt"), "one\nTWO\nthree\n"); git("commit", "-qam", "Louder");
+    const past = parseLog(git(...LOG, "--", "né.txt"));
+    assert.deepEqual(past.map(c => [c.text, c.path, c.who]), [["Louder", "né.txt", "Ada"], ["Rename", "né.txt", "Ada"], ["First (#1)", "old name.txt", "Ada"]]);
+    const blame = n => parseBlame(git("blame", "--porcelain", "--no-textconv", "-L", `${n},${n}`, "--", "né.txt"));
+    assert.deepEqual([blame(1).text, blame(2).text, blame(2).sha], ["First (#1)", "Louder", past[0].sha]);
+    writeFileSync(join(root, "né.txt"), "ONE\nTWO\nthree\n");
+    assert.equal(blame(1), null);
+    assert.deepEqual([parseLog(""), parseBlame("")], [[], null]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

@@ -1,5 +1,6 @@
 """Run: python3 -m unittest discover -s tests. Nothing here signs in, opens a window or touches the password store."""
 import json
+import re
 import os
 import subprocess
 import sys
@@ -93,11 +94,44 @@ class Setup(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 setup.change({}, key, value)
 
+    def test_a_palette_comes_and_goes(self):
+        mine = {"name": "colors.css", "accent": "#0B5FFF", "ground": None, "colors": ["#0B5FFF"]}
+        cfg = setup.change({"repos": []}, "palette", mine)
+        self.assertEqual(cfg["palette"], mine)
+        self.assertEqual(setup.change(cfg, "palette", None), {"repos": []})
+        for bad in ({}, {**mine, "accent": "red"}, {**mine, "ground": "#12"}, {**mine, "colors": []}, "#0B5FFF"):
+            with self.assertRaises(SystemExit):
+                setup.change({}, "palette", bad)
+
+    def test_preferences_take_only_what_they_can_be(self):
+        for key, value in (("notes", False), ("code_size", 14), ("note_font", "georgia"), ("editor", "zed"), ("editor_command", "vi $FILE"), ("editor_command", ""), ("card_icons", []), ("card_icons", ["stack", "tests"]),
+                           ("stale_days", 0), ("stuck_labels", ["wait"]), ("skills_hidden", ["/release"]), ("skill_groups_hidden", ["more"])):
+            self.assertEqual(setup.change({"a": 1}, key, value), {"a": 1, key: value})
+        for key, value in (("notes", "no"), ("notify_bots", 1), ("code_size", True), ("code_size", 40), ("note_font", "Papyrus"), ("editor", "notepad"), ("editor_command", ["vi"]), ("editor_command", "vi \"$FILE"), ("card_icons", ["boat"]), ("card_icons", "stack"),
+                           ("stale_days", True), ("stale_days", -1), ("stuck_labels", "wait"), ("skills_hidden", "/release"), ("skills_hidden", [1]), ("skill_groups_hidden", ["boat"])):
+            with self.assertRaises(SystemExit):
+                setup.change({}, key, value)
+
     def test_writing_keeps_what_canopy_does_not_know(self):
         path = self.dir + "/canopy.json"
         Path(path).write_text('{"repos": ["é"], "mine": 1}', encoding="utf-8")
         setup.write(path, setup.change(setup.status.load(path, {}), "tickets", "none"))
         self.assertEqual(json.loads(Path(path).read_text(encoding="utf-8")), {"repos": ["é"], "mine": 1, "tickets": "none"})
+
+    def test_settings_saved_at_the_same_time_are_all_kept(self):
+        path = self.dir + "/canopy.json"
+        Path(path).write_text('{"repos": []}', encoding="utf-8")
+        wanted = {"notes": False, "code_size": 14, "indent_rainbow": False, "stale_days": 3, "review_bots": True}
+        real = setup.status.config
+        with mock.patch.object(setup.status, "config", lambda p: (real(p), setup.time.sleep(0.05))[0]):  # long enough for the others to read it too
+            setup.system.together([lambda k=k, v=v: setup.edit(path, lambda cfg: setup.change(cfg, k, v)) for k, v in wanted.items()])
+        saved = json.loads(Path(path).read_text(encoding="utf-8"))
+        self.assertEqual({k: saved.get(k) for k in wanted}, wanted)
+
+    def test_only_edit_writes_the_settings(self):
+        mod = Path(setup.__file__).parent
+        found = [f"{f.name}:{i}" for f in mod.glob("*.py") for i, line in enumerate(f.read_text(encoding="utf-8").split("\n"), 1) if re.search(r"(?<![\w.])write\((?:path|file),", line)]
+        self.assertEqual(len(found), 2, f"its definition and the one in edit: {found}")
 
     def test_a_secret_that_cannot_be_one_is_not_saved(self):
         with mock.patch.object(setup.system, "keep_secret", return_value=True) as kept:
@@ -117,7 +151,7 @@ class Setup(unittest.TestCase):
         for target, name, by in [(setup.system, "call", lambda *_, **__: 0), (setup, "keep", note("keep")), (setup.system, "forget_secret", note("forget")), (setup, "say", lambda *_: None),
                                  (setup, "head", lambda *_: None), (setup, "ask_secret", lambda *_: "t"), (setup, "jira_name", lambda *_: "Sam"), (setup.system, "find", lambda *_: "/az"), (setup, "browse", lambda *_: None),
                                  (setup, "orgs", lambda *_: ["acme"]), (setup, "board_orgs", lambda *_: []), (setup.status, "local", lambda *_, **__: {"repos": []}),
-                                 (setup.azure, "browser_token", lambda *_: "Bearer x"), (setup.azure, "whoami", lambda *_: {"id": 1, "name": "Sam"}), (setup.status, "jira_login", lambda: None)]:
+                                 (setup.azure, "browser_token", lambda *_: "Bearer x"), (setup.azure, "whoami", lambda *_: {"id": 1, "name": "Sam"}), (setup.system, "secret", lambda *_: None)]:
             p = mock.patch.object(target, name, more.get(name, by))
             p.start(); self.addCleanup(p.stop)
         p = mock.patch("builtins.input", lambda *_: more.get("typed", ""))
@@ -148,10 +182,10 @@ class Setup(unittest.TestCase):
     def test_jira_forgets_the_old_account_only_after_saving_the_new_one(self):
         path = self.dir + "/canopy.json"
         Path(path).write_text('{"repos": ["/r"], "ticket": "x"}')
-        logins = iter([("old@b.c", "o"), ("new@b.c", "t")])
-        calls = self.patched(typed="new@b.c", jira_login=lambda: next(logins))
+        stored = {"canopy-jira-a.atlassian.net": [("old@b.c", "o"), ("new@b.c", "t")], "canopy-jira": [("older@b.c", "o")]}
+        calls = self.patched(typed="new@b.c", secret=lambda service, *_: (stored[service] or [None])[0], forget_secret=lambda service, _: calls.append(("forget", service, stored[service].pop(0)[0])))
         setup.connect_jira({"jira": {"site": "https://a.atlassian.net"}}, path)
-        self.assertEqual([c[:3] for c in calls], [("keep", "canopy-jira", "new@b.c"), ("forget", "canopy-jira", "old@b.c")])
+        self.assertEqual([c[:3] for c in calls], [("keep", "canopy-jira-a.atlassian.net", "new@b.c"), ("forget", "canopy-jira-a.atlassian.net", "old@b.c"), ("forget", "canopy-jira", "older@b.c")])
         self.assertEqual(json.loads(Path(path).read_text())["repos"], ["/r"])
 
     def test_a_refused_jira_token_changes_nothing(self):
@@ -170,6 +204,32 @@ class Setup(unittest.TestCase):
             setup.connect_jira({"jira": {"site": "https://a.atlassian.net"}}, path)
         self.assertEqual(Path(path).read_text(), '{"repos": ["/r"],}')
 
+    def test_a_repository_gets_a_site_and_a_token_of_its_own(self):
+        path, repo = self.dir + "/canopy.json", os.path.realpath(self.dir)
+        cfg = {"repos": [repo, "/r"], "ticket": "x", "jira": {"site": "https://a.atlassian.net"}}
+        cfg = setup.change(cfg, f"jira.site:{repo}", "b.atlassian.net/browse/X-1")
+        self.assertEqual(cfg["jira"], {"site": "https://a.atlassian.net", "sites": {repo: "https://b.atlassian.net"}})
+        Path(path).write_text(json.dumps(cfg))
+        calls = self.patched(typed="me@b.c")
+        setup.connect_jira(cfg, path, "jira:b.atlassian.net")
+        self.assertEqual([c[:3] for c in calls], [("keep", "canopy-jira-b.atlassian.net", "me@b.c")], "the common site's token stays")
+        self.assertEqual(json.loads(Path(path).read_text())["jira"], cfg["jira"])
+        with self.assertRaises(SystemExit):
+            setup.connect_jira(cfg, path, "jira:evil.example.com")
+        self.assertEqual(setup.change(cfg, f"jira.site:{repo}", "")["jira"], {"site": "https://a.atlassian.net"})
+        for wrong in ("jira.site:/elsewhere", f"jira.site:{repo}"):
+            with self.assertRaises(SystemExit):
+                setup.change(cfg, wrong, "a.atlassian.net")
+
+    def test_an_old_token_does_not_follow_to_a_new_site(self):
+        stored = {"canopy-jira": [("a@b.c", "t")]}
+        calls = self.patched(secret=lambda service, *_: (stored.get(service) or [None])[0], forget_secret=lambda service, who: calls.append(("forget", service, stored[service].pop()[0])))
+        old = {"jira": {"site": "https://a.atlassian.net"}}
+        setup.name_the_old_login(old, old)
+        self.assertEqual(calls, [])
+        setup.name_the_old_login(old, {"jira": {"site": "https://b.atlassian.net"}})
+        self.assertEqual([c[:3] for c in calls], [("keep", "canopy-jira-a.atlassian.net", "a@b.c"), ("forget", "canopy-jira", "a@b.c")])
+
     def leaving(self, what, *, tokens=(), fails=(), names=(None, None), still=False):
         """What signing out of `what` runs and forgets. `names`: who gh or claude says is signed in, before and after."""
         kept, calls, names = dict(tokens), [], iter(names)
@@ -182,7 +242,7 @@ class Setup(unittest.TestCase):
             kept.pop(service)
         with mock.patch.object(setup.status, "sh", sh), mock.patch.object(setup.system, "forget_secret", forget), mock.patch.object(setup.system, "secret", lambda service, account=None: kept.get(service)), \
                 mock.patch.object(setup, "who", lambda _: next(names)), mock.patch.object(setup, "signed", lambda _: still):
-            setup.leave(what)
+            setup.leave({"jira": {"site": "https://a.atlassian.net", "sites": {"/r": "https://b.atlassian.net"}}}, what)
         return calls
 
     def test_signing_out_uses_each_tools_own_way(self):
@@ -195,8 +255,9 @@ class Setup(unittest.TestCase):
         self.assertEqual(self.leaving("github", names=("sam", None), fails=[" ".join([*out, "--user", "sam"])]), [[*out, "--user", "sam"], out], "an old gh")
 
     def test_signing_out_deletes_a_saved_token_and_nothing_else(self):
-        saved = {"canopy-jira": ("a@b.c", "t"), setup.azure.KEYCHAIN: ("acme", "t")}
+        saved = {"canopy-jira": ("a@b.c", "t"), "canopy-jira-b.atlassian.net": ("b@b.c", "t"), setup.azure.KEYCHAIN: ("acme", "t")}
         self.assertEqual(self.leaving("jira", tokens=saved), [["forget", "canopy-jira", "a@b.c"]])
+        self.assertEqual(self.leaving("jira:b.atlassian.net", tokens=saved), [["forget", "canopy-jira-b.atlassian.net", "b@b.c"]])
         self.assertEqual(self.leaving("azure:acme", tokens=saved), [["forget", setup.azure.KEYCHAIN, "acme"]])
         self.assertEqual(self.leaving("jira"), [])
 

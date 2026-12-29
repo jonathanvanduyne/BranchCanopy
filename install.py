@@ -13,6 +13,8 @@ sys.path.insert(0, str(HERE / "mod"))
 sys.dont_write_bytecode = True
 import system
 
+LAYOUT = "BranchCanopy"  # its file's name is the name Herdr shows
+
 
 def app_home():
     """Where the Herdr app keeps its things: by the app's own rule, the same on every system."""
@@ -25,6 +27,14 @@ def put(file, content):
     if not file.is_file() or file.read_bytes() != content:
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(content)
+
+
+def rename_layout(layouts):
+    """The layout was called "canopy" before. Its new name keeps the sizes you dragged, which Herdr stores by name in .state."""
+    for folder in (layouts, layouts / ".state"):
+        old, new = folder / "canopy.json", folder / f"{LAYOUT}.json"
+        if old.is_file() and not new.exists():
+            old.rename(new)
 
 
 def install(app):
@@ -43,8 +53,12 @@ def install(app):
         if file.suffix in (".py", ".js", ".json", ".svg") and file.name != "runtime.js":
             put(mod / file.name, file.read_bytes())
     put(mod / "runtime.js", f"// Written by install.py: the Python and the shell that run BranchCanopy's helpers.\nexport const PYTHON = {json.dumps(python)}, SH = {json.dumps(sh)};\n".encode())
+    for file in ("theme.json", "theme.light.json", "theme.dark.json"):  # the ones to choose from in the settings
+        put(mod / file, (HERE / file).read_bytes())
     put(app / "themes" / "proton.json", (HERE / "theme.json").read_bytes())
-    put(app / "layouts" / "canopy.json", (HERE / "layout.json").read_bytes())
+    rename_layout(app / "layouts")
+    for kind in ("svg", "json"):  # the picture first: the layout names it
+        put(app / "layouts" / f"{LAYOUT}.{kind}", (HERE / f"layout.{kind}").read_bytes())
     subprocess.run([python, "-m", "compileall", "-q", str(mod)], stdout=subprocess.DEVNULL)  # else Python would do that anew at every look at your worktrees
     return mod
 
@@ -53,7 +67,7 @@ def show():
     """Switches a running Herdr to the layout. False if that isn't possible."""
     herdr = system.herdr()
     try:
-        return bool(herdr) and system.run([herdr, "do", "layout.switch", "--name", "canopy"], timeout=30).returncode == 0
+        return bool(herdr) and system.run([herdr, "do", "layout.switch", "--name", LAYOUT], timeout=30).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
 
@@ -61,7 +75,7 @@ def show():
 def main():
     install(app_home())
     print("Installed. BranchCanopy: many branches under one roof. It is open in Herdr, and asks for your repositories and sign-ins there." if show()
-          else 'Installed. In the Herdr app, choose the layout "canopy".')
+          else f'Installed. In the Herdr app, choose the layout "{LAYOUT}".')
     lacks = system.lacking()
     if lacks:
         print(f"\n{lacks}")

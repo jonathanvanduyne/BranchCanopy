@@ -98,6 +98,9 @@ class Branch(unittest.TestCase):
         self.assertEqual((got["title"], got["commits"], got["dirty"]), ("AB-7: Sort the list", 1, 0))
         self.assertEqual(got["body"], "## Description\n- write .github/pull_request_template.md\n\n\n## Related Ticket\n[AB-7](https://x.atlassian.net/browse/AB-7)\n\n\n## Added Tests\n")
         self.assertEqual(branch.draft(CFG, self.path, {})["title"], "AB-7: write .github/pull_request_template.md")
+        own = branch.draft({**CFG, "jira": {**CFG["jira"], "sites": {branch.status.trees_of(self.path)[0]["path"]: "https://y.atlassian.net"}}}, self.path, {"y.atlassian.net/AB-7": "Sort the list"})
+        self.assertIn("https://y.atlassian.net/browse/AB-7", own["body"])
+        self.assertTrue(own["title"].startswith("AB-7: "), own["title"])
 
     def test_opening_a_pull_request_pushes_first(self):
         self.commit(self.path, "a", "mine")

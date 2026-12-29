@@ -1,0 +1,234 @@
+"""Reads what test programs print: which tests failed, where, and with what message. Python 3.9 stdlib only.
+
+Each reader returns [{name, message, at}], `at` being "file:line", "file" or None, as the program wrote it. They only have to know the plain output that
+every one of these programs has by default, so that no project needs to change its settings.
+"""
+import re
+
+ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\r(?!\n)")
+LINE = r"[^\s()'\":]+\.\w+:\d+"
+MOST, LONG = 50, 1200
+
+
+def plain(text):
+    return ANSI.sub("", text).replace("\r\n", "\n")
+
+
+def fail(name, message="", at=None):
+    return {"name": name.strip()[:300], "message": message.strip("\n").rstrip()[:LONG], "at": at}
+
+
+def dedent(lines):
+    lines = [l for l in lines if l.strip()]
+    left = min((len(l) - len(l.lstrip()) for l in lines), default=0)
+    return "\n".join(l[left:] for l in lines)
+
+
+def blocks(text, start, stop=None):
+    """[(the match that starts it, its lines)]: from each line that matches `start` to the next one, or one that matches `stop`."""
+    out = []
+    for line in text.split("\n"):
+        m = re.match(start, line)
+        if m:
+            out.append((m, []))
+        elif stop and re.match(stop, line):
+            out.append((None, []))
+        elif out:
+            out[-1][1].append(line)
+    return [b for b in out if b[0]]
+
+
+def find(pattern, text):
+    m = re.search(pattern, text, re.M)
+    return m[1] if m else None
+
+
+def pytest(text):
+    out = []
+    for kind, where, said in re.findall(r"^(FAILED|ERROR) ([^\s\[]+(?:\[.*?\])?)(?: - (.*))?$", text, re.M):
+        file, _, name = where.partition("::")
+        if "." not in file:
+            continue
+        at = find(rf"^((?:\S*/)?{re.escape(file)}:\d+): (?!in )\S", text) if text.count(file + ":") < 2 else None
+        if not at and name:  # the traceback of this very test, under its own title
+            title = re.escape(re.sub(r"::", ".", name))
+            part = re.search(rf"^_+ (?:ERROR at \w+ of )?{title} _+$(.*?)(?=^_{{3,}} |^={{3,}} )", text, re.M | re.S)
+            at = (find(rf"^((?:\S*/)?{re.escape(file)}:\d+): ", part[1]) or find(rf"^({LINE}): ", part[1])) if part else None
+        out.append(fail((name or file).replace("::", " › "), said or ("It couldn't be loaded" if kind == "ERROR" else ""), at or file))
+    return out
+
+
+def unittest(text):
+    out = []
+    for m, lines in blocks(text, r"^(?:FAIL|ERROR): (\S+) \(([^)]+)\)", r"^Ran \d+ tests? in"):
+        places = [(f, n) for f, n in re.findall(r'^  File "([^"]+)", line (\d+)', "\n".join(lines), re.M) if not re.search(r"[/\\](?:unittest|importlib|site-packages)[/\\]", f)]
+        said = [i for i, l in enumerate(lines) if re.match(r"[A-Za-z_][\w.]*(?:Error|Exception|Exit|Interrupt|Warning)?(?::|$)", l) and not l.startswith("Traceback")]
+        out.append(fail(m[1], "\n".join(lines[said[-1]:]).split("\n-----")[0] if said else "", ":".join(places[0]) if places else None))
+    return out
+
+
+def jest(text):
+    out = []
+    for m, lines in blocks(text.split("\nSummary of all failing tests")[0], r"^  ● (.+?)\s*$", r"^(?: ?(?:PASS|FAIL) |Test Suites:)"):
+        body = "\n".join(lines)
+        said = dedent(re.split(r"^\s+(?:at .*|\d+ \||> \d+ \|).*$", body, maxsplit=1, flags=re.M)[0].split("\n"))
+        out.append(fail(m[1], said, next((p for p in re.findall(rf"\(?({LINE}):\d+\)?$", body, re.M) if "node_modules" not in p), None)))
+    return [f for f in out if not f["name"].startswith("Console")]
+
+
+def vitest(text):
+    out = []
+    for m, lines in blocks(text, r"^ *FAIL +(?:\|[^|]+\| )?(\S+)(?: \[.*\])?(?: > (.+?))?\s*$", r"^⎯+(?:\[|$)|^ *Test Files "):
+        body = "\n".join(lines)
+        said = re.split(r"^\s*❯ ", body, maxsplit=1, flags=re.M)[0]
+        out.append(fail((m[2] or m[1]).replace(" > ", " › "), said, next((p for p in re.findall(rf"^\s*❯ (?:.* )?({LINE}):\d+", body, re.M) if "node_modules" not in p), m[1])))
+    # Tests that fail alike share one message, under the last of their names.
+    for before, after in zip(out[-2::-1], out[:0:-1]):
+        before["message"] = before["message"] or after["message"]
+    return out
+
+
+def node(text):
+    late = text.rsplit("failing tests:", 1)
+    if len(late) > 1:
+        return [fail(m[2], re.split(r"^ +at ", dedent(lines) + "\n", maxsplit=1, flags=re.M)[0], m[1])
+                for m, lines in blocks(re.sub(r"^test at (\S+?:\d+):\d+\n✖ (.+?)(?: \([\d.]+m?s\))?$", r"\1 ✖ \2", late[1], flags=re.M), r"^(\S+:\d+) ✖ (.+)$")]
+    out = []
+    for m, lines in blocks(text, r"^\s*not ok \d+ - (.+?)(?: # .*)?$", r"^\s*(?:ok \d+|# )"):
+        body = "\n".join(lines)
+        if "subtestsFailed" not in body:
+            out.append(fail(m[1], find(r"^\s*error: '?(.+?)'?$", body) or "", find(r"^\s*location: '?(.+?:\d+):\d+'?$", body)))
+    return out
+
+
+def go(text):
+    out, all_ = [], blocks(text, r"^\s*--- FAIL: (\S+)", r"^(?:\s*--- (?:PASS|SKIP)|FAIL\b|ok\s|=== )")
+    for m, lines in all_:
+        if any(other[1].startswith(m[1] + "/") for other, _ in all_):
+            continue  # its parts say why
+        at = re.match(r"\s*(\S+_test\.go:\d+): ?(.*)", lines[0]) if lines else None
+        out.append(fail(m[1].replace("/", " › "), "\n".join([at[2], *lines[1:]]) if at else dedent(lines), at and at[1]))
+    out += [fail("It doesn't compile", said, at) for at, said in re.findall(r"^(?:\./)?(\S+\.go:\d+):\d+: (.+)$", text, re.M)]
+    return out
+
+
+def cargo(text):
+    out = []
+    for name in dict.fromkeys(re.findall(r"^test (\S+)(?: - .*)? \.\.\. FAILED$", text, re.M)):
+        m = re.search(rf"thread '{re.escape(name)}'(?: \(\d+\))? panicked at (?:'(.*?)', )?(\S+?:\d+):\d+:?\n?(.*?)(?=^note: |^$|^---- |\Z)", text, re.M | re.S)
+        out.append(fail(name.replace("::", " › "), (m[1] or m[3]) if m else "", m and m[2]))
+    out += [fail("It doesn't compile", said, at) for said, at in re.findall(r"^error(?:\[\w+\])?: (.+)\n\s*--> (\S+:\d+):\d+", text, re.M)]
+    return out
+
+
+def rspec(text):
+    said = {m[1]: lines for m, lines in blocks(text, r"^  \d+\) (.+)$", r"^(?:Finished in|Failed examples)")}
+    out = []
+    for at, name in re.findall(r"^rspec (?:\./)?(\S+?)(?:\[.*?\])? # (.+)$", text, re.M):
+        body = [l for l in said.get(name, []) if not re.match(r"\s*# ", l)]
+        out.append(fail(name, dedent(body), at.strip("'")))
+    return out
+
+
+def minitest(text):
+    out = []
+    for m, lines in blocks(text, r"^\s*(?:\d+\) )?(?:Failure|Error):$", r"^\d+ runs, "):
+        head = re.match(r"(\S+?)(?: \[(\S+?:\d+)\])?:?$", lines[0].strip()) if lines else None
+        if head:
+            out.append(fail(head[1], dedent(lines[1:8]), head[2] or find(r"(\S+_test\.rb:\d+)", "\n".join(lines))))
+    return out
+
+
+def phpunit(text):
+    out = []
+    for m, lines in blocks(text, r"^\d+\) (\S+::\S.*)$", r"^(?:FAILURES!|ERRORS!|--$|Tests: )"):
+        body = "\n".join(lines)
+        out.append(fail(m[1].split("\\")[-1].replace("::", " › "), re.split(r"^\S+\.php:\d+$", body, maxsplit=1, flags=re.M)[0], find(r"^(\S+\.php:\d+)$", body)))
+    return out
+
+
+def mix(text):
+    return [fail(m[1], dedent(lines[1:]).split("\nstacktrace:")[0], lines[0].strip() if lines else None) for m, lines in blocks(text, r"^  \d+\) (?:test|property) (.+?) \([\w.]+\)$", r"^(?:Finished in|\d+ tests?, )")]
+
+
+def jvm(text):
+    out = [fail(name, said, f"{name.split('.')[0]}.java:{line}") for name, line, said in re.findall(r"^\[ERROR\]\s+(\w+\.\w+)(?:\(.*?\))?:(\d+)(?:->\S+)? (.*)$", text, re.M)]
+    for m, lines in blocks(text, r"^(\S+(?: > .+)+) FAILED$", r"^\d+ tests completed"):
+        body = "\n".join(lines)
+        out.append(fail(m[1].replace(" > ", " › "), lines[0].strip() if lines else "", find(r"at (?:.*\()?(\w+\.(?:java|kt|groovy|scala):\d+)\)?", body)))
+    return out
+
+
+def dotnet(text):
+    out = []
+    for m, lines in blocks(text, r"^\s+Failed (\S.*?) \[[^\]]+\]$", r"^(?:\s+Passed |Failed!|Total tests)"):
+        body = "\n".join(lines)
+        at = re.search(r" in (.+?):line (\d+)$", body, re.M)
+        out.append(fail(m[1], (find(r"Error Message:\n((?:(?!  Stack Trace:).*\n?)+)", body) or "").strip(), f"{at[1]}:{at[2]}" if at else None))
+    return out
+
+
+READERS = {"js": (jest, vitest, node), "py": (pytest, unittest), "go": (go,), "rs": (cargo,), "rb": (rspec, minitest), "php": (phpunit,), "exs": (mix,), "java": (jvm,), "cs": (dotnet,)}
+
+
+def counts(text):
+    """(passed, failed) as the summaries say, added up; None for what no summary tells."""
+    passed = failed = None
+
+    def add(p, f):
+        nonlocal passed, failed
+        passed, failed = (passed or 0) + int(p or 0), (failed or 0) + int(f or 0)
+    for line in text.split("\n"):
+        if re.match(r"=+ .*\b(?:passed|failed|errors?)\b.* in [\d.]+", line) or re.match(r"(?:\d+ \w+, )*\d+ (?:passed|failed)\b.* in [\d.]+s", line) or re.match(r"\s*Tests:?\s+\d+ (?:failed|passed|skipped|todo)\b", line):
+            n = lambda word: sum(int(x) for x in re.findall(rf"(\d+) {word}", line))
+            add(n("passed"), n("failed") + n("errors?"))
+        elif re.match(r"test result: ", line):
+            add(find(r"(\d+) passed", line), find(r"(\d+) failed", line))
+        elif re.match(r"\d+ (?:examples?|tests?), \d+ failures?", line):  # rspec, mix
+            a, f = map(int, re.findall(r"\d+", line)[:2])
+            add(a - f, f)
+        elif re.match(r"\d+ runs, .* \d+ failures, \d+ errors", line):
+            a, _, f, e = map(int, re.findall(r"\d+", line)[:4])
+            add(a - f - e, f + e)
+        elif re.match(r"OK \((\d+) tests?", line):
+            add(find(r"(\d+)", line), 0)
+        elif re.match(r"Tests: \d+, Assertions", line) or re.match(r"\[(?:ERROR|INFO|WARNING)\] Tests run: \d+.*\d$", line):
+            n = lambda word: int(find(rf"{word}: (\d+)", line) or 0)
+            bad = n("Failures") + n("Errors")
+            add((n("Tests") or n("Tests run")) - bad - n("Skipped"), bad)
+        elif re.match(r"(?:Passed|Failed)!\s+- Failed:", line):
+            add(find(r"Passed:\s+(\d+)", line), find(r"Failed:\s+(\d+)", line))
+    ran = find(r"^Ran (\d+) tests? in", text)
+    if ran:
+        said = find(r"^FAILED \((.*)\)$", text) or ""
+        bad = sum(int(n) for n in re.findall(r"(?:failures|errors)=(\d+)", said))
+        add(int(ran) - bad - sum(int(n) for n in re.findall(r"skipped=(\d+)", text)), bad)
+    tap = re.findall(r"^(?:ℹ|#) (pass|fail) (\d+)$", text, re.M)
+    if tap:
+        add(dict(tap).get("pass"), dict(tap).get("fail"))
+    return passed, failed
+
+
+def read(text, ends=None):
+    """{failures, passed, failed} from a test program's output. `ends`: what its files end in, when that is known."""
+    text = plain(text)
+    readers = [r for end, all_ in READERS.items() if ends is None or end in ends for r in all_]
+    failures = next((found for found in (r(text) for r in readers) if found), [])
+    seen, out = set(), []
+    for f in failures:
+        if (f["name"], f["at"]) not in seen:
+            seen.add((f["name"], f["at"]))
+            out.append(f)
+    passed, failed = counts(text)
+    return {"failures": out[:MOST], "passed": passed, "failed": max(failed or 0, len(out)) if out or failed is not None else None}
+
+
+HINTS = (
+    ("stack", r"ECONNREFUSED|[Cc]onnection refused|[Cc]ould not (?:connect|translate host)|Cannot connect to the Docker daemon|docker daemon|getaddrinfo (?:ENOTFOUND|EAI_AGAIN)|Name or service not known|service \"\S+\" is not running|dial tcp .*connect:"),
+    ("missing", r"command not found|not recognized as an internal|No such file or directory: |No module named (?:pytest|django|'(?:pytest|django)')|Cannot find (?:module|package) '[^./]|ERR_PNPM_RECURSIVE_EXEC|Could not find gem|bundler: command|cannot find package|: No such file or directory$"),
+)
+
+
+def hint(text):
+    """Why tests may fail without being wrong: "stack" (something that has to run doesn't), "missing" (something isn't installed), or None."""
+    return next((name for name, words in HINTS if re.search(words, plain(text), re.M)), None)

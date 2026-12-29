@@ -36,7 +36,7 @@ export function parts(list, most = 200, size = 20000) {
   return out;
 }
 
-export const ticketName = key => key.includes("#") ? key.slice(key.indexOf("#")) : key;
+export const ticketName = key => key.includes("#") ? key.slice(key.indexOf("#")) : key.slice(key.lastIndexOf("/") + 1);
 /** A pull request's own pages. Azure DevOps shows its checks and conflicts on the first one. */
 export const prPage = (pr, page) => pr.host !== "azure" ? `${pr.url}/${page}` : page === "files" ? `${pr.url}?_a=files` : pr.url;
 
@@ -59,6 +59,18 @@ export function stateOf(pr) {
 }
 
 export function ago(iso) {
-  const m = Math.max(0, (Date.now() - Date.parse(iso)) / 60000);
+  const m = Math.max(0, (Date.now() - new Date(iso).getTime()) / 60000);
   return m < 1 ? "now" : m < 60 ? `${Math.floor(m)}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
+}
+
+export const counted = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+/** A pull request's title without the ticket it starts with: that ticket's own card is right beside it. */
+export function bareTitle(title, keys) {
+  for (const key of keys) {
+    const name = ticketName(key), rest = title.trimStart().replace(/^\[/, "");
+    if (!rest.toLowerCase().startsWith(name.toLowerCase())) continue;
+    const after = rest.slice(name.length), bare = after.replace(/^\]?\s*[:\-–—|]?\s*/, "");
+    if (bare && !/^[\w]/.test(after)) return bare;
+  }
+  return title;
 }

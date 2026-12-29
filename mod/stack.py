@@ -34,9 +34,9 @@ URL = "http://localhost:$CANOPY_PORT"
 PARTS = ("setup", "start", "stop", "url")
 
 
-def key_of(cfg, repo):
-    """The name canopy.json has a repo under in "stacks": it may be written with ~ or through a link."""
-    return next((k for k in cfg.get("stacks") or {} if os.path.realpath(os.path.expanduser(k)) == os.path.realpath(repo)), None)
+def key_of(cfg, repo, part="stacks"):
+    """The name canopy.json has a repo under in "stacks" or another part: it may be written with ~ or through a link."""
+    return next((k for k in cfg.get(part) or {} if os.path.realpath(os.path.expanduser(k)) == os.path.realpath(repo)), None)
 
 
 def commands(cfg, repo):
@@ -171,7 +171,7 @@ def suggest(cfg, path):
 
 def change(file, state_dir, path, given):
     """Writes a repo's commands. Anything else in canopy.json stays as it is."""
-    from setup import write
+    from setup import edit
     cfg, spec = config(file), json.loads(given)
     repo = repo_of(cfg, path)
     spec = {k: str(spec.get(k) or "").strip() for k in PARTS}
@@ -180,9 +180,7 @@ def change(file, state_dir, path, given):
     if spec["url"] and not re.match(r"https?://[^/\s]", spec["url"]):
         raise SystemExit("The address has to start with http:// or https://")
     before = commands(cfg, repo["path"]) or {}
-    raw = load(file, {})
-    raw["stacks"] = {**(raw.get("stacks") or {}), key_of(raw, repo["path"]) or repo["path"]: {k: v for k, v in spec.items() if v}}
-    write(file, raw)
+    edit(file, lambda raw: {**raw, "stacks": {**(raw.get("stacks") or {}), key_of(raw, repo["path"]) or repo["path"]: {k: v for k, v in spec.items() if v}}}, lambda f: load(f, {}))
     known = load(memory(state_dir), {})
     if spec["setup"] != (before.get("setup") or "") and known.get("ready"):  # another setup: every worktree needs it once
         trees = {w["path"] for w in repo["worktrees"]}
