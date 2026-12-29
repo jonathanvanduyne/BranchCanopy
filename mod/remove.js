@@ -63,9 +63,9 @@ export class Remove {
     const open = madeIn(path), chats = agents().filter(a => open.some(x => x.id === a.space)), active = chats.some(a => a.status === "working");
     const names = files.slice(0, 3).map(f => f.slice(3).split("/").pop()).join(", ") + (files.length > 3 ? ` and ${files.length - 3} more` : "");
     const goes = [], stays = [];
-    if (main) goes.push(item("git-branch", t.solid, `The checkout switches to ${s.default}`, "It is the repository's main checkout, which Git can't remove. Its card no longer holds this branch.", t));
+    if (main) goes.push(item("git-branch", t.accent, `The checkout switches to ${s.default}`, "It is the repository's main checkout, which Git can't remove. Its card no longer holds this branch.", t));
     else goes.push(item("folder", t.negative, "The worktree's folder", "With ignored files, such as .env and node_modules", t));
-    if (open.length) goes.push(item("terminal", active ? t.warning : main ? t.solid : t.negative, open.length === 1 ? "Its chats and terminals" : `Its chats and terminals, in ${open.length} spaces`,
+    if (open.length) goes.push(item("terminal", active ? t.warning : main ? t.accent : t.negative, open.length === 1 ? "Its chats and terminals" : `Its chats and terminals, in ${open.length} spaces`,
       active ? `${agentName()} is working in there right now` : `Closes ${open.map(x => x.name).join(", ")}`, t));
     if (files.length && !main) goes.push(item("file-text", t.negative, many(files.length, "uncommitted file"), names, t));
     const unsaved = Object.keys(drafts()).filter(f => f.startsWith(`${path}/`));
@@ -96,7 +96,7 @@ export class Remove {
         .when(!busy() && Boolean(s), el => el.children(this.plan(s, t)))
         .when(!busy() && Boolean(this.error), el => el.child(wrong(this.error ?? "", t))),
       foot: busy() ? null : h_flex()
-        .when(Boolean(w) && !asideOf(w), el => el.child(button("remove-aside", "Put on hold", "quiet", t, () => { this.close(); hold(w); }, { tip: "Out of the header, into the list of worktrees on hold. Nothing is removed." })))
+        .when(Boolean(w) && !asideOf(w), el => el.child(button("remove-aside", "Put on hold", "hold", t, () => { this.close(); hold(w); }, { tip: "Out of the header, into the list of worktrees on hold. Nothing is removed." })))
         .child(div().flex_1())
         .child(button("remove-cancel", this.stuck ? "Close" : "Keep it", "quiet", t, () => this.close()))
         .when(!this.stuck, el => el.child(button("remove-go", main ? `Switch to ${s?.default ?? "main"}` : "Remove worktree", main ? "main" : "destroy", t, (_e, cx) => this.go(cx), { on: ready }))),

@@ -6,6 +6,7 @@ import { closeX } from "./button.js";
 import { closeTab } from "./close.js";
 import { INK, TINT } from "./colors.js";
 import { agentName, agentOf, argv, busy, frameColor, icon, nothingYet, openPast, openSkills, press, served, unsafe, warnUnsafe, worktreeOf, worktrees, zoomed } from "./data.js";
+import { legible } from "./palette.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
 
@@ -68,7 +69,7 @@ export class Chat {
       .text_color(face).hover(s => s.bg(t.hover)).tooltip(agent?.title || name), () => run("tab.select", { id: tab.id }))
       .child(program?.icon && !program.tint ? image(program.icon).w(14).h(14).flex_none() : icon(program?.icon ?? (agent ? agentOf().icon : "icons/shell.svg"), 14, agent ? agentOf().color : INK.shell))
       .child(div().min_w(0).truncate().child(name))
-      .when(Boolean(tone), el => el.child(h_flex().flex_none().gap(4).items_center().text_size(TEXT.badge).text_color(tone).child(div().w(6).h(6).rounded(circle(6)).bg(tone)).child(WORDS[agent.status] ?? agent.status)))
+      .when(Boolean(tone), el => el.child(h_flex().flex_none().gap(4).items_center().text_size(TEXT.badge).text_color(legible(tone, t, tab.active ? t.selected : null)).child(div().w(6).h(6).rounded(circle(6)).bg(tone)).child(WORDS[agent.status] ?? agent.status)))
       .when(space.tabs.length > 1, el => el.child(this.closing.has(tab.id) ? icon("spinner", 12, t.dim).spin(900)
         : closeX(`chat-close-${tab.id}`, 17, "Stop what runs in it, and close it", t, (_e, cx) => this.close(tab, cx))));
   }
@@ -77,7 +78,7 @@ export class Chat {
     const t = theme(), space = spaces().find(s => s.active), live = agents(), w = space && worktreeOf(space, worktrees());
     const roomy = (this.width ?? 600) - 260 >= (space?.tabs.length ?? 0) * 105; // else the buttons keep to their icons, so that the tabs can be read
     const button = (id, label, name, color, tip, fn) => press(h_flex().id(id).flex_none().h(28).px(10).gap(6).items_center().rounded(ROUND.control).bg(color + TINT.soft).border_1().border_color(color + TINT.line)
-      .text_size(TEXT.body).font_medium().text_color(color).hover(s => s.bg(color + TINT.strong)).tooltip(tip).child(icon("plus", 12, color)).child(icon(name, 13, color)).when(roomy, el => el.child(label)), fn);
+      .text_size(TEXT.body).font_medium().text_color(legible(color, t, color + TINT.medium)).hover(s => s.bg(color + TINT.medium)).tooltip(tip).child(icon("plus", 12, color)).child(icon(name, 13, color)).when(roomy, el => el.child(label)), fn);
     return h_flex().id("canopy-chat").size_full().px(8).gap(12).items_center().border_t(2).border_l(2).border_r(2).rounded_tl(ROUND.card).rounded_tr(ROUND.card).border_color(frameColor(t)).overflow_hidden().opacity(busy() ? 0.45 : 1)
       .on_size_change((size, cx) => { this.width = zoomed(size).w; cx.notify(); })
       .child(h_flex().flex_1().min_w(0).gap(6).overflow_hidden().children((space?.tabs ?? []).map(tab => this.tab(tab, space, live.find(a => a.tab === tab.id), t)))

@@ -30,11 +30,19 @@ Hovering, dragging and typing are Herdr's, so try those in the app: `./install.s
 
 The theme files keep Herdr's names, since Herdr's own chats use them too. In the code, `t.accent` is right for what is selected or has the keyboard, and `t.dim` for quiet text.
 
-**Text on a dialog:** `foreground` for what matters, `muted` for the rest, `dim` only for what you can do without. **Grounds**, from back to front: `canvas`, `chrome`, `background`, `popover`, `raised`; `hover` and `selected` are for rows.
+**Text on a dialog:** `foreground` for what matters, `muted` for the rest, `dim` for what you can do without. **Grounds**, from back to front: `canvas`, `chrome`, `background`, `popover`, `raised`; `hover` and `selected` are for rows.
 
 ### Contrast
 
-Text needs 4.5 to 1, icons and large text 3 to 1. The page has the numbers for every theme, and the tests keep them from getting worse. Not there yet, in Proton: `negative` as text (4.2), the words on the main button (4.3) and on `Remove worktree` (4.4), and `dim` (3.0). So put nothing in `dim` that someone needs. A palette of your own is adjusted when it is brought in, but its colored background can bring these a little lower.
+BranchCanopy keeps to WCAG 2.2, level AA: **4.5 to 1** for every text, whatever its size, and **3 to 1** for icons, for the edge of what you type in or switch, and for what shows where the keyboard is. That holds in Proton, Light, Dark and with a palette of your own. What can't be used right now is the exception, as it is in WCAG.
+
+- **On a plain ground**, `foreground`, `muted` and `dim` can be read on all of them.
+- **On a color or a tint**, take `legible(color, t, fill)` from `palette.js`: the same color, in the nearest shade that can be read there. `chip`, `button` and `wrong` do that by themselves. Never write a color on a tint of itself without it.
+- **On a tinted row**, quiet text is `muted`, not `dim`.
+- **Under the pointer**, nothing fades. The outline or the ground changes.
+- `t.outline` is for an edge that has to be seen, `t.input` for one that only divides.
+
+The page has the numbers for every look, and the tests measure every text in the components and the header.
 
 ### Sizes
 
@@ -90,11 +98,12 @@ Take one of these before you draw something. Clicks go through `press`, which ev
 | `quiet` | everything else, and the way out | |
 | `danger` | something that stops, or leads to a loss | |
 | `destroy` | the last yes before something is gone | one, in place of `main` |
+| `hold` | putting something on hold, or going there: yellow, with the hand | |
 | `soft` | handing something to the AI tool, in its color | |
 
 - The main one is last, at the right. The way out is left of it.
 - **Off** (`on: false`) is grey and has a `tip` that says why. **Busy** (`busy: true`) turns, and its words say what it does.
-- `size: "compact"` is for one inside a list or a form.
+- `size: "compact"` is for one inside a list or a form, `"header"` for the row at the top.
 
 ### Dialogs
 
@@ -122,7 +131,7 @@ Something moves because you did something, for 90 to 400 ms, and ends where it b
 - a color, a text size or a corner is written as a number outside `colors.js` and `sizes.js`
 - a text field or a dialog's frame is drawn by hand
 - a component file uses a number that has a name
-- one of the measured contrasts gets worse
+- a text in a component or in the header can't be read well enough, in any look
 - `components.html` isn't up to date
 
 **Not moved over yet:** the small buttons in Updates, Source Control, the chat bar and above a file, and the search field, still have their own drawing. When you change one, take the component.

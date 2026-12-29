@@ -2,10 +2,11 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { TINT } from "./colors.js";
+import { legible } from "./palette.js";
 import { HEIGHT, ROUND, SPACE, TEXT, circle } from "./sizes.js";
 
-/** A word or two about a row: its state, or whose it is. */
-export const chip = (words, color, _t) => h_flex().flex_none().h(HEIGHT.chip).px(SPACE.close).items_center().rounded(ROUND.chip).bg(color + TINT.soft).text_size(TEXT.badge).text_color(color).whitespace_nowrap().child(words);
+/** A word or two about a row: its state, or whose it is. `ground`: what the row looks like, if it has a color. */
+export const chip = (words, color, t, ground = null) => h_flex().flex_none().h(HEIGHT.chip).px(SPACE.close).items_center().rounded(ROUND.chip).bg(color + TINT.soft).text_size(TEXT.badge).text_color(legible(color, t, color + TINT.soft, { ground })).whitespace_nowrap().child(words);
 /** The one chip in a list that has to be seen first. */
 export const strongChip = (words, t) => h_flex().flex_none().h(HEIGHT.chip).px(SPACE.close).items_center().rounded(ROUND.chip).bg(t.solid).text_size(TEXT.badge).font_semibold().text_color(t.solid_foreground).whitespace_nowrap().child(words);
 /** A number on the corner of a card or a button: how much waits there. `line`: what is behind the corner, so that it stands free. */

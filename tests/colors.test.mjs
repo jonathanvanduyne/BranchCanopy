@@ -19,7 +19,7 @@ test("every color and tint that is used has a definition", () => {
   assert.deepEqual(used.filter(u => !u.found).map(u => u.name), []);
 });
 test("every color that is taken from the theme is in it", () => {
-  const theme = JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")), known = name => name in theme.colors || name in tokens.ROLES || Boolean(theme.ansi[/^ansi(\d+)$/.exec(name)?.[1]]);
+  const theme = JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")), known = name => name in theme.colors || name in tokens.ROLES || name === "outline" /* theme.js makes it */ || Boolean(theme.ansi[/^ansi(\d+)$/.exec(name)?.[1]]);
   const used = lines.flatMap(l => [...l.text.matchAll(/\.(?:bg|text_color|border_color)\(([^()]*)/g)].flatMap(([, inside]) => [...inside.matchAll(/\bt\.(\w+)/g)].map(m => ({ name: m[1], at: l.at }))));
   assert.ok(used.length > 200);
   assert.deepEqual(used.filter(u => !known(u.name)).map(u => `${u.name} at ${u.at}`), []);

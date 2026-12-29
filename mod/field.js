@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { Input, Textarea, v_flex } from "gpui-base";
 import { HEIGHT, ROUND, SPACE, TEXT } from "./sizes.js";
 
-const box = (el, id, typing, t) => el.id(id).px(SPACE.roomy).rounded(ROUND.control).bg(t.background).border_1().border_color(typing ? t.accent : t.input).text_size(TEXT.control).text_color(t.foreground).cursor_text();
+const box = (el, id, typing, t) => el.id(id).px(SPACE.roomy).rounded(ROUND.control).bg(t.background).border_1().border_color(typing ? t.accent : t.outline).text_size(TEXT.control).text_color(t.foreground).cursor_text();
 /** One line. `state`: its InputState, `typing`: does it have the keyboard. It is as wide as what it is in: give it `flex_1` or a width next to others. */
 export const field = (id, state, typing, t) => box(div(), id, typing, t).flex_none().h(HEIGHT.field).child(Input.new(state).h_full());
 /** Several lines. Its height is yours to give. */

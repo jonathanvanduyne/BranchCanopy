@@ -7,6 +7,7 @@ import { INK, TINT } from "./colors.js";
 import { EYE, HOSTS, ago, hostName, icon, newWorktree, openUrl, openWorktree, press, reviews, spaceOf, worktrees } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
 import { nothing, wrong } from "./notice.js";
+import { legible, over } from "./palette.js";
 import { ROUND, SPACE, TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
 
@@ -27,19 +28,19 @@ export class Reviews {
   }
 
   row(r, w, t) {
-    const checks = CHECKS[r.ci];
+    const checks = CHECKS[r.ci], under = r.yours ? over(t.accent + TINT.medium, t.popover) : t.hover, written = color => legible(color, t, null, { ground: under });
     // A fork's branch isn't in this repository, so it can only be read on the code host.
     const row = press(h_flex().id(`review-${r.repo}-${r.number}`).flex_1().min_w(0).px(10).py(8).gap(10).items_center().rounded(ROUND.control).border_1().border_color(r.yours ? t.accent + TINT.line : t.popover).when(Boolean(r.yours), el => el.bg(t.accent + TINT.soft)).hover(s => s.bg(r.yours ? t.accent + TINT.medium : t.hover)).tooltip(r.fork ? `From a fork: opens on ${hostName(r.repo)}` : w ? "Go to its worktree" : "Check it out in its own worktree"), (_e, cx) => r.fork ? openUrl(cx, r.url) : this.open(r, w))
       .child(v_flex().flex_1().min_w(0).gap(3)
         .child(div().truncate().text_size(TEXT.lead).text_color(t.foreground).child(r.title))
-        .child(h_flex().gap(8).items_center().text_size(TEXT.small).text_color(t.dim).overflow_hidden()
-          .child(div().flex_none().text_color(INK.review).child(r.author)).child(div().flex_none().child(`#${r.number}`))
-          .child(h_flex().flex_none().gap(5).child(div().text_color(t.positive).child(`+${r.add}`)).child(div().text_color(t.negative).child(`−${r.del}`)))
+        .child(h_flex().gap(8).items_center().text_size(TEXT.small).text_color(written(t.muted)).overflow_hidden()
+          .child(div().flex_none().text_color(written(INK.review)).child(r.author)).child(div().flex_none().child(`#${r.number}`))
+          .child(h_flex().flex_none().gap(5).child(div().text_color(written(t.positive)).child(`+${r.add}`)).child(div().text_color(written(t.negative)).child(`−${r.del}`)))
           .child(div().flex_none().child(`${r.files} ${r.files === 1 ? "file" : "files"}`)).child(div().flex_none().child(ago(r.at)))))
       .when(Boolean(r.yours), el => el.child(strongChip("Assigned to you", t)))
-      .when(r.draft, el => el.child(chip("Draft", t.muted, t)))
-      .when(Boolean(checks), el => el.child(chip(checks?.[0] ?? "", t[checks?.[1] ?? "neutral"], t)))
-      .when(Boolean(w), el => el.child(chip("Checked out", INK.review, t)));
+      .when(r.draft, el => el.child(chip("Draft", t.muted, t, under)))
+      .when(Boolean(checks), el => el.child(chip(checks?.[0] ?? "", t[checks?.[1] ?? "neutral"], t, under)))
+      .when(Boolean(w), el => el.child(chip("Checked out", INK.review, t, under)));
     // Beside the row, not on it: the row makes a worktree, this only opens a page.
     const host = hostName(r.repo), web = press(h_flex().id(`review-web-${r.repo}-${r.number}`).flex_none().w(36).h(36).items_center().justify_center().rounded(ROUND.control).border_1().border_color(t.input).bg(t.raised).hover(s => s.bg(t.selected)).tooltip(`Open on ${host}`)
       .child(host === HOSTS.github ? icon("mods/canopy/github.svg", 17, t.foreground) : icon("mods/canopy/external.svg", 15, t.foreground)), (_e, cx) => openUrl(cx, r.url));

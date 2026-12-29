@@ -22,7 +22,7 @@ export function sheet(self, { id, mark, title, w = null, count = null, color, fi
     .child(h_flex().flex_none().h(HEIGHT.header).pl(SPACE.page).pr(SPACE.roomy).gap(SPACE.roomy).items_center().bg(fill).border_b(1).border_color(line)
       .child(icon(mark, ICON.normal, color)).child(div().flex_none().text_size(TEXT.title).font_semibold().child(title))
       .when(Boolean(w), el => el.child(h_flex().min_w(0).flex_shrink_1().h(HEIGHT.small).px(SPACE.normal).items_center().rounded(ROUND.item).overflow_hidden().bg(color + TINT.medium).child(div().min_w(0).truncate().text_size(TEXT.lead).font_semibold().child(w?.branch ?? "detached HEAD"))))
-      .when(count !== null, el => el.child(div().flex_none().text_color(t.dim).child(String(count))))
+      .when(count !== null, el => el.child(div().flex_none().text_color(t.muted).child(String(count))))
       .child(div().flex_1()).children(beside ? [beside] : [])
       .when(Boolean(tip), el => el.child(closeX(`${id}-close`, 26, tip ?? "", t, () => self.close()))))
     .child(body(id, bar).child(flush ? rows : rows.p(SPACE.page)))

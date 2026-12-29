@@ -7,6 +7,7 @@ import { dot } from "./chip.js";
 import { choices } from "./choices.js";
 import { INK, TINT } from "./colors.js";
 import { colorOf, hold, hostName, openStack, openTests, openUrl, prOf, prefers, press, stackOf, testsOf, ticketOf, ticketUrl, trackerName, worktrees, zoomed } from "./data.js";
+import { legible } from "./palette.js";
 import { tile } from "./row.js";
 import { ROUND, TEXT } from "./sizes.js";
 import { stackState, stackTab } from "./stack.js";
@@ -64,8 +65,8 @@ export class Menu {
     return press(h_flex().id(`menu-${r.id}`).relative().h(ROW).px(8).gap(12).items_center().rounded(ROUND.card).left(here ? 0 : -18).opacity(here ? 1 : 0).transition("left", { duration: 180, easing: "ease-out" })
       .when(on, el => el.bg(fill)).hover(s => s.bg(fill)), (_e, cx) => this.pick(r, cx))
       .child(tile(r.icon, tone, { size: 36, fill, line: r.tone === "hold" ? INK.holdLine : tone + TINT.line }))
-      .child(v_flex().flex_1().min_w(0).gap(1).child(div().truncate().text_size(TEXT.lead).font_semibold().text_color(t.foreground).child(r.title)).child(div().truncate().text_size(TEXT.small).text_color(t.muted).child(r.about)))
-      .child(h_flex().flex_none().w(18).h(18).items_center().justify_center().rounded(ROUND.chip).border_1().border_color(t.input).text_size(TEXT.badge).text_color(t.dim).child(String(i + 1)));
+      .child(v_flex().flex_1().min_w(0).gap(1).child(div().truncate().text_size(TEXT.lead).font_semibold().text_color(t.foreground).child(r.title)).child(div().truncate().text_size(TEXT.small).text_color(legible(t.muted, t, fill)).child(r.about)))
+      .child(h_flex().flex_none().w(18).h(18).items_center().justify_center().rounded(ROUND.chip).border_1().border_color(t.input).text_size(TEXT.badge).text_color(t.muted).child(String(i + 1)));
   }
 
   render() {

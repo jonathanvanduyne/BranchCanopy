@@ -1,6 +1,6 @@
 // A palette of your own: finds the colors in whatever file they are kept in, and makes the window's colors of them. A color too dark to
 // read on the window's background is made lighter, in its own hue. Without Herdr's modules, so that Node can test it.
-import { PALETTE, themeOf } from "./colors.js";
+import { INK, ON_SOLID, PALETTE, themeOf } from "./colors.js";
 
 const MOST = 10, LEAST = 6; // colors for worktrees: with fewer, two cards side by side would soon look alike
 const NAMED = /primary|brand|accent|main/i, GROUND = /(^|[^a-z])(background|bg|canvas|surface)([^a-z]|$)/i;
@@ -25,12 +25,32 @@ export function contrast(a, b) {
   const [high, low] = [light(a), light(b)].sort((x, y) => y - x);
   return (high + 0.05) / (low + 0.05);
 }
-function readable(color, ground, least = 4.5) {
+/** The color, or the nearest lighter or darker shade of it that can be read on every one of `grounds`. */
+function readable(color, grounds, least = 4.5) {
   let [h, s, l] = hslOf(color), now = color;
-  const step = light(ground) > 0.4 ? -0.02 : 0.02;
-  while (contrast(now, ground) < least && l > 0.02 && l < 0.98) now = fromHsl(h, s, l += step);
+  const on = [grounds].flat(), step = light(on[0]) > 0.4 ? -0.01 : 0.01;
+  while (on.some(ground => contrast(now, ground) < least) && l > 0.01 && l < 0.99) now = fromHsl(h, s, l += step);
   return now;
 }
+/** What you see where `color`, which may let some of it through, lies on `ground`. */
+export function over(color, ground) {
+  const part = color.length > 7 ? parseInt(color.slice(7), 16) / 255 : 1, [a, b] = [rgbOf(color), rgbOf(ground)];
+  return hex(a.map((v, i) => v * part + b[i] * (1 - part)));
+}
+/** What a dialog's, an island's or a row's text can lie on. */
+export const GROUNDS = ["popover", "background", "chrome", "raised"];
+/** `color` for text or an icon on a tint of `fill`, on whatever is behind that: any of the usual grounds, or `ground`. Text needs 4.5, an icon or an outline 3. Asked for at every redraw, so it is remembered. */
+export function legible(color, t, fill = null, { ground = null, least = 4.5 } = {}) {
+  const under = ground ? [ground] : GROUNDS.map(name => t[name]);
+  return legibleOn(color, fill ? under.map(g => over(fill, g)) : under, least);
+}
+/** The same, on each of these colors. */
+export function legibleOn(color, grounds, least = 4.5) {
+  const key = [color, least, ...grounds].join();
+  if (!shades.has(key)) shades.set(key, readable(color.slice(0, 7), grounds, least));
+  return shades.get(key);
+}
+const shades = new Map();
 
 /** How different two colors look, from 0 to about 100 (their distance in OKLab). Below 8, two buttons could be taken for each other. */
 export function apart(a, b) {
@@ -109,9 +129,11 @@ export function themeWith(theme, { accent, ground }) {
   const [h, s] = ground ? hslOf(ground) : [], greys = ["canvas", "chrome", "background", "surface", "raised", "popover", "hover", "selected", "border", "input"];
   const tinted = color => ground ? fromHsl(h, Math.min(s, 0.35), hslOf(color)[2]) : color, colors = { ...theme.colors };
   for (const name of greys) colors[name] = tinted(colors[name]);
-  colors.accent = readable(accent, colors.background);
+  const all = [...GROUNDS, "canvas", "hover", "selected"].map(name => colors[name]);
+  colors.accent = readable(accent, all);
+  for (const name of ["muted", "dim", "done", "blocked", "working", "idle"]) colors[name] = readable(colors[name], all); // a colored background may be lighter than the grey it came from
   colors.solid = readable(accent, colors.popover, 1.8);
-  colors.solid_foreground = contrast(theme.colors.solid_foreground, colors.solid) >= 3 ? theme.colors.solid_foreground : theme.colors.border;
+  colors.solid_foreground = contrast(ON_SOLID.light, colors.solid) >= contrast(ON_SOLID.dark, colors.solid) ? ON_SOLID.light : ON_SOLID.dark;
   return { ...theme, background: tinted(theme.background), selection: tinted(theme.selection), cursor: colors.accent, colors };
 }
 
@@ -128,3 +150,7 @@ export function worktreeColors(settings) {
   return seen.get(key);
 }
 const seen = new Map(); // this is asked for every card at every redraw
+
+const WRITTEN = ["review", "talk", "ticket", "pull", "setup", "shell", "claude", "codex", "gemini", "agent"];
+/** After `wear`: the colors of BranchCanopy's own that things are written in, in a shade that can be read on this theme's grounds, whatever they are. */
+export function dress(t) { for (const name of WRITTEN) INK[name] = legible(INK[name], t); }

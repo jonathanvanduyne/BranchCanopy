@@ -8,7 +8,7 @@ import { INK, TINT } from "./colors.js";
 import { AGENTS, CONFIG, HERE, HOSTS, argv, icon, keepTheme, mono, prefers, press, programName, setupColor, tool, tracker } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
 import { field } from "./field.js";
-import { colorsIn, paletteOf } from "./palette.js";
+import { legible, colorsIn, paletteOf } from "./palette.js";
 import { lookTab, noticesTab, ownPalettes } from "./preferences.js";
 import { ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { chosen as trackerChosen, claudeReads, progress, ticketMinutes, trackersFor } from "./start.js";
@@ -196,7 +196,7 @@ export class Setup {
   step(n, done, title, t, ...inside) {
     return h_flex().flex_none().items_start().gap(12)
       .child(done ? h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(circle(22)).bg(t.positive + TINT.soft).child(icon("check", 13, t.positive))
-        : h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(circle(22)).bg(setupColor(t) + TINT.soft).text_size(TEXT.body).font_semibold().text_color(setupColor(t)).child(String(n)))
+        : h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(circle(22)).bg(setupColor(t) + TINT.soft).text_size(TEXT.body).font_semibold().text_color(legible(setupColor(t), t, setupColor(t) + TINT.soft)).child(String(n)))
       .child(v_flex().flex_1().min_w(0).gap(8).child(h_flex().h(22).items_center().font_semibold().child(title)).children(inside.filter(Boolean)));
   }
   pick(id, words, mark, color, on, t, fn) {

@@ -2,7 +2,7 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, checking, notify, playSound, readTextFile, run, setShared, shared, window, writeTextFile } from "herdr";
-import { closeX } from "./button.js";
+import { button, closeX } from "./button.js";
 import { badge } from "./chip.js";
 import { hint } from "./choices.js";
 import { INK, TINT } from "./colors.js";
@@ -12,6 +12,7 @@ import { logo } from "./logo.js";
 import { mergeLook } from "./look.js";
 import { about } from "./menu.js";
 import { noteRoom, noteTabs } from "./notes.js";
+import { legible } from "./palette.js";
 import { Requests } from "./past.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
 import { stackTool } from "./stack.js";
@@ -252,16 +253,16 @@ export class Strip {
   }
 
   /** A small badge that opens something of its own: the card under it must not get the click. */
-  badge(id, color, tip, url, ...children) {
-    return press(h_flex().id(id).flex_none().h(17).px(6).gap(4).items_center().rounded(circle(17)).bg(color + TINT.soft).text_size(TEXT.badge).font_medium().text_color(color).hover(s => s.bg(color + TINT.strong)).tooltip(tip).children(children),
+  badge(id, color, ink, tip, url, ...children) {
+    return press(h_flex().id(id).flex_none().h(17).px(6).gap(4).items_center().rounded(circle(17)).bg(color + TINT.soft).text_size(TEXT.badge).font_medium().text_color(ink).hover(s => s.bg(color + TINT.medium)).tooltip(tip).children(children),
       (_e, cx) => { cx.stop_propagation(); openUrl(cx, url); });
   }
 
   /** What a pull request needs, in one badge: its state's color, and how many replies wait on you. */
   pull(pr, tickets, t) {
-    const [words, tone] = stateOf(pr), needs = needsOf(pr, tickets);
-    return this.badge(`pr-${pr.number}`, t[tone], `#${pr.number} ${pr.title}\n${words}${needs ? `, ${needs} waiting on your reply` : ""}`, pr.needs[0]?.url ?? pr.url,
-      icon("mods/canopy/pull-request.svg", 11, t[tone]), `#${pr.number}`, words);
+    const [words, tone] = stateOf(pr), needs = needsOf(pr, tickets), ink = legible(t[tone], t, t[tone] + TINT.medium, { ground: INK.header });
+    return this.badge(`pr-${pr.number}`, t[tone], ink, `#${pr.number} ${pr.title}\n${words}${needs ? `, ${needs} waiting on your reply` : ""}`, pr.needs[0]?.url ?? pr.url,
+      icon("mods/canopy/pull-request.svg", 11, ink), `#${pr.number}`, words);
   }
   /** The notification dot on a card's corner, with how much is open on it, in the color of the tab under Updates that lists it. Without a number it is only the AI tool that waits. */
   corner(n, color, t) {
@@ -309,21 +310,21 @@ export class Strip {
           cx.stop_propagation();
           setShared("canopy.colors", { ...shared("canopy.colors"), [w.path]: nextColor(w) });
         }))
-        .child(div().min_w(0).flex_shrink_1().truncate().text_size(TEXT.control).font_semibold().text_color(selected ? t.foreground : color).child(w.main && (shared("canopy.local")?.repos ?? []).length > 1 ? `${w.repo.split("/").pop()} ${w.branch ?? ""}` : w.branch ?? "detached HEAD"))
+        .child(div().min_w(0).flex_shrink_1().truncate().text_size(TEXT.control).font_semibold().text_color(selected ? t.foreground : legible(color, t, color + TINT.soft, { ground: t.background })).child(w.main && (shared("canopy.local")?.repos ?? []).length > 1 ? `${w.repo.split("/").pop()} ${w.branch ?? ""}` : w.branch ?? "detached HEAD"))
         .child(this.dots(w, x + this.left, color)))
-      .when(Boolean(owner), el => el.child(div().flex_none().max_w(110).truncate().text_size(TEXT.note).text_color(INK.review).child(owner)))
+      .when(Boolean(owner), el => el.child(div().flex_none().max_w(110).truncate().text_size(TEXT.note).text_color(legible(INK.review, t, selected ? color + TINT.soft : null)).child(owner)))
       .children(notes ? [notes] : []).child(div().flex_1())
-      .when(w.dirty > 0, el => el.child(div().flex_none().text_size(TEXT.badge).text_color(t.warning).child(`±${w.dirty}`)))
+      .when(w.dirty > 0, el => el.child(div().flex_none().text_size(TEXT.badge).text_color(selected ? legible(t.warning, t, color + TINT.soft, { ground: INK.header }) : t.warning).child(`±${w.dirty}`)))
       .child(closeX(`remove-${w.path}`, 17, w.main ? "Done with this branch…" : "Remove this worktree…", t, () => removeWorktree(w))));
   }
 
   /** One of your open pull requests that isn't checked out: a click makes its worktree. */
   ghost(pr, x, width, t) {
-    const has = openOn(pr, [], t);
+    const has = openOn(pr, [], t), quiet = legible(t.dim, t, null, { ground: INK.header });
     return this.place(x, width, has, has.count > 0, busy(), t, press(h_flex().id(`ghost-${pr.repo}-${pr.number}`).size_full().px(8).gap(6).items_center().rounded(ROUND.card).overflow_hidden()
       .border_1().border_color(t.input).border_dashed()
       .hover(s => s.bg(t.hover)).tooltip(`${pr.branch}\n${pr.title}\nClick to check it out in its own worktree${has.words ? `\n${has.words}` : ""}`), () => newWorktree(pr.repo, pr.branch))
-      .child(icon("plus", 11, t.dim)).child(div().flex_1().min_w(0).truncate().text_size(TEXT.body).text_color(t.dim).child(pr.branch))
+      .child(icon("plus", 11, quiet)).child(div().flex_1().min_w(0).truncate().text_size(TEXT.body).text_color(quiet).child(pr.branch))
       .child(this.pull(pr, pr.tickets ?? [], t)));
   }
 
@@ -359,7 +360,7 @@ export class Strip {
       this.offset = Math.max(Math.min(this.offset, at[i]), at[i] + widths[i] + GAP - room);
     }
     this.offset = Math.max(0, Math.min(this.offset, total - room));
-    const empty = shared("canopy.config")?.repos?.length === 0, note = this.error ?? (empty ? "Add your repositories to start" : every.length ? null : (shared("canopy.local")?.repos?.length ?? 0) < (shared("canopy.config")?.repos?.length ?? 1) ? "Reading worktrees…" : "No worktrees found");
+    const asks = legible(INK.review, t, INK.review + TINT.medium, { ground: INK.header }), empty = shared("canopy.config")?.repos?.length === 0, note = this.error ?? (empty ? "Add your repositories to start" : every.length ? null : (shared("canopy.local")?.repos?.length ?? 0) < (shared("canopy.config")?.repos?.length ?? 1) ? "Reading worktrees…" : "No worktrees found");
     return div().id("canopy-strip").relative().size_full().overflow_hidden().bg(INK.header).border_b(1).border_color(t.input)
       .on_size_change((size, cx) => { this.width = zoomed(size).w; cx.notify(); })
       .on_scroll_wheel((e, cx) => { this.offset -= Math.abs(e.delta.x) > Math.abs(e.delta.y) ? e.delta.x : e.delta.y; cx.notify(); })
@@ -368,20 +369,16 @@ export class Strip {
         .children(all.map((w, n) => this.card(w, at[n] - this.offset, widths[n], n === i, t)))
         .children(loose.map((p, n) => this.ghost(p, at[all.length + n] - this.offset, widths[all.length + n], t)))
         .when(Boolean(coming), el => el.child(this.coming(coming, at.at(-1) - this.offset, widths.at(-1), t)))
-        .when(Boolean(note), el => el.child(press(h_flex().id("strip-note").absolute().left(total).top(TOP).h(CARD).items_center().text_size(TEXT.body).text_color(this.error ? t.negative : empty ? t.accent : t.dim).child(note), () => { if (empty) openSetup(); }))))
+        .when(Boolean(note), el => el.child(press(h_flex().id("strip-note").absolute().left(total).top(TOP).h(CARD).items_center().text_size(TEXT.body).text_color(legible(this.error ? t.negative : empty ? t.accent : t.dim, t, null, { ground: INK.header })).child(note), () => { if (empty) openSetup(); }))))
       .when(asked > 0, el => el.child(press(h_flex().id("reviews").absolute().right(side + 10 + GEAR + GAP + PLUS + GAP + (hold ? STUCK + GAP : 0)).top(TOP).w(ASKED).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(ROUND.card)
-        .bg(INK.review + TINT.wash).border_1().border_dashed().border_color(INK.review + TINT.line).text_size(TEXT.body).font_medium().text_color(INK.review).hover(s => s.bg(INK.review + TINT.medium)).tooltip(yours ? `${yours} of these ${yours === 1 ? "is" : "are"} assigned to you` : "Teammates' pull requests that wait for your review")
-        .child(icon(EYE, 13, INK.review)).child(`Reviews ${asked}`), () => openReviews())
+        .bg(INK.review + TINT.wash).border_1().border_dashed().border_color(INK.review + TINT.line).text_size(TEXT.body).font_medium().text_color(asks).hover(s => s.bg(INK.review + TINT.medium)).tooltip(yours ? `${yours} of these ${yours === 1 ? "is" : "are"} assigned to you` : "Teammates' pull requests that wait for your review")
+        .child(icon(EYE, 13, asks)).child(`Reviews ${asked}`), () => openReviews())
         .when(yours > 0, el => el.child(div().absolute().top(-6).right(-5).min_w(15).h(15).px(4).rounded(circle(15)).bg(t.solid).text_size(TEXT.mini).line_height("15px").font_semibold().text_center().text_color(t.solid_foreground).child(String(yours))))))
-      .when(hold > 0, el => el.child(press(h_flex().id("stuck").absolute().right(side + 10 + GEAR + GAP + PLUS + GAP).top(TOP).w(STUCK).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(ROUND.card)
-        .bg(INK.holdFill).border_1().border_color(INK.holdLine).text_size(TEXT.body).font_medium().text_color(INK.hold).hover(s => s.bg(INK.holdOver))
-        .tooltip([`${hold} ${hold === 1 ? "worktree" : "worktrees"} on hold`, calling && `${calling} of them ${calling === 1 ? "waits" : "wait"} for your answer`].filter(Boolean).join("\n"))
-        .child(icon("mods/canopy/hand.svg", 14, INK.hold)).child("On hold"), () => openStuck())
-        .child(this.corner(hold, calling ? t.negative : INK.hold, t))))
-      .when(Boolean(repo), el => el.child(press(h_flex().id("wt-new").absolute().right(side + 10 + GEAR + GAP).top(TOP).w(PLUS).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(ROUND.card)
-        .bg(t.positive + TINT.soft).border_1().border_color(t.positive + TINT.line).text_size(TEXT.body).font_medium().text_color(t.positive).hover(s => s.bg(t.positive + TINT.medium)).tooltip(tracker() === "none" ? "Say what you want to do, and it gets a branch and a folder of its own" : "From a ticket, or from your own words")
-        .child(icon("plus", 14, t.positive)).child("New Worktree"), () => newWorktree(sel?.repo ?? repo))))
-      .child(press(h_flex().id("setup").absolute().right(side + 10).top(TOP).w(GEAR).h(CARD).items_center().justify_center().rounded(ROUND.card).hover(s => s.bg(t.hover)).tooltip("Settings").child(icon("settings", 15, t.dim)), openSetup))
+      .when(hold > 0, el => el.child(button("stuck", "On hold", "hold", t, () => openStuck(), { size: "header", tip: [`${hold} ${hold === 1 ? "worktree" : "worktrees"} on hold`, calling && `${calling} of them ${calling === 1 ? "waits" : "wait"} for your answer`].filter(Boolean).join("\n") })
+        .absolute().right(side + 10 + GEAR + GAP + PLUS + GAP).top(TOP).w(STUCK).opacity(now ? 0.4 : 1).child(this.corner(hold, calling ? t.negative : INK.hold, t))))
+      .when(Boolean(repo), el => el.child(button("wt-new", "New Worktree", "soft", t, () => newWorktree(sel?.repo ?? repo), { size: "header", color: t.positive, ground: INK.header, mark: "plus", tip: tracker() === "none" ? "Say what you want to do, and it gets a branch and a folder of its own" : "From a ticket, or from your own words" })
+        .absolute().right(side + 10 + GEAR + GAP).top(TOP).w(PLUS).opacity(now ? 0.4 : 1)))
+      .child(press(h_flex().id("setup").absolute().right(side + 10).top(TOP).w(GEAR).h(CARD).items_center().justify_center().rounded(ROUND.card).hover(s => s.bg(t.hover)).tooltip("Settings").child(icon("settings", 15, legible(t.dim, t, null, { ground: INK.header, least: 3 }))), openSetup))
       .when(buttons, el => el.child(this.controls(t)));
   }
 }

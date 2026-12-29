@@ -2,10 +2,11 @@
 // It is a likeness, not the app: hovering, dragging and typing are Herdr's.
 import { existsSync, readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
+import { over } from "../mod/palette.js";
 
 const mod = new URL("../mod/", import.meta.url), HERDRS = JSON.parse(readFileSync(new URL("herdr-icons.json", import.meta.url), "utf8")).icons;
 const text = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"), px = v => typeof v === "number" ? `${v}px` : v;
-export const state = globalThis.__canopy = { shared: new Map(), props: {}, theme: {}, spaces: [], agents: [], platform: "macos" };
+export const state = globalThis.__canopy = { shared: new Map(), props: {}, theme: {}, spaces: [], agents: [], platform: "macos", unfolded: false }; // unfolded: also draw what is in a menu that is closed
 
 const sides = (name, ...at) => v => Object.fromEntries(at.map(side => [`${name}-${side}`, px(v)]));
 const line = (...at) => v => Object.fromEntries(at.map(side => [`border-${side}-width`, px(v)]));
@@ -30,11 +31,15 @@ function element(style = {}, inside = "") {
   const self = new Proxy({}, { get(_, name) {
     if (name === "then" || typeof name === "symbol") return undefined;
     if (name === "html") return () => `<div${tip ? ` title="${text(tip)}"` : ""} style="${text(Object.entries(style).map(e => e.join(":")).join(";"))}">${inside}${kids.map(k => k?.html ? k.html() : text(k)).join("")}</div>`;
+    if (name === "texts") return (ground, ink = null, faded = false) => { // every text in it, with its color and what it lies on: [{ text, ink, ground }]. What is faded can't be used right now
+      const own = style.background ? over(style.background, ground) : ground, color = style.color ?? ink, off = faded || style.opacity < 1;
+      return kids.flatMap(k => k?.texts ? k.texts(own, color, off) : off || !String(k).trim() ? [] : [{ text: String(k), ink: over(color, own), ground: own }]);
+    };
     return (...given) => {
       if (name === "when") return given[0] ? given[1](self) : self;
       if (given.some(v => v === undefined || Number.isNaN(v))) throw new Error(`${name} was given ${given}`);
       if (name === "tooltip") tip = given[0];
-      if (name === "child" || name === "children" || name === "content" || name === "trigger") for (const k of name === "children" ? given[0] : given) { if (k === null || k === undefined) throw new Error(`${name} was given nothing`); if (name !== "content") kids.push(k); }
+      if (name === "child" || name === "children" || name === "content" || name === "trigger") for (const k of name === "children" ? given[0] : given) { if (k === null || k === undefined) throw new Error(`${name} was given nothing`); if (name !== "content" || state.unfolded) kids.push(k); }
       Object.assign(style, STYLE[name]?.(...given));
       return self;
     };
@@ -52,7 +57,7 @@ const written = s => { const e = element({ display: "flex", "align-items": "cent
 
 const flex = direction => () => element({ display: "flex", "flex-direction": direction, ...(direction === "row" ? { "align-items": "center" } : {}) });
 state.kit = { div: () => element(), svg, image: svg, View: class {} };
-state.base = { h_flex: flex("row"), v_flex: flex("column"), v_virtual_list: () => element(), Input: { new: written }, Textarea: { new: written }, Editor: { new: () => element() }, Popover: { new: () => element() }, Scrollbar: { new: () => element(), vertical: () => element() },
+state.base = { h_flex: flex("row"), v_flex: flex("column"), v_virtual_list: (_id, count, _height, _key, rows) => element({ display: "flex", "flex-direction": "column" }).children(rows({ start: 0, end: Math.min(count, 20) })), Input: { new: written }, Textarea: { new: written }, Editor: { new: () => element() }, Popover: { new: () => element() }, Scrollbar: { new: () => element(), vertical: () => element() },
   InputState: { new: input }, TextareaState: { new: input }, EditorState: { new: input }, VirtualListScrollHandle: { new: input } };
 const none = () => null, later = async () => null;
 state.herdr = { checking: () => false, props: () => state.props, shared: key => state.shared.get(key), setShared: (key, value) => { state.shared.set(key, value); }, theme: () => state.theme, agents: () => state.agents, spaces: () => state.spaces, panes: () => [], terminals: () => [], focused: none,

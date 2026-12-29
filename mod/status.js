@@ -6,6 +6,7 @@ import { notify, setShared, shared } from "herdr";
 import { INK, TINT } from "./colors.js";
 import { EYE, HOSTS, agentName, agentOf, ago, checksOf, current, frameColor, hostName, icon, isDefault, mono, nothingYet, openOn, openSetup, openUrl, ownerOf, prOf, prPage, press, report, reviewOf, ticketName, ticketOf, ticketUrl, tool, tracker, trackerName, zoomed } from "./data.js";
 import { Errors, mistakes } from "./errors.js";
+import { legible } from "./palette.js";
 import { bareTitle, counted } from "./pulls.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
@@ -75,7 +76,7 @@ export class Status {
     const conflict = n.id === "conflict" && pr?.mine !== false;
     if (!conflict && (n.id === "conflict" || !promptFor(n, pr))) return null;
     const state = this.asked.get(`${current()?.path} ${n.id}`), busy = state === "busy";
-    return press(h_flex().id(`ask-${n.id}`).flex_none().h(20).px(7).gap(5).items_center().rounded(ROUND.chip).text_size(TEXT.note).font_medium().bg(agentOf().color + TINT.soft).text_color(state === "sent" ? t.positive : agentOf().color).whitespace_nowrap().hover(s => s.bg(agentOf().color + TINT.strong))
+    return press(h_flex().id(`ask-${n.id}`).flex_none().h(20).px(7).gap(5).items_center().rounded(ROUND.chip).text_size(TEXT.note).font_medium().bg(agentOf().color + TINT.soft).text_color(legible(state === "sent" ? t.positive : agentOf().color, t, agentOf().color + TINT.medium)).whitespace_nowrap().hover(s => s.bg(agentOf().color + TINT.medium))
       .tooltip(conflict ? `Merges ${pr?.base ?? "the base branch"} into this worktree and has ${agentName()} resolve the conflicts. Nothing is pushed.` : `Sends this to the chat below. ${agentName()} drafts, you decide: nothing is posted or pushed.`),
       (_e, cx) => { cx.stop_propagation(); this.ask(n, pr, cx); })
       .when(busy, el => el.child(icon("spinner", 11, agentOf().color).spin(900))).when(state === "sent", el => el.child(icon("check", 11, t.positive)))
@@ -112,7 +113,7 @@ export class Status {
     const [mark, color] = this.from(from);
     return h_flex().flex_none().h(18).gap(6).items_center().text_size(TEXT.body).whitespace_nowrap().child(icon(mark, 13, color))
       .child(div().flex_none().text_color(color).font_medium().child(name)).child(div().flex_none().font_semibold().text_color(t.foreground).child(key)).children(more).child(div().flex_1())
-      .when(Boolean(state), el => el.child(h_flex().flex_shrink_1().min_w(0).h(18).px(8).gap(5).items_center().rounded(circle(18)).bg(tone + TINT.soft).text_size(TEXT.note).font_semibold().text_color(tone)
+      .when(Boolean(state), el => el.child(h_flex().flex_shrink_1().min_w(0).h(18).px(8).gap(5).items_center().rounded(circle(18)).bg(tone + TINT.soft).text_size(TEXT.note).font_semibold().text_color(legible(tone, t, tone + TINT.soft))
         .child(div().flex_none().w(6).h(6).rounded(circle(6)).bg(tone)).child(div().min_w(0).truncate().child(state))));
   }
   /** Up to two lines, cut at a word: the toolkit can only shorten one line itself. About 6.2 px a letter. */
@@ -123,7 +124,7 @@ export class Status {
   /** The last row: [words, color] each, the most important first, since what doesn't fit wraps out of sight. `right` stays. */
   facts(all, right, t) {
     return h_flex().flex_none().h(16).gap(10).items_center().text_size(TEXT.note).whitespace_nowrap()
-      .child(h_flex().flex_1().min_w(0).h(16).gap_x(10).flex_wrap().items_start().line_height("16px").overflow_hidden().children(all.filter(Boolean).map(([words, color]) => div().flex_none().text_color(color ?? t.muted).child(words))))
+      .child(h_flex().flex_1().min_w(0).h(16).gap_x(10).flex_wrap().items_start().line_height("16px").overflow_hidden().children(all.filter(Boolean).map(([words, color]) => div().flex_none().text_color(legible(color ?? t.muted, t)).child(words))))
       .child(h_flex().flex_none().gap(5).text_color(t.dim).children(right));
   }
 
@@ -229,7 +230,7 @@ export class Status {
       .child(label).when(count > 0, el => el.child(h_flex().h(15).min_w(15).px(4).items_center().justify_center().rounded(circle(15)).bg(color).text_size(TEXT.mini).font_semibold().text_color(t.chrome).child(String(count)))), () => setShared("canopy.updates", id));
     const owner = ownerOf(sel);
     return root
-      .when(Boolean(owner), el => el.child(h_flex().flex_none().h(26).px(14).gap(7).items_center().bg(INK.review + TINT.soft).text_size(TEXT.body).text_color(INK.review).child(icon(EYE, 12, INK.review))
+      .when(Boolean(owner), el => el.child(h_flex().flex_none().h(26).px(14).gap(7).items_center().bg(INK.review + TINT.soft).text_size(TEXT.body).text_color(legible(INK.review, t, INK.review + TINT.soft)).child(icon(EYE, 12, INK.review))
         .child(div().min_w(0).truncate().child(`${owner}'s work. You are reviewing it.`))))
       .child((this.narrow ? v_flex() : h_flex()).flex_none().p(8).pb(6).gap(8)
         .when(tracker() !== "none", el => el.child(keys.length ? this.ticket(keys, t) : this.empty("no-ticket", "file-text", `${unplaced ? "No Azure DevOps project" : `No ${{ github: "issue", azure: "work item" }[tracker()] ?? "ticket"} in branch name`}`, unplaced ? "Set it" : "", unplaced ? openSetup : null, t)))

@@ -4,7 +4,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import { LOGO, ROLES } from "../mod/colors.js";
 import * as sizes from "../mod/sizes.js";
-import { contrasts, looks, page } from "../design/components.mjs";
+import { contrasts, everything, looks, page } from "../design/components.mjs";
+import { contrast, themeWith } from "../mod/palette.js";
 
 const mod = new URL("../mod/", import.meta.url), read = file => readFileSync(new URL(file, mod), "utf8").replace(/\r\n/g, "\n");
 const files = readdirSync(mod).filter(f => f.endsWith(".js") && f !== "sizes.js").map(name => ({ name, text: read(name) }));
@@ -31,9 +32,26 @@ test("text fields and the frame of a dialog are drawn in one place", () => {
   assert.deepEqual([...new Set(found(lines).map(at => at.split(":")[0]))].filter(f => !["field.js", "explorer.js", "search.js", "source-view.js", "notes.js"].includes(f)), [], "take field or area from field.js"); // those four aren't moved over yet
   assert.deepEqual(files.filter(f => /\.max_h_full\(\)\.overflow_hidden\(\)\.rounded\(ROUND\.dialog\)/.test(f.text)).map(f => f.name), ["dialog.js"], "take sheet from dialog.js");
 });
-test("what has to be read can be read, in every theme", () => {
-  const LEAST = { "dim on popover": 2.9, "negative on popover": 4.2, "solid_foreground on solid": 4.2, "chrome on negative": 4.3 }; // still below 4.5: these may only go up
-  looks((name, settings, t) => { if (!settings.palette) for (const { ink, ground, ratio } of contrasts(t)) assert.ok(ratio >= (LEAST[`${ink} on ${ground}`] ?? 4.5), `${ink} on ${ground} in ${name}: ${ratio.toFixed(2)}`); });
+test("the theme's colors can be read, in every theme and in a palette of your own", () => {
+  looks((name, _settings, t) => { for (const { ink, ground, ratio, needs } of contrasts(t)) assert.ok(ratio >= needs, `${ink} on ${ground} in ${name}: ${ratio.toFixed(2)}`); });
+});
+test("every text in the header and in the components can be read where it is", () => {
+  let texts = 0;
+  looks((name, settings, t) => {
+    for (const [part, , , drawn] of everything(settings, t)) for (const { text, ink, ground } of drawn.texts(t.popover, t.foreground)) {
+      texts++;
+      assert.ok(contrast(ink, ground) >= 4.495, `"${text}" in ${part}, ${name}: ${ink} on ${ground} is ${contrast(ink, ground).toFixed(2)}`);
+    }
+  });
+  assert.ok(texts > 300);
+});
+test("a colored background of your own leaves everything readable", () => {
+  const file = JSON.parse(read("../theme.json"));
+  for (const ground of ["#0B2E13", "#1A1A40", "#40101A", "#3B2F00", "#003B46", null]) for (const accent of ["#0033CC", "#FFD400", "#E4572E", "#00FF88", "#222222"]) {
+    const { colors } = themeWith(file, { accent, ground }), say = ink => `${ink} with ${accent} on ${ground}`;
+    for (const ink of ["foreground", "muted", "dim", "accent", "done", "blocked", "working"]) for (const under of ["popover", "background", "chrome", "raised"]) assert.ok(contrast(colors[ink], colors[under]) >= 4.5, `${say(ink)}, ${under}`);
+    assert.ok(contrast(colors.solid_foreground, colors.solid) >= 4.5, say("the main button"));
+  }
 });
 test("the page with the components is up to date", () => {
   assert.ok(readFileSync(new URL("../design/components.html", import.meta.url), "utf8").replace(/\r\n/g, "\n") === page(), "run: node design/components.mjs");

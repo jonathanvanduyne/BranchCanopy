@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { cx, state, themeFrom } from "./draw.mjs";
 
 const read = file => readFileSync(new URL(file, import.meta.url), "utf8");
-const { INK, ROLES, THEMES, TINT, wear } = await import("../mod/colors.js"), { contrast, themeWith, worktreeColors } = await import("../mod/palette.js");
+const { INK, ROLES, THEMES, TINT, wear } = await import("../mod/colors.js"), { contrast, dress, over, themeWith, worktreeColors } = await import("../mod/palette.js");
 const { closeX, button, iconButton, option, otherOptions, tab } = await import("../mod/button.js"), { badge, chip, dot, strongChip } = await import("../mod/chip.js"), { area, field, labeled } = await import("../mod/field.js");
 const { check, tick, toggle } = await import("../mod/toggle.js"), { locked, looking, nothing, wrong } = await import("../mod/notice.js"), { heading, item, tile } = await import("../mod/row.js"), { sheet } = await import("../mod/dialog.js");
 const { steps } = await import("../mod/steps.js"), { logo } = await import("../mod/logo.js"), { theme } = await import("../mod/theme.js"), { ROUND, SPACE, TEXT } = await import("../mod/sizes.js"), { default: BranchCanopy } = await import("../mod/main.js");
@@ -37,7 +37,7 @@ const PARTS = (t, color) => {
     ["Colors that mean something", "colors.js", "By role, never by hue", line(...Object.keys(ROLES).map(role => chip(role, t[role], t)), h_flex().h(18).px(SPACE.close).rounded(ROUND.chip).bg(INK.holdFill).border_1().border_color(INK.holdLine).text_size(TEXT.badge).text_color(INK.hold).child("hold"))],
     ["Colors of worktrees", "colors.js", "To tell worktrees apart, nothing else", line(...worktreeColors(state.shared.get("canopy.config")).map(c => dot(c, 18)))],
     ["Text", "sizes.js", "body for sentences, control for what you press", stack(...Object.entries(TEXT).map(([name, size]) => div().text_size(size).text_color(t.foreground).child(`${name} ${size}`)))],
-    ["Button", "button.js", "One main button in a dialog", stack(line(button("a", "Create worktree", "main", t, none), button("b", "Cancel", "quiet", t, none), button("c", "Stop", "danger", t, none), button("d", "Remove worktree", "destroy", t, none), button("e", "Ask Claude to fix", "soft", t, none, { color: INK.claude })),
+    ["Button", "button.js", "One main button in a dialog", stack(line(button("a", "Create worktree", "main", t, none), button("b", "Cancel", "quiet", t, none), button("c", "Stop", "danger", t, none), button("d", "Remove worktree", "destroy", t, none), button("e", "Ask Claude to fix", "soft", t, none, { color: INK.claude }), button("hold", "Put on hold", "hold", t, none)),
       line(button("f", "Not yet", "main", t, none, { on: false, tip: "Why not" }), button("g", "Pushing…", "main", t, none, { busy: true }), button("h", "Compact", "quiet", t, none, { size: "compact" }), button("i", "Sign in", "main", t, none, { size: "compact", after: "mods/canopy/external.svg" })))],
     ["Icon button, ×, Other options", "button.js", "Always with a tooltip", line(iconButton("j", "mods/canopy/eye.svg", "Show it again", t, none), closeX("k", 26, "Close", t, none), otherOptions("l", [{ id: "m", text: "Run all tests", fn: none }, { id: "n", text: "Stop", fn: none, danger: true }], false, none, t))],
     ["Option, tab", "button.js", "One of several", stack(line(option("o", "Jira", true, t.accent, t, none), option("p", "GitHub Issues", false, t.accent, t, none)), line(tab("q", "Undo a request", true, color, t, none), tab("r", "Past chats", false, color, t, none)))],
@@ -52,16 +52,22 @@ const PARTS = (t, color) => {
   ];
 };
 
-/** What has to be read on what, and how well that goes. 4.5 is enough for any text, 3 for large text and for icons. */
+/** The header, and then every part, as they are in PARTS. */
+export const everything = (settings, t) => [["Header", "strip.js", "", part({ part: "strip" }, s => { s.width = 1080; })], ...PARTS(t, worktreeColors(settings)[0])];
+
+/** What has to be read on what, and how well that goes: at least 4.5 for text, 3 for icons and for the edge of what you type in. */
 export function contrasts(t) {
-  return [["foreground", "popover"], ["muted", "popover"], ["dim", "popover"], ...Object.keys(ROLES).filter(r => r !== "neutral").map(r => [r, "popover"]), ["solid_foreground", "solid"], ["chrome", "negative"]].map(([ink, ground]) => ({ ink, ground, ratio: contrast(t[ink], t[ground]) }));
+  const grounds = ["popover", "background", "chrome", "raised", "selected"], least = ink => Math.min(...grounds.map(ground => contrast(t[ink], t[ground])));
+  return [...["foreground", "muted", "dim"].map(ink => [ink, "every ground", least(ink), 4.5]), ...Object.keys(ROLES).filter(r => r !== "neutral").map(r => [r, "a dialog", contrast(t[r], t.popover), 4.5]),
+    ["solid_foreground", "the main button", contrast(t.solid_foreground, t.solid), 4.5], ["chrome", "the last yes", contrast(t.chrome, t.negative), 4.5], ["outline", "a dialog", contrast(t.outline, t.popover), 3], ["hold", "its yellow", contrast(INK.hold, over(INK.holdFill, t.chrome)), 4.5],
+  ].map(([ink, ground, ratio, needs]) => ({ ink, ground, ratio, needs }));
 }
 /** [name, settings, theme] of every look, and calls `each` while it is worn. */
 export function looks(each) {
   return LOOKS.map(([name, settings]) => {
     const file = JSON.parse(read(`../${THEMES[settings.theme].file}`));
     state.theme = themeFrom(settings.palette ? themeWith(file, settings.palette) : file);
-    sample(settings); wear(settings);
+    sample(settings); wear(settings); dress(theme());
     return each(name, settings, theme());
   });
 }
@@ -69,10 +75,9 @@ export function looks(each) {
 const css = "*{box-sizing:border-box;border:0 solid}body{margin:0;font-family:Inter,system-ui,sans-serif;background:#101216;color:#D7DAE0}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr))}header{padding:24px;font-size:14px;line-height:1.5}h1{font-size:20px;margin:0 0 4px}section{padding:24px}section>h2{font-size:18px;margin:0 0 16px}h3{font-size:12px;margin:24px 0 8px;font-weight:600}h3 span{font-weight:400;opacity:.75}table{font-size:12px;border-spacing:0 2px}td{padding-right:16px}.strip{overflow-x:auto}";
 export function page() {
   const all = looks((name, settings, t) => {
-    const color = worktreeColors(settings)[0], strip = part({ part: "strip" }, s => { s.width = 1080; });
-    const parts = PARTS(t, color).map(([title, file, use, drawn]) => `<h3>${title} <span>${file} · ${use}</span></h3>\n${drawn.html()}`).join("\n");
-    const rows = contrasts(t).map(({ ink, ground, ratio }) => `<tr><td>${ink} on ${ground}</td><td>${ratio.toFixed(1)}</td></tr>`).join("");
-    return `<section style="background:${t.popover};color:${t.foreground}"><h2>${name}</h2>\n<div class="strip"><div style="width:1080px;height:49px">${strip.html()}</div></div>\n${parts}\n<h3>Contrast <span>4.5 for text, 3 for icons and what you can do without</span></h3>\n<table>${rows}</table></section>`;
+    const [strip, ...drawn] = everything(settings, t), parts = drawn.map(([title, file, use, drawn]) => `<h3>${title} <span>${file} · ${use}</span></h3>\n${drawn.html()}`).join("\n");
+    const rows = contrasts(t).map(({ ink, ground, ratio, needs }) => `<tr><td>${ink} on ${ground}</td><td>${ratio.toFixed(1)}</td><td>needs ${needs}</td></tr>`).join("");
+    return `<section style="background:${t.popover};color:${t.foreground}"><h2>${name}</h2>\n<div class="strip"><div style="width:1080px;height:49px">${strip[3].html()}</div></div>\n${parts}\n<h3>Contrast</h3>\n<table>${rows}</table></section>`;
   });
   wear(undefined);
   return `<!doctype html>\n<!-- Written by design/components.mjs from the code in mod/. Don't edit it: change the component, and run that again. -->\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>BranchCanopy's components</title><style>${css}</style></head><body>\n<header><h1>BranchCanopy's components</h1>Drawn from the code in <code>mod/</code>, in every theme and in a palette of your own. When to use which is in <code>design/README.md</code>.</header>\n<main>${all.join("\n")}</main></body></html>\n`;

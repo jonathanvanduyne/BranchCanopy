@@ -147,7 +147,7 @@ export class Explorer {
   }
 
   box(input, on, t, extra) {
-    return h_flex().flex_none().h(30).px(9).gap(7).items_center().rounded(ROUND.control).bg(t.canvas).border_1().border_color(on ? t.accent : t.input)
+    return h_flex().flex_none().h(30).px(9).gap(7).items_center().rounded(ROUND.control).bg(t.canvas).border_1().border_color(on ? t.accent : t.outline)
       .when(Boolean(extra), el => el.child(extra))
       .child(div().id(`box-${input === this.filter ? "filter" : "message"}`).flex_1().min_w(0).h_full().cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(input).h_full().text_size(TEXT.control).text_color(t.foreground)));
   }

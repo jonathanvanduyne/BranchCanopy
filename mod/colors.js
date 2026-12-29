@@ -24,6 +24,9 @@ export const INK = {
 /** The stripes of the logo's awning, from left to right, for a dark and for a light background. They are the brand's, so no theme and no palette changes them: see brand/README.md. */
 export const LOGO = { dark: ["#44E1F9", "#BDDA49", "#EC8EF4", "#F0772D"], light: ["#22B8D1", "#8DB520", "#C95BD3", "#F0772D"] };
 
+/** What is written on a button in your own main color: the one of the two that reads better on it. */
+export const ON_SOLID = { light: "#FFFFFF", dark: "#14171C" };
+
 /** Sticky notes. */
 export const PAPER = { sun: "#FFE58A", rose: "#FFC2D1", mint: "#BDEBC8", sky: "#BFDFFF", peach: "#FFD0A8" };
 
@@ -47,11 +50,11 @@ export const ROLES = { positive: "done", negative: "blocked", warning: "working"
 /** The themes to choose from. `light`: is its background light. `file` is the whole theme, `ground` its background (tests/preferences.test.mjs compares the two), `ink` and
  *  `rainbow` are what it has instead of the ones above. `actions` are the colors that mean something, by their role. The window takes them from the theme: see ROLES. Nothing else may look like them. */
 export const THEMES = {
-  proton: { name: "Proton", file: "theme.json", ground: "#282C34", worktrees: PALETTE, actions: { positive: "#43D08A", negative: "#FF3D3D", warning: "#E0C285", info: "#518FFF", neutral: "#6B727E" }, ink: {}, rainbow: RAINBOW.slice() },
-  light: { name: "Light", light: true, file: "theme.light.json", ground: "#FFFFFF", worktrees: LIGHT, actions: { positive: "#1A7F37", negative: "#D9101C", warning: "#8A5A00", info: "#1F6FEB", neutral: "#717B8A" }, rainbow: ["#C9A80024", "#2E9E4F1C", "#B04FB01C", "#1D9A9A1C"],
+  proton: { name: "Proton", file: "theme.json", ground: "#282C34", worktrees: PALETTE, actions: { positive: "#43D08A", negative: "#FF5C5C", warning: "#E0C285", info: "#5794FF", neutral: "#99A1AF" }, ink: {}, rainbow: RAINBOW.slice() },
+  light: { name: "Light", light: true, file: "theme.light.json", ground: "#FFFFFF", worktrees: LIGHT, actions: { positive: "#187533", negative: "#CA0F1A", warning: "#8A5A00", info: "#1B60CC", neutral: "#5B6573" }, rainbow: ["#C9A80024", "#2E9E4F1C", "#B04FB01C", "#1D9A9A1C"],
     ink: { review: "#566173", talk: "#BF1F7C", ticket: "#0B5FD6", pull: "#7440C9", setup: "#7440C9", hold: "#6B5000", holdFill: "#FFEA94", holdOver: "#FFE16B", holdLine: "#DDB62B", shell: "#1A7F37", claude: "#AD4F28", codex: "#2A7463", gemini: "#2B5FD0",
       agent: "#AD4F28", header: "#DBE1EA" } },
-  dark: { name: "Dark", file: "theme.dark.json", ground: "#141518", worktrees: PALETTE, actions: { positive: "#43D08A", negative: "#FF3D3D", warning: "#E8C07D", info: "#6EA8FF", neutral: "#6E7580" }, ink: { header: "#08090A", hold: "#FFDF5E", holdFill: "#FFDF5E1F", holdOver: "#FFDF5E33", holdLine: "#A8933F" }, rainbow: RAINBOW.slice() },
+  dark: { name: "Dark", file: "theme.dark.json", ground: "#141518", worktrees: PALETTE, actions: { positive: "#43D08A", negative: "#FF5252", warning: "#E8C07D", info: "#6EA8FF", neutral: "#8A919D" }, ink: { header: "#08090A", hold: "#FFDF5E", holdFill: "#FFDF5E1F", holdOver: "#FFDF5E33", holdLine: "#A8933F" }, rainbow: RAINBOW.slice() },
 };
 export const themeOf = settings => THEMES[settings?.theme] ?? THEMES.proton;
 const PROTON = { ...INK };

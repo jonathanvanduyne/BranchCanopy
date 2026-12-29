@@ -4,6 +4,7 @@ import { Popover, Textarea, h_flex, v_flex } from "gpui-base";
 import { setShared, shared } from "herdr";
 import { TINT } from "./colors.js";
 import { MARK, agentName, ago, current, icon, nothingYet, openPast, ownerOf, press, prOf } from "./data.js";
+import { legible } from "./palette.js";
 import { treeRows } from "./parse.js";
 import { counted } from "./pulls.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
@@ -38,7 +39,7 @@ function menu(self, id, trigger, sections, t) {
 
 function button(self, id, label, what, tip, t, fn, strong = true) {
   const busy = self.doing === what;
-  return press(h_flex().id(id).flex_none().h(26).px(10).gap(6).items_center().rounded(ROUND.control).text_size(TEXT.small).font_medium().whitespace_nowrap().bg(strong ? t.accent + TINT.soft : t.raised).text_color(strong ? t.accent : t.muted).hover(s => s.opacity(0.8)).tooltip(tip),
+  return press(h_flex().id(id).flex_none().h(26).px(10).gap(6).items_center().rounded(ROUND.control).text_size(TEXT.small).font_medium().whitespace_nowrap().bg(strong ? t.accent + TINT.soft : t.raised).text_color(strong ? legible(t.accent, t, t.accent + TINT.medium) : t.muted).hover(s => s.bg(strong ? t.accent + TINT.medium : t.selected)).tooltip(tip),
     (_e, cx) => { if (!self.doing) fn(cx); }).when(busy, el => el.child(icon("spinner", 11, t.accent).spin(900))).child(label);
 }
 
@@ -130,13 +131,13 @@ function compose(self, d, staged, t) {
     { id: "undo", text: "Undo it, keep its changes", tip: `"${last.text}"`, fn: cx => self.undo(cx) },
   ] : []]], any = more.some(([, items]) => items.some(Boolean));
   return v_flex().flex_none().px(10).pt(10).pb(8).gap(7)
-    .child(div().id("commit-box").flex_none().px(9).py(6).rounded(ROUND.control).bg(t.canvas).border_1().border_color(self.writing ? t.accent : t.input).cursor_text().text_size(TEXT.control).line_height("18px").text_color(t.foreground)
+    .child(div().id("commit-box").flex_none().px(9).py(6).rounded(ROUND.control).bg(t.canvas).border_1().border_color(self.writing ? t.accent : t.outline).cursor_text().text_size(TEXT.control).line_height("18px").text_color(t.foreground)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Textarea.new(self.message).w_full()))
     .child(h_flex().h(28).gap(1)
       .child(press(h_flex().id("commit").flex_1().h_full().gap(6).items_center().justify_center().rounded_l(ROUND.control).when(!any, el => el.rounded_r(ROUND.control)).text_size(TEXT.body).font_medium().bg(bg).text_color(fg)
         .tooltip(ready ? `${staged.length ? "Only what is staged" : d.merging ? "Finishes the merge" : "Nothing is staged, so this takes every change"}\nCmd or Ctrl + Enter in the message` : d.files.some(f => f.conflict) ? "Resolve the conflicts first" : d.files.length ? "Write a message first" : "Nothing to commit")
         .when(busy, el => el.child(icon("spinner", 12, t.accent).spin(900))).child(label), (_e, cx) => self.commit(cx)))
-      .when(any, el => el.child(menu(self, "commit-menu", h_flex().id("commit-more").w(28).h(28).flex_none().items_center().justify_center().rounded_r(ROUND.control).cursor_pointer().bg(bg).hover(s => s.opacity(0.85)).tooltip("Other ways to commit").child(icon("chevron-down", 12, fg)), more, t))));
+      .when(any, el => el.child(menu(self, "commit-menu", h_flex().id("commit-more").w(28).h(28).flex_none().items_center().justify_center().rounded_r(ROUND.control).cursor_pointer().bg(bg).hover(s => s.bg(t.selected)).tooltip("Other ways to commit").child(icon("chevron-down", 12, fg)), more, t))));
 }
 
 /** What just happened, or a question before something is taken away. */
@@ -144,10 +145,10 @@ function notice(self, t) {
   const q = self.asking, n = self.note, color = q ? t.warning : n?.bad ? t.negative : t.positive;
   if (!q && !n) return [];
   return [v_flex().flex_none().mx(10).mt(8).p(9).gap(8).rounded(ROUND.control).bg(color + TINT.wash).border_1().border_color(color + TINT.strong).text_size(TEXT.small).line_height("16px")
-    .child(h_flex().gap(6).items_start().child(div().flex_1().min_w(0).max_h(96).overflow_hidden().text_color(q ? t.foreground : color).child(q?.text ?? n.text)).when(!q, el => el.child(small("note-close", "x", "Dismiss", t, cx => { self.note = null; cx.notify(); }).w(16).h(16))))
+    .child(h_flex().gap(6).items_start().child(div().flex_1().min_w(0).max_h(96).overflow_hidden().text_color(q ? t.foreground : legible(color, t, color + TINT.wash)).child(q?.text ?? n.text)).when(!q, el => el.child(small("note-close", "x", "Dismiss", t, cx => { self.note = null; cx.notify(); }).w(16).h(16))))
     .when(Boolean(q), el => el.child(h_flex().gap(6).justify_end()
       .child(button(self, "ask-no", "Cancel", "", "Leave everything as it is", t, cx => { self.asking = null; cx.notify(); }, false))
-      .child(press(h_flex().id("ask-yes").h(26).px(11).items_center().rounded(ROUND.control).font_medium().bg(t.negative).text_color(t.chrome).hover(s => s.opacity(0.85)).child(q?.yes ?? ""), (_e, cx) => q.fn(cx)))))
+      .child(press(h_flex().id("ask-yes").h(26).px(11).items_center().rounded(ROUND.control).font_medium().bg(t.negative).text_color(t.chrome).border_1().border_color(t.negative).hover(s => s.border_color(t.foreground)).child(q?.yes ?? ""), (_e, cx) => q.fn(cx)))))
     .when(Boolean(n?.fix) && !q, el => el.child(h_flex().child(button(self, "fix-conflicts", `Merge and have ${agentName()} fix them`, "merge", `Merges again, leaves the conflicts open, and asks ${agentName()} to resolve them`, t, cx => self.fix(n.fix, cx)))))];
 }
 
