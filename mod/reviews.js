@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props, run, shared, theme } from "herdr";
 import { INK, TINT } from "./colors.js";
-import { EYE, ago, chip, closeX, hostName, icon, newWorktree, openUrl, openWorktree, press, reviews, spaceOf, worktrees } from "./data.js";
+import { EYE, HOSTS, ago, chip, closeX, hostName, icon, newWorktree, openUrl, openWorktree, press, reviews, spaceOf, worktrees } from "./data.js";
 
 const CHECKS = { SUCCESS: ["Checks pass", "done"], FAILURE: ["Checks fail", "blocked"], ERROR: ["Checks fail", "blocked"], PENDING: ["Checks running", "working"], EXPECTED: ["Checks running", "working"] };
 
@@ -24,7 +24,7 @@ export class Reviews {
   row(r, w, t) {
     const checks = CHECKS[r.ci];
     // A fork's branch isn't in this repository, so it can only be read on the code host.
-    return press(h_flex().id(`review-${r.repo}-${r.number}`).mx(8).px(10).py(8).gap(10).items_center().rounded(8).border_1().border_color(r.yours ? t.accent + TINT.line : t.popover).when(Boolean(r.yours), el => el.my(2).bg(t.accent + TINT.soft)).hover(s => s.bg(r.yours ? t.accent + TINT.medium : t.hover)).tooltip(r.fork ? `From a fork: opens on ${hostName(r.repo)}` : w ? "Go to its worktree" : "Check it out in its own worktree"), (_e, cx) => r.fork ? openUrl(cx, r.url) : this.open(r, w))
+    const row = press(h_flex().id(`review-${r.repo}-${r.number}`).flex_1().min_w(0).px(10).py(8).gap(10).items_center().rounded(8).border_1().border_color(r.yours ? t.accent + TINT.line : t.popover).when(Boolean(r.yours), el => el.bg(t.accent + TINT.soft)).hover(s => s.bg(r.yours ? t.accent + TINT.medium : t.hover)).tooltip(r.fork ? `From a fork: opens on ${hostName(r.repo)}` : w ? "Go to its worktree" : "Check it out in its own worktree"), (_e, cx) => r.fork ? openUrl(cx, r.url) : this.open(r, w))
       .child(v_flex().flex_1().min_w(0).gap(3)
         .child(div().truncate().text_size(13).text_color(t.foreground).child(r.title))
         .child(h_flex().gap(8).items_center().text_size(11.5).text_color(t.dim).overflow_hidden()
@@ -34,9 +34,11 @@ export class Reviews {
       .when(Boolean(r.yours), el => el.child(h_flex().flex_none().h(18).px(6).items_center().rounded(5).bg(t.solid).text_size(10.5).font_semibold().text_color(t.solid_foreground).whitespace_nowrap().child("Assigned to you")))
       .when(r.draft, el => el.child(chip("Draft", t.muted, t)))
       .when(Boolean(checks), el => el.child(chip(checks?.[0] ?? "", t[checks?.[1] ?? "dim"], t)))
-      .when(Boolean(w), el => el.child(chip("Checked out", INK.review, t)))
-      .child(press(h_flex().id(`review-web-${r.number}`).flex_none().w(26).h(26).items_center().justify_center().rounded(6).hover(s => s.bg(t.selected)).tooltip(`Open on ${hostName(r.repo)}`)
-        .child(icon("mods/canopy/external.svg", 13, t.dim)), (_e, cx) => { cx.stop_propagation(); openUrl(cx, r.url); }));
+      .when(Boolean(w), el => el.child(chip("Checked out", INK.review, t)));
+    // Beside the row, not on it: the row makes a worktree, this only opens a page.
+    const host = hostName(r.repo), web = press(h_flex().id(`review-web-${r.repo}-${r.number}`).flex_none().w(36).h(36).items_center().justify_center().rounded(8).border_1().border_color(t.input).bg(t.raised).hover(s => s.bg(t.selected)).tooltip(`Open on ${host}`)
+      .child(host === HOSTS.github ? icon("mods/canopy/github.svg", 17, t.foreground) : icon("mods/canopy/external.svg", 15, t.foreground)), (_e, cx) => openUrl(cx, r.url));
+    return h_flex().mx(8).my(r.yours ? 2 : 0).gap(6).items_center().child(row).child(web);
   }
 
   render() {

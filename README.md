@@ -100,7 +100,7 @@ Click one to go there. On it are small icons for its ticket, pull request, dev s
 | A green server icon | this worktree's app is running |
 | A dashed card | your open pull request without a worktree here. A click checks it out |
 
-**Reviews**, at the right, lists teammates' pull requests that wait for a review, those that ask you by name first. A click checks one out. Work that isn't yours is silver, with an eye and its author's name, and committing and pushing are off there.
+**Reviews**, at the right, lists teammates' pull requests that wait for a review, those that ask you by name first. A click checks one out, and the GitHub button beside it opens it in the browser. Work that isn't yours is silver, with an eye and its author's name, and committing and pushing are off there.
 
 **On hold**, the hand between it and `+ New Worktree`, is there when a worktree can't move on or you stopped working on it:
 
