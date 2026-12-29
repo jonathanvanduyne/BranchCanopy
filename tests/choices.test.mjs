@@ -9,21 +9,21 @@ const ids = more => choices({ ...all, ...more }).map(c => c.id);
 
 test("the menu has what there is, and On hold always", () => {
   assert.deepEqual(ids({}), ["tests", "hold"]);
-  assert.deepEqual(ids({ tickets: [["AB-1", null], ["AB-2", null]], pr, stack: ["Stopped", "dim"] }), ["ticket-AB-1", "ticket-AB-2", "pull", "stack", "tests", "hold"]);
+  assert.deepEqual(ids({ tickets: [["AB-1", null], ["AB-2", null]], pr, stack: ["Stopped", "neutral"] }), ["ticket-AB-1", "ticket-AB-2", "pull", "stack", "tests", "hold"]);
   assert.deepEqual(ids({ on: [], tickets: [["AB-1", null]], pr }), ["hold"]);
 });
 test("it says in words what a row does and how things stand", () => {
-  const [ticket, pull, stack, tests] = choices({ ...all, tickets: [["AB-1", { status: "In Progress", summary: "Sort" }]], pr, stack: ["Running", "done"], tests: { state: "failed", failed: 3, passed: 1, stamp: "a" }, stamp: "a", ticketUrl: k => `t/${k}` });
+  const [ticket, pull, stack, tests] = choices({ ...all, tickets: [["AB-1", { status: "In Progress", summary: "Sort" }]], pr, stack: ["Running", "positive"], tests: { state: "failed", failed: 3, passed: 1, stamp: "a" }, stamp: "a", ticketUrl: k => `t/${k}` });
   assert.deepEqual([ticket.title, ticket.about, ticket.url], ["Open AB-1 in Jira", "In Progress  ·  Sort", "t/AB-1"]);
   assert.equal(pull.title, "See pull request #7 on GitHub"); assert.match(pull.about, /Sort the list$/);
-  assert.deepEqual([stack.title, stack.tone], ["Your app is running", "done"]);
-  assert.deepEqual([tests.title, tests.about, tests.tone], ["See the tests", "3 tests failed", "blocked"]);
+  assert.deepEqual([stack.title, stack.tone], ["Your app is running", "positive"]);
+  assert.deepEqual([tests.title, tests.about, tests.tone], ["See the tests", "3 tests failed", "negative"]);
   for (const c of choices({ ...all })) assert.ok(c.title && c.about);
 });
 test("the dots tell the most pressing thing, and nothing when all is quiet", () => {
-  const failed = { state: "failed", failed: 1, stamp: "a" }, stack = ["Running", "done"];
-  assert.deepEqual(hint({ on: CARD_ICONS, stack, tests: failed, stamp: "a" }), ["blocked", "Tests: 1 test failed"]);
-  assert.deepEqual(hint({ on: CARD_ICONS, stack, tests: failed, stamp: "changed since" }), ["done", "Dev stack: Running"]);
-  assert.equal(hint({ on: CARD_ICONS, stack: ["Stopped", "dim"] }), null);
+  const failed = { state: "failed", failed: 1, stamp: "a" }, stack = ["Running", "positive"];
+  assert.deepEqual(hint({ on: CARD_ICONS, stack, tests: failed, stamp: "a" }), ["negative", "Tests: 1 test failed"]);
+  assert.deepEqual(hint({ on: CARD_ICONS, stack, tests: failed, stamp: "changed since" }), ["positive", "Dev stack: Running"]);
+  assert.equal(hint({ on: CARD_ICONS, stack: ["Stopped", "neutral"] }), null);
   assert.equal(hint({ on: ["pull"], stack, tests: failed, stamp: "a" }), null);
 });

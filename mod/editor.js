@@ -3,12 +3,14 @@
 // lacks (it has no colors for TypeScript and JSX). Both stand still at full height; what moves is the box around them.
 import { div } from "gpui-kit";
 import { Editor, EditorState, h_flex } from "gpui-base";
-import { settings, theme } from "herdr";
+import { settings } from "herdr";
 import { INK, RAINBOW, TINT } from "./colors.js";
 import { PAD, TAB, carry, drawable, tabbed } from "./columns.js";
 import { mono, prefers, zoomed } from "./data.js";
 import { indentOf, stepOf } from "./indent.js";
+import { ROUND } from "./sizes.js";
 import { colors, editorSyntax, highlightJob, highlightStep, renderLine } from "./syntax.js";
+import { theme } from "./theme.js";
 
 const BAR = 10;
 /** What Herdr's own editor calls a language of ours, where a file's ending doesn't tell it. */
@@ -144,7 +146,7 @@ export class CodeEditor {
         if (p < at || p > at + size) { this[axis] = (p - size / 2) / room * most[axis]; this.move(0, 0); }
         this.drag = { axis, from: e.position[axis], at: this[axis], per: most[axis] / room / (settings().zoom || 1) };
         cx.notify();
-      }), div().absolute().rounded(3).bg((on ? t.muted : t.dim) + (on ? TINT.bar : TINT.line)).hover(s => s.bg(t.muted + TINT.bar)), at, size));
+      }), div().absolute().rounded(ROUND.hair).bg((on ? t.muted : t.dim) + (on ? TINT.bar : TINT.line)).hover(s => s.bg(t.muted + TINT.bar)), at, size));
     };
     if (most.y) bar("editor-down", this.drag?.axis === "y", h, tall, "y", div().top(0).right(0).w(BAR).h(h), (el, th, at, size) => el.child(th.left(2).w(6).top(at).h(size)));
     if (most.x) bar("editor-across", this.drag?.axis === "x", w, wide, "x", div().left(this.gutter(m)).bottom(0).h(BAR).w(w), (el, th, at, size) => el.child(th.top(2).h(6).left(at).w(size)));

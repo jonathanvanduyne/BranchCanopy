@@ -1,16 +1,20 @@
 // The code island's right half: the picked file, open for editing, its diff against the last commit, or its history.
 import { div } from "gpui-kit";
 import { Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
-import { checking, notify, readTextFile, setShared, shared, theme, window, writeTextFile } from "herdr";
+import { checking, notify, readTextFile, setShared, shared, window, writeTextFile } from "herdr";
+import { button } from "./button.js";
+import { chip } from "./chip.js";
 import { INK, RAINBOW, TINT } from "./colors.js";
-import { MARK, ago, chip, current, drafts, frameColor, icon, keepDraft, mono, onMac, openFile, openSetup, openUrl, opened, prefers, press, report, setupColor, tool } from "./data.js";
-import { CodeEditor } from "./editor.js";
+import { MARK, ago, current, drafts, frameColor, icon, keepDraft, mono, onMac, openFile, openSetup, openUrl, opened, prefers, press, report, setupColor, tool } from "./data.js";
 import { EDITORS } from "./defaults.js";
+import { CodeEditor } from "./editor.js";
 import { git } from "./git.js";
 import { indentOf, stepOf } from "./indent.js";
 import { LOG, diffRows, parseBlame, parseLog } from "./parse.js";
+import { ROUND, TEXT, circle } from "./sizes.js";
 import { progress, ready, steps } from "./start.js";
 import { colors, firstLineOf, highlightJob, highlightStep, langOf, renderLine } from "./syntax.js";
+import { theme } from "./theme.js";
 
 const MAX_CHARS = 400000, MAX_ROWS = 4000, MAX_COMMITS = 300;
 /** "3d ago", and the date of what is older than a month. */
@@ -143,11 +147,11 @@ export class Viewer {
 
   /** Over the text when it can't just be saved: what happened, and what to do about it. */
   bar(t) {
-    const line = (color, words, ...buttons) => h_flex().flex_none().flex_wrap().px(14).py(6).gap(8).items_center().bg(color + TINT.soft).text_size(12).text_color(t.foreground)
-      .child(div().flex_1().min_w(130).child(words)).children(buttons.map(([id, label, fn]) => press(h_flex().id(id).flex_none().h(22).px(9).items_center().rounded(6).text_size(11.5).bg(t.raised).hover(s => s.bg(t.hover)).child(label), fn)));
-    if (this.outside) return line(t.working, this.outside.text === null ? "This file was deleted while you were editing it" : "This file changed on disk while you were editing it",
+    const line = (color, words, ...buttons) => h_flex().flex_none().flex_wrap().px(14).py(6).gap(8).items_center().bg(color + TINT.soft).text_size(TEXT.body).text_color(t.foreground)
+      .child(div().flex_1().min_w(130).child(words)).children(buttons.map(([id, label, fn]) => press(h_flex().id(id).flex_none().h(22).px(9).items_center().rounded(ROUND.item).text_size(TEXT.small).bg(t.raised).hover(s => s.bg(t.hover)).child(label), fn)));
+    if (this.outside) return line(t.warning, this.outside.text === null ? "This file was deleted while you were editing it" : "This file changed on disk while you were editing it",
       ...(this.outside.text === null ? [] : [["outside-load", "Drop my edits", (_e, cx) => this.load(this.outside.text, cx)]]), ["outside-keep", "Save mine over it", (_e, cx) => this.save(cx, true)]);
-    if (this.failed) return line(t.blocked, `Not saved: ${this.failed}`);
+    if (this.failed) return line(t.negative, `Not saved: ${this.failed}`);
     return this.locked ? line(t.dim, "Too long to edit here: only the start is shown") : null;
   }
 
@@ -242,7 +246,7 @@ export class Viewer {
 
   /** The quiet line under a file. Always there, so that the text doesn't jump. */
   byline(open, root, t) {
-    const a = this.author, row = h_flex().id("viewer-blame").flex_none().h(24).px(14).gap(6).items_center().border_t(1).border_color(t.input).text_size(11).text_color(t.dim);
+    const a = this.author, row = h_flex().id("viewer-blame").flex_none().h(24).px(14).gap(6).items_center().border_t(1).border_color(t.input).text_size(TEXT.note).text_color(t.dim);
     if (!a) return row;
     return press(row.hover(s => s.text_color(t.muted)).tooltip("Who last changed this line. Click to see that change."), () => { this.wanted = a.sha; openFile(root, open.path, "history"); })
       .child(icon("clock", 11, t.dim)).child(div().flex_none().child(`${a.who}, ${when(a.at)}`)).child(div().min_w(0).truncate().child(`·  ${a.text}`));
@@ -255,17 +259,17 @@ export class Viewer {
       const c = this.commit;
       return v_flex().flex_1().min_h(0)
         .child(h_flex().flex_none().h(row).pl(8).pr(10).gap(8).items_center().border_b(1).border_color(t.input)
-          .child(press(h_flex().id("history-back").flex_none().size(26).items_center().justify_center().rounded(6).hover(s => s.bg(t.hover)).tooltip("All changes to this file").child(icon("chevron-left", 14, t.muted)), () => { this.commit = null; this.rows = null; this.list.scroll_to_item(0); }))
-          .child(v_flex().flex_1().min_w(0).child(div().truncate().text_size(12.5).child(c.text)).child(div().truncate().text_size(11).text_color(t.dim).child(`${c.who}, ${when(c.at)}  ·  ${c.sha.slice(0, 7)}`)))
-          .child(press(h_flex().id("history-pull").flex_none().h(24).px(9).gap(6).items_center().rounded(6).text_size(11.5).bg(t.raised).hover(s => s.bg(t.hover)).tooltip("Opens the pull request that brought this in").child(this.asking ? icon("spinner", 12, t.dim).spin(900) : icon("git-branch", 12, INK.pull)).child("Pull request"), (_e, cx) => this.pull(c, cx))))
+          .child(press(h_flex().id("history-back").flex_none().size(26).items_center().justify_center().rounded(ROUND.item).hover(s => s.bg(t.hover)).tooltip("All changes to this file").child(icon("chevron-left", 14, t.muted)), () => { this.commit = null; this.rows = null; this.list.scroll_to_item(0); }))
+          .child(v_flex().flex_1().min_w(0).child(div().truncate().text_size(TEXT.control).child(c.text)).child(div().truncate().text_size(TEXT.note).text_color(t.dim).child(`${c.who}, ${when(c.at)}  ·  ${c.sha.slice(0, 7)}`)))
+          .child(press(h_flex().id("history-pull").flex_none().h(24).px(9).gap(6).items_center().rounded(ROUND.item).text_size(TEXT.small).bg(t.raised).hover(s => s.bg(t.hover)).tooltip("Opens the pull request that brought this in").child(this.asking ? icon("spinner", 12, t.dim).spin(900) : icon("git-branch", 12, INK.pull)).child("Pull request"), (_e, cx) => this.pull(c, cx))))
         .child(this.rows ? this.lines(t) : this.empty(t, this.said, c.path));
     }
     return div().flex_1().min_h(0).relative()
       .child(v_virtual_list("viewer-past", list.length, row, i => list[i].sha, range => list.slice(range.start, range.end).map(c =>
         h_flex().w_full().h(row).px(14).gap(10).items_center().cursor_pointer().hover(s => s.bg(t.hover))
-          .child(div().w(7).h(7).flex_none().rounded(4).bg(INK.pull))
-          .child(v_flex().flex_1().min_w(0).child(div().truncate().text_size(12.5).child(c.text)).child(div().truncate().text_size(11).text_color(t.dim).child(c.who)))
-          .child(div().flex_none().text_size(11).text_color(t.dim).child(when(c.at)))))
+          .child(div().w(7).h(7).flex_none().rounded(circle(7)).bg(INK.pull))
+          .child(v_flex().flex_1().min_w(0).child(div().truncate().text_size(TEXT.control).child(c.text)).child(div().truncate().text_size(TEXT.note).text_color(t.dim).child(c.who)))
+          .child(div().flex_none().text_size(TEXT.note).text_color(t.dim).child(when(c.at)))))
         .on_item_click((sha, cx) => { const c = this.past?.find(c => c.sha === sha); if (c) this.look(c, cx); }).size_full().track_scroll(this.list))
       .child(Scrollbar.vertical("viewer-past").viewport_from_layout().absolute().inset_0());
   }
@@ -295,29 +299,29 @@ export class Viewer {
 
   empty(t, title, body) {
     return v_flex().flex_1().min_h(0).items_center().justify_center().gap(6).px(24).text_center()
-      .child(icon("file-text", 26, t.input)).child(div().text_size(13).text_color(t.muted).child(title)).child(div().text_size(12).text_color(t.dim).child(body));
+      .child(icon("file-text", 26, t.input)).child(div().text_size(TEXT.lead).text_color(t.muted).child(title)).child(div().text_size(TEXT.body).text_color(t.dim).child(body));
   }
 
   /** Nothing is chosen yet, or something is missing: the steps that lead to a first task. */
   guide(t) {
     const now = shared("canopy.setup"), all = steps(now, shared("canopy.config")), fit = ready(now);
-    const link = (id, words) => press(div().id(id).text_size(12).text_color(t.accent).hover(s => s.opacity(0.8)).child(words), openSetup);
+    const link = (id, words) => press(div().id(id).text_size(TEXT.body).text_color(t.accent).hover(s => s.opacity(0.8)).child(words), openSetup);
     if (fit) return v_flex().flex_1().min_h(0).items_center().justify_center().gap(6).px(24).text_center()
-      .child(icon("circle-check", 26, t.done)).child(div().text_size(14).font_semibold().child("Ready to work"))
-      .child(div().max_w(340).text_size(12.5).line_height("18px").text_color(t.muted).child("Choose a card at the top. Its files, chat, ticket and pull request open here."))
+      .child(icon("circle-check", 26, t.positive)).child(div().text_size(TEXT.title).font_semibold().child("Ready to work"))
+      .child(div().max_w(340).text_size(TEXT.control).line_height("18px").text_color(t.muted).child("Choose a card at the top. Its files, chat, ticket and pull request open here."))
       .when(all.at(-1).state !== "done", el => el.child(link("guide-tickets", "Connect your tickets (optional)")));
-    const mark = s => s.state === "done" ? h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(11).bg(t.done + TINT.soft).child(icon("check", 13, t.done))
+    const mark = s => s.state === "done" ? h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(circle(22)).bg(t.positive + TINT.soft).child(icon("check", 13, t.positive))
       : s.state === "checking" && !this.unsure ? h_flex().flex_none().w(22).h(22).items_center().justify_center().child(icon("spinner", 13, t.dim).spin(900))
-      : h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(11).bg(setupColor(t) + TINT.soft).text_size(12).font_semibold().text_color(setupColor(t)).child(String(all.indexOf(s) + 1));
+      : h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(circle(22)).bg(setupColor(t) + TINT.soft).text_size(TEXT.body).font_semibold().text_color(setupColor(t)).child(String(all.indexOf(s) + 1));
     return v_flex().id("guide").flex_1().min_h(0).overflow_y_scroll().items_center().justify_center().p(24)
       .child(v_flex().w_full().max_w(400).gap(18)
-        .child(v_flex().gap(4).child(div().text_size(16).font_semibold().child("Get started"))
-          .child(div().text_size(12.5).line_height("18px").text_color(t.muted).child(this.unsure && !now ? "What is signed in couldn't be checked. The setup shows why." : "BranchCanopy gives each branch its own files, chat, ticket and pull request.")))
+        .child(v_flex().gap(4).child(div().text_size(TEXT.heading).font_semibold().child("Get started"))
+          .child(div().text_size(TEXT.control).line_height("18px").text_color(t.muted).child(this.unsure && !now ? "What is signed in couldn't be checked. The setup shows why." : "BranchCanopy gives each branch its own files, chat, ticket and pull request.")))
         .children(all.map(s => h_flex().items_start().gap(12).child(mark(s))
           .child(v_flex().flex_1().min_w(0).gap(4)
-            .child(h_flex().min_h(22).gap(8).items_center().child(div().min_w(0).text_size(13).font_medium().text_color(s.state === "next" ? t.foreground : t.muted).child(s.title)).when(Boolean(s.optional), el => el.child(chip("Optional", t.dim, t))))
-            .when(s.state === "next", el => el.child(div().text_size(12).line_height("17px").text_color(t.muted).child(s.about))
-              .child(h_flex().pt(4).child(press(h_flex().id(`guide-${s.id}`).flex_none().h(30).px(14).items_center().rounded(8).bg(t.solid).text_color(t.solid_foreground).text_size(12.5).font_medium().hover(s => s.opacity(0.85)).child(s.action), openSetup)))))))
+            .child(h_flex().min_h(22).gap(8).items_center().child(div().min_w(0).text_size(TEXT.lead).font_medium().text_color(s.state === "next" ? t.foreground : t.muted).child(s.title)).when(Boolean(s.optional), el => el.child(chip("Optional", t.dim, t))))
+            .when(s.state === "next", el => el.child(div().text_size(TEXT.body).line_height("17px").text_color(t.muted).child(s.about))
+              .child(h_flex().pt(4).child(button(`guide-${s.id}`, s.action, "main", t, openSetup)))))))
         .when(this.unsure && !now, el => el.child(link("guide-setup", "Open the setup"))));
   }
 
@@ -336,28 +340,28 @@ export class Viewer {
 
   render() {
     const t = theme(), repo = shared("canopy.git"), open = repo && opened(repo.root), f = open && repo.files.find(f => f.path === open.path);
-    const root = v_flex().id("canopy-viewer").size_full().min_h(0).overflow_hidden().border_t(2).border_r(2).border_b(2).rounded_tr(10).rounded_br(10).border_color(frameColor(t)).text_color(t.foreground)
+    const root = v_flex().id("canopy-viewer").size_full().min_h(0).overflow_hidden().border_t(2).border_r(2).border_b(2).rounded_tr(ROUND.card).rounded_br(ROUND.card).border_color(frameColor(t)).text_color(t.foreground)
       .track_focus(this.keys).on_key_down((e, cx) => { if (e.keystroke === "cmd-s" || e.keystroke === "ctrl-s") { this.save(cx); cx.stop_propagation(); cx.notify(); } });
     if (this.guiding) return root.child(this.guide(t));
     if (!open) return root.child(this.empty(t, "No file open", "Pick a file, a search result or a change on the left"));
     const editor = prefers("editor") === "other" ? "your editor" : EDITORS[prefers("editor")] ?? "your editor";
     const at = open.path.lastIndexOf("/"), bar = this.full && this.bar(t);
-    const mode = (id, label) => press(h_flex().id(`mode-${id}`).h(20).px(9).items_center().rounded(5).text_size(11.5).bg(open.mode === id ? t.selected : t.canvas).text_color(open.mode === id ? t.foreground : t.dim)
+    const mode = (id, label) => press(h_flex().id(`mode-${id}`).h(20).px(9).items_center().rounded(ROUND.chip).text_size(TEXT.small).bg(open.mode === id ? t.selected : t.canvas).text_color(open.mode === id ? t.foreground : t.dim)
       .hover(s => s.text_color(t.foreground)).child(label), () => openFile(repo.root, open.path, id));
     return root
-      .child(h_flex().flex_none().h(38).pl(14).pr(8).gap(8).items_center().border_b(1).border_color(t.input).text_size(12.5)
+      .child(h_flex().flex_none().h(38).pl(14).pr(8).gap(8).items_center().border_b(1).border_color(t.input).text_size(TEXT.control)
         .child(icon("mods/files/file.svg", 14, f ? t[MARK[f.status]] : t.dim))
         .child(div().flex_none().max_w(320).truncate().font_medium().child(open.path.slice(at + 1)))
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(open.path.slice(0, Math.max(0, at))))
-        .when(Boolean(f?.add), el => el.child(chip(`+${f.add}`, t.done, t))).when(Boolean(f?.del), el => el.child(chip(`−${f.del}`, t.blocked, t)))
-        .when(this.unsaved, el => el.child(press(h_flex().id("viewer-save").flex_none().h(24).px(8).gap(6).items_center().rounded(6).text_size(11.5).bg(t.solid).text_color(t.solid_foreground).hover(s => s.opacity(0.85))
+        .child(div().flex_1().min_w(0).truncate().text_size(TEXT.small).text_color(t.dim).child(open.path.slice(0, Math.max(0, at))))
+        .when(Boolean(f?.add), el => el.child(chip(`+${f.add}`, t.positive, t))).when(Boolean(f?.del), el => el.child(chip(`−${f.del}`, t.negative, t)))
+        .when(this.unsaved, el => el.child(press(h_flex().id("viewer-save").flex_none().h(24).px(8).gap(6).items_center().rounded(ROUND.item).text_size(TEXT.small).bg(t.solid).text_color(t.solid_foreground).hover(s => s.opacity(0.85))
           .tooltip("Save this file").child(this.saving ? "Saving…" : "Save").child(div().opacity(0.7).child(onMac() ? "⌘S" : "Ctrl+S")), (_e, cx) => this.save(cx))))
-        .when(f?.status !== "D", el => el.child(press(h_flex().id("viewer-elsewhere").flex_none().h(24).px(8).gap(6).items_center().rounded(6).text_size(11.5).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+        .when(f?.status !== "D", el => el.child(press(h_flex().id("viewer-elsewhere").flex_none().h(24).px(8).gap(6).items_center().rounded(ROUND.item).text_size(TEXT.small).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
           .tooltip(this.unsaved ? `Opens the saved file in ${editor}. Your unsaved edits stay here.` : `Open in ${editor}, at the same line`).child(icon("mods/canopy/external.svg", 12, t.dim)).child(this.starting ? "Opening…" : `Open in ${editor}`), (_e, cx) => this.elsewhere(open, repo.root, cx))))
-        .child(h_flex().flex_none().p(2).gap(2).rounded(7).bg(t.canvas).child(mode("file", "File")).when(Boolean(f) || open.mode === "diff", el => el.child(mode("diff", "Diff"))).child(mode("history", "History"))))
+        .child(h_flex().flex_none().p(2).gap(2).rounded(ROUND.control).bg(t.canvas).child(mode("file", "File")).when(Boolean(f) || open.mode === "diff", el => el.child(mode("diff", "Diff"))).child(mode("history", "History"))))
       .when(Boolean(bar), el => el.child(bar))
       .child(this.note ? this.empty(t, this.note, open.path) : this.full ? this.editor.render(t) : this.past ? this.commits(t) : this.rows ? this.lines(t) : div())
       .when(Boolean(this.full) && !this.locked, el => el.child(this.byline(open, repo.root, t)))
-      .when(open.mode === "diff" && this.cut && !this.note, el => el.child(div().flex_none().px(14).py(5).text_size(11.5).text_color(t.dim).child(`Only the first ${MAX_ROWS} lines are shown`)));
+      .when(open.mode === "diff" && this.cut && !this.note, el => el.child(div().flex_none().px(14).py(5).text_size(TEXT.small).text_color(t.dim).child(`Only the first ${MAX_ROWS} lines are shown`)));
   }
 }

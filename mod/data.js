@@ -1,8 +1,7 @@
 // What the parts of BranchCanopy share: which worktree is shown, its color, its pull request, and small drawing helpers.
 import { svg } from "gpui-kit";
-import { Popover, h_flex, v_flex } from "gpui-base";
-import { appHome, exec, notify, openOverlay, panes, readTextFile, run, settings, setShared, shared, spaces, window, writeTextFile } from "herdr";
-import { INK, TINT, themeOf } from "./colors.js";
+import { appHome, exec, notify, openOverlay, panes, readTextFile, run, setShared, settings, shared, spaces, window, writeTextFile } from "herdr";
+import { INK, themeOf } from "./colors.js";
 import { DEFAULTS, NOTE_FONTS } from "./defaults.js";
 import { withError } from "./mistakes.js";
 import { themeWith, worktreeColors } from "./palette.js";
@@ -237,24 +236,9 @@ export function keepDraft(full, draft) {
 
 export const zoomed = size => ({ w: size.width / (settings().zoom || 1), h: size.height / (settings().zoom || 1) });
 
-export const chip = (text, color, t) => h_flex().flex_none().h(18).px(6).items_center().rounded(5).bg(color + TINT.soft).text_size(10.5).text_color(color).whitespace_nowrap().child(text);
 /** A clickable that never starts a window drag or a text selection, and does nothing while a worktree is being opened or removed. */
 export const press = (el, fn) => el.cursor_pointer().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((e, cx) => { if (busy()) return; fn(e, cx); cx.notify(); });
 /** Icons come from the shipped window chrome mod. */
 export const icon = (name, size, color) => svg(name.includes("/") ? name : `mods/workspace-chrome/${name}.svg`).size(size).flex_none().text_color(color);
-/** Every × looks the same: quiet, and red under the pointer. The icon has no color of its own, so it follows the button's. */
-export const closeX = (id, size, tip, t, fn) => press(h_flex().id(id).flex_none().w(size).h(size).items_center().justify_center().rounded(Math.round(size / 4)).text_color(t.dim).hover(s => s.bg(t.blocked + TINT.strong).text_color(t.blocked)).tooltip(tip)
-  .child(svg("mods/workspace-chrome/x.svg").size(Math.round(size * 0.55)).flex_none()), (e, cx) => { cx.stop_propagation(); fn(e, cx); });
-/** A dialog's button. */
-export const button = (id, text, bg, fg, line, fn) => press(h_flex().id(id).flex_none().h(30).px(14).items_center().rounded(8).text_size(12.5).font_medium().bg(bg).text_color(fg).border_1().border_color(line).hover(s => s.opacity(0.85)).child(text), fn);
-/** A dialog's lesser actions, left of its main one: a single one is a button, more go into a menu. Each is { id, text, fn, danger? }. */
-export function otherOptions(id, actions, open, onOpen, t) {
-  if (actions.length < 2) return h_flex().children(actions.map(a => button(a.id, a.text, a.danger ? t.chrome : t.raised, a.danger ? t.blocked : t.foreground, a.danger ? t.blocked + TINT.heavy : t.input, a.fn)));
-  return Popover.new(id).anchor("bottom_left").open(open).on_open_change(onOpen)
-    .trigger(h_flex().id(`${id}-open`).flex_none().h(30).px(10).gap(6).items_center().rounded(8).text_size(12.5).text_color(open ? t.foreground : t.muted).bg(open ? t.selected : t.chrome).cursor_pointer().hover(s => s.bg(t.selected).text_color(t.foreground))
-      .child("Other options").child(icon("chevron-down", 12, t.dim)))
-    .content(v_flex().min_w(180).p(4).gap(2).rounded(8).bg(t.popover).border_1().border_color(t.border).shadow_lg().text_size(12.5)
-      .children(actions.map(a => press(h_flex().id(a.id).h(28).px(10).items_center().rounded(6).text_color(a.danger ? t.blocked : t.foreground).hover(s => s.bg(a.danger ? t.blocked + TINT.soft : t.selected)).child(a.text), (e, cx) => { onOpen(false, cx); a.fn(e, cx); }))));
-}
-export const MARK = { A: "done", M: "working", D: "blocked", U: "blocked" }; // git status letter -> theme color
+export const MARK = { A: "positive", M: "warning", D: "negative", U: "negative" }; // git status letter -> theme color
 export const mono = () => settings().font_family ?? "JetBrains Mono";

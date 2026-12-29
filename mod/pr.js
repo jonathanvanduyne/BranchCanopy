@@ -1,8 +1,14 @@
 // The dialog that opens a pull request: its title and text drafted from the commits, the ticket and the repo's template.
 import { div } from "gpui-kit";
-import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, notify, props, setShared, theme } from "herdr";
+import { InputState, TextareaState, h_flex, v_flex } from "gpui-base";
+import { checking, closeOverlay, notify, props, setShared } from "herdr";
+import { button } from "./button.js";
 import { icon, press, ticketOf, worktrees } from "./data.js";
+import { area, field } from "./field.js";
+import { looking, wrong } from "./notice.js";
+import { TEXT } from "./sizes.js";
+import { theme } from "./theme.js";
+import { tick } from "./toggle.js";
 import { branchTool } from "./work.js";
 
 export class Pull {
@@ -47,25 +53,22 @@ export class Pull {
 
   render() {
     const t = theme(), d = this.draft, ready = this.ready;
-    const field = (id, on, el, input) => el.id(id).px(10).rounded(8).bg(t.background).border_1().border_color(on ? t.accent : t.input).text_size(12.5).text_color(t.foreground).cursor_text().child(input);
-    const button = (id, text, main, on, fn) => press(h_flex().id(id).flex_none().h(30).px(14).gap(7).items_center().rounded(8).text_size(12.5).font_medium().bg(main ? on ? t.solid : t.raised : t.popover)
-      .text_color(main ? on ? t.solid_foreground : t.dim : t.muted).hover(s => s.opacity(0.85)).child(text), fn);
     const say = !d ? null : !d.commits ? `This branch has no commits that ${d.base} doesn't have.` : d.dirty ? `${d.dirty} uncommitted ${d.dirty === 1 ? "file" : "files"} won't be in it. Commit first if they belong.` : null;
-    return v_flex().id("canopy-pr").track_focus(this.handle).size_full().p(18).gap(10).bg(t.popover).text_size(13).text_color(t.foreground)
+    return v_flex().id("canopy-pr").track_focus(this.handle).size_full().p(18).gap(10).bg(t.popover).text_size(TEXT.lead).text_color(t.foreground)
       .on_key_down((e, _cx) => { if (e.key === "escape") this.close(); })
-      .child(h_flex().flex_none().gap(8).items_center().child(icon("mods/canopy/pull-request.svg", 16, t.accent)).child(div().flex_none().text_size(14).font_semibold().child("Open a pull request")).child(div().flex_1())
-        .when(Boolean(d), el => el.child(div().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(`${d.branch} into ${d.base}`))))
-      .when(!d && !this.error, el => el.child(h_flex().gap(8).items_center().text_size(12.5).text_color(t.dim).child(icon("spinner", 14, t.accent).spin(900)).child("Reading the commits and the template…")))
+      .child(h_flex().flex_none().gap(8).items_center().child(icon("mods/canopy/pull-request.svg", 16, t.accent)).child(div().flex_none().text_size(TEXT.title).font_semibold().child("Open a pull request")).child(div().flex_1())
+        .when(Boolean(d), el => el.child(div().min_w(0).truncate().text_size(TEXT.small).text_color(t.dim).child(`${d.branch} into ${d.base}`))))
+      .when(!d && !this.error, el => el.child(looking("Reading the commits and the template…", t)))
       .when(Boolean(d), el => el
-        .child(field("pr-title", this.titling, div().flex_none().h(34), Input.new(this.title).h_full()))
-        .child(field("pr-body", this.writing, div().flex_1().min_h(0).py(8), Textarea.new(this.body).size_full())))
-      .when(Boolean(say), el => el.child(div().flex_none().text_size(12).text_color(t.working).child(say)))
-      .when(Boolean(this.error), el => el.child(div().flex_none().max_h(54).overflow_hidden().text_size(12).text_color(t.blocked).child(this.error)))
+        .child(field("pr-title", this.title, this.titling, t))
+        .child(area("pr-body", this.body, this.writing, t).flex_1().min_h(0)))
+      .when(Boolean(say), el => el.child(div().flex_none().text_size(TEXT.body).text_color(t.warning).child(say)))
+      .when(Boolean(this.error), el => el.child(wrong(this.error ?? "", t)))
       .child(h_flex().flex_none().gap(8).items_center()
-        .child(press(h_flex().id("pr-draft").gap(8).items_center().text_size(12.5).text_color(t.muted), () => { this.asDraft = !this.asDraft; })
-          .child(h_flex().w(16).h(16).items_center().justify_center().rounded(4).border_1().border_color(this.asDraft ? t.accent : t.dim).when(this.asDraft, el => el.bg(t.accent).child(icon("check", 11, t.chrome)))).child("As a draft"))
+        .child(press(h_flex().id("pr-draft").gap(8).items_center().text_size(TEXT.control).text_color(t.muted), () => { this.asDraft = !this.asDraft; })
+          .child(tick(this.asDraft, t.accent, t)).child("As a draft"))
         .child(div().flex_1())
-        .child(button("pr-cancel", "Cancel", false, true, () => this.close()))
-        .child(button("pr-create", this.working ? "Pushing and opening…" : "Push and open", true, ready, (_e, cx) => this.create(cx))));
+        .child(button("pr-cancel", "Cancel", "quiet", t, () => this.close()))
+        .child(button("pr-create", this.working ? "Pushing and opening…" : "Push and open", "main", t, (_e, cx) => this.create(cx), { on: ready, busy: this.working })));
   }
 }

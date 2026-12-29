@@ -2,11 +2,15 @@
 // By mouse, or with the arrows and Enter, or by the number of a row.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, notify, props, theme } from "herdr";
+import { checking, closeOverlay, notify, props } from "herdr";
+import { dot } from "./chip.js";
 import { choices } from "./choices.js";
 import { INK, TINT } from "./colors.js";
-import { colorOf, hold, hostName, icon, openStack, openTests, openUrl, prefers, press, prOf, stackOf, testsOf, ticketOf, ticketUrl, trackerName, worktrees, zoomed } from "./data.js";
+import { colorOf, hold, hostName, openStack, openTests, openUrl, prOf, prefers, press, stackOf, testsOf, ticketOf, ticketUrl, trackerName, worktrees, zoomed } from "./data.js";
+import { tile } from "./row.js";
+import { ROUND, TEXT } from "./sizes.js";
 import { stackState, stackTab } from "./stack.js";
+import { theme } from "./theme.js";
 
 const HEADER = 49 /* layout.json's strip */, WIDTH = 336, ROW = 54, SPARE = 24 /* of the menu, always behind the header: its spring may swing past */;
 const OUT = 160; // how long it takes to go
@@ -57,11 +61,11 @@ export class Menu {
 
   row(r, i, color, t) {
     const tone = r.tone === "hold" ? INK.hold : r.tone ? t[r.tone] : color, fill = r.tone === "hold" ? INK.holdFill : tone + TINT.soft, on = this.at === i, here = this.shown > i;
-    return press(h_flex().id(`menu-${r.id}`).relative().h(ROW).px(8).gap(12).items_center().rounded(10).left(here ? 0 : -18).opacity(here ? 1 : 0).transition("left", { duration: 180, easing: "ease-out" })
+    return press(h_flex().id(`menu-${r.id}`).relative().h(ROW).px(8).gap(12).items_center().rounded(ROUND.card).left(here ? 0 : -18).opacity(here ? 1 : 0).transition("left", { duration: 180, easing: "ease-out" })
       .when(on, el => el.bg(fill)).hover(s => s.bg(fill)), (_e, cx) => this.pick(r, cx))
-      .child(h_flex().flex_none().w(36).h(36).items_center().justify_center().rounded(10).bg(fill).border_1().border_color(r.tone === "hold" ? INK.holdLine : tone + TINT.line).child(icon(r.icon, 17, tone)))
-      .child(v_flex().flex_1().min_w(0).gap(1).child(div().truncate().text_size(13).font_semibold().text_color(t.foreground).child(r.title)).child(div().truncate().text_size(11.5).text_color(t.muted).child(r.about)))
-      .child(h_flex().flex_none().w(18).h(18).items_center().justify_center().rounded(5).border_1().border_color(t.input).text_size(10.5).text_color(t.dim).child(String(i + 1)));
+      .child(tile(r.icon, tone, { size: 36, fill, line: r.tone === "hold" ? INK.holdLine : tone + TINT.line }))
+      .child(v_flex().flex_1().min_w(0).gap(1).child(div().truncate().text_size(TEXT.lead).font_semibold().text_color(t.foreground).child(r.title)).child(div().truncate().text_size(TEXT.small).text_color(t.muted).child(r.about)))
+      .child(h_flex().flex_none().w(18).h(18).items_center().justify_center().rounded(ROUND.chip).border_1().border_color(t.input).text_size(TEXT.badge).text_color(t.dim).child(String(i + 1)));
   }
 
   render() {
@@ -74,8 +78,8 @@ export class Menu {
       .child(div().absolute().left(0).right(0).top(HEADER).bottom(0).overflow_hidden()
         .child(div().id("menu-below").absolute().inset_0().on_click((_e, cx) => this.close(cx)))
         .child(v_flex().id("menu-sheet").absolute().left(left).top(this.down ? -SPARE : -height - 20).w(WIDTH).h(height).pt(SPARE).px(8).gap(2).spring("top")
-          .rounded(14).border_2().border_color(color).bg(t.popover).shadow_lg()
-          .child(h_flex().flex_none().h(34).px(6).gap(8).items_center().child(div().flex_none().w(9).h(9).rounded(5).bg(color)).child(div().flex_1().min_w(0).truncate().text_size(12).font_semibold().text_color(color).child(w?.branch ?? "This worktree is gone")))
+          .rounded(ROUND.dialog).border_2().border_color(color).bg(t.popover).shadow_lg()
+          .child(h_flex().flex_none().h(34).px(6).gap(8).items_center().child(dot(color)).child(div().flex_1().min_w(0).truncate().text_size(TEXT.body).font_semibold().text_color(color).child(w?.branch ?? "This worktree is gone")))
           .children(rows.map((r, i) => this.row(r, i, color, t)))));
   }
 }

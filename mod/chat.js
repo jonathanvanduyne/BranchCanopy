@@ -1,10 +1,13 @@
 // The left column's lower island: the tabs over the chat. Keeps Claude there: a space that only has plain terminals gets a Claude tab of its own.
 import { div, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, checking, panes, run, shared, spaces, theme } from "herdr";
-import { INK, TINT } from "./colors.js";
-import { agentName, agentOf, argv, busy, closeX, frameColor, icon, nothingYet, openPast, openSkills, press, served, unsafe, warnUnsafe, worktreeOf, worktrees, zoomed } from "./data.js";
+import { agents, checking, panes, run, shared, spaces } from "herdr";
+import { closeX } from "./button.js";
 import { closeTab } from "./close.js";
+import { INK, TINT } from "./colors.js";
+import { agentName, agentOf, argv, busy, frameColor, icon, nothingYet, openPast, openSkills, press, served, unsafe, warnUnsafe, worktreeOf, worktrees, zoomed } from "./data.js";
+import { ROUND, TEXT, circle } from "./sizes.js";
+import { theme } from "./theme.js";
 
 const WORDS = { working: "Working", blocked: "Needs you", done: "Done" };
 
@@ -61,11 +64,11 @@ export class Chat {
   tab(tab, space, agent, t) {
     const program = panes().find(p => p.tab === tab.id && p.program)?.program, tone = agent && agent.status !== "idle" ? t[agent.status] : null;
     const name = tab.named ? tab.name : agent ? agentName() : "Terminal", face = tab.active ? t.foreground : t.muted;
-    return press(h_flex().id(`chat-${tab.id}`).min_w(0).h(28).px(10).gap(7).items_center().rounded(8).text_size(12).bg(tab.active ? t.selected : t.background).border_1().border_color(tab.active ? t.accent : t.input)
+    return press(h_flex().id(`chat-${tab.id}`).min_w(0).h(28).px(10).gap(7).items_center().rounded(ROUND.control).text_size(TEXT.body).bg(tab.active ? t.selected : t.background).border_1().border_color(tab.active ? t.accent : t.input)
       .text_color(face).hover(s => s.bg(t.hover)).tooltip(agent?.title || name), () => run("tab.select", { id: tab.id }))
       .child(program?.icon && !program.tint ? image(program.icon).w(14).h(14).flex_none() : icon(program?.icon ?? (agent ? agentOf().icon : "icons/shell.svg"), 14, agent ? agentOf().color : INK.shell))
       .child(div().min_w(0).truncate().child(name))
-      .when(Boolean(tone), el => el.child(h_flex().flex_none().gap(4).items_center().text_size(10.5).text_color(tone).child(div().w(6).h(6).rounded(3).bg(tone)).child(WORDS[agent.status] ?? agent.status)))
+      .when(Boolean(tone), el => el.child(h_flex().flex_none().gap(4).items_center().text_size(TEXT.badge).text_color(tone).child(div().w(6).h(6).rounded(circle(6)).bg(tone)).child(WORDS[agent.status] ?? agent.status)))
       .when(space.tabs.length > 1, el => el.child(this.closing.has(tab.id) ? icon("spinner", 12, t.dim).spin(900)
         : closeX(`chat-close-${tab.id}`, 17, "Stop what runs in it, and close it", t, (_e, cx) => this.close(tab, cx))));
   }
@@ -73,15 +76,15 @@ export class Chat {
   render() {
     const t = theme(), space = spaces().find(s => s.active), live = agents(), w = space && worktreeOf(space, worktrees());
     const roomy = (this.width ?? 600) - 260 >= (space?.tabs.length ?? 0) * 105; // else the buttons keep to their icons, so that the tabs can be read
-    const button = (id, label, name, color, tip, fn) => press(h_flex().id(id).flex_none().h(28).px(10).gap(6).items_center().rounded(8).bg(color + TINT.soft).border_1().border_color(color + TINT.line)
-      .text_size(12).font_medium().text_color(color).hover(s => s.bg(color + TINT.strong)).tooltip(tip).child(icon("plus", 12, color)).child(icon(name, 13, color)).when(roomy, el => el.child(label)), fn);
-    return h_flex().id("canopy-chat").size_full().px(8).gap(12).items_center().border_t(2).border_l(2).border_r(2).rounded_tl(10).rounded_tr(10).border_color(frameColor(t)).overflow_hidden().opacity(busy() ? 0.45 : 1)
+    const button = (id, label, name, color, tip, fn) => press(h_flex().id(id).flex_none().h(28).px(10).gap(6).items_center().rounded(ROUND.control).bg(color + TINT.soft).border_1().border_color(color + TINT.line)
+      .text_size(TEXT.body).font_medium().text_color(color).hover(s => s.bg(color + TINT.strong)).tooltip(tip).child(icon("plus", 12, color)).child(icon(name, 13, color)).when(roomy, el => el.child(label)), fn);
+    return h_flex().id("canopy-chat").size_full().px(8).gap(12).items_center().border_t(2).border_l(2).border_r(2).rounded_tl(ROUND.card).rounded_tr(ROUND.card).border_color(frameColor(t)).overflow_hidden().opacity(busy() ? 0.45 : 1)
       .on_size_change((size, cx) => { this.width = zoomed(size).w; cx.notify(); })
       .child(h_flex().flex_1().min_w(0).gap(6).overflow_hidden().children((space?.tabs ?? []).map(tab => this.tab(tab, space, live.find(a => a.tab === tab.id), t)))
-        .when(!space, el => el.child(div().px(6).min_w(0).truncate().text_size(12).text_color(t.muted).child(shared("canopy.config")?.repos?.length ? `Choose a card at the top to chat with ${agentName()}` : nothingYet()))))
+        .when(!space, el => el.child(div().px(6).min_w(0).truncate().text_size(TEXT.body).text_color(t.muted).child(shared("canopy.config")?.repos?.length ? `Choose a card at the top to chat with ${agentName()}` : nothingYet()))))
       .when(Boolean(space), el => el.child(h_flex().flex_none().gap(6).items_center()
-        .when(Boolean(w), el => el.child(press(h_flex().id("chat-skills").h(28).px(8).gap(6).items_center().rounded(8).text_size(12).text_color(t.muted).hover(s => s.bg(t.hover)).tooltip(`What ${agentName()} can run here`).child(icon("mods/canopy/skills.svg", 13, t.muted)).when(roomy, el => el.child("Skills")), () => openSkills(w))))
-        .when(Boolean(w), el => el.child(press(h_flex().id("chat-past").size(28).justify_center().items_center().rounded(8).hover(s => s.bg(t.hover)).tooltip("Undo a request, or open a past chat").child(icon("clock", 14, t.muted)), () => openPast(w))))
+        .when(Boolean(w), el => el.child(press(h_flex().id("chat-skills").h(28).px(8).gap(6).items_center().rounded(ROUND.control).text_size(TEXT.body).text_color(t.muted).hover(s => s.bg(t.hover)).tooltip(`What ${agentName()} can run here`).child(icon("mods/canopy/skills.svg", 13, t.muted)).when(roomy, el => el.child("Skills")), () => openSkills(w))))
+        .when(Boolean(w), el => el.child(press(h_flex().id("chat-past").size(28).justify_center().items_center().rounded(ROUND.control).hover(s => s.bg(t.hover)).tooltip("Undo a request, or open a past chat").child(icon("clock", 14, t.muted)), () => openPast(w))))
         .child(button("chat-new-agent", agentName(), agentOf().icon, agentOf().color, `New ${agentName()} chat in this worktree`, () => startAgent(space)))
         .child(button("chat-new-terminal", "Terminal", "icons/shell.svg", INK.shell, "New plain terminal in this worktree", () => {
           const folder = w?.path;

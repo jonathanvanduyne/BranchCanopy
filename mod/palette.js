@@ -21,7 +21,7 @@ function fromHsl(h, s, l) {
 }
 const light = color => rgbOf(color).map(v => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
 /** How well one color reads on another, from 1 to 21. */
-function contrast(a, b) {
+export function contrast(a, b) {
   const [high, low] = [light(a), light(b)].sort((x, y) => y - x);
   return (high + 0.05) / (low + 0.05);
 }
@@ -121,7 +121,7 @@ export function worktreeColors(settings) {
   if (!own.length) return worktrees;
   const accent = isColor(settings.palette.accent ?? "") ? settings.palette.accent : null, key = [ground, accent, ...own].join();
   if (!seen.has(key)) {
-    const taken = Object.values(accent ? { ...actions, accent: readable(accent, ground) } : actions), out = []; // your main color is the color of the buttons
+    const taken = Object.values(accent ? { ...actions, info: readable(accent, ground) } : actions), out = []; // your main color is the color of the buttons
     for (const color of own) out.push(clearOf(readable(color, ground), taken, out, ground));
     seen.set(key, out);
   }

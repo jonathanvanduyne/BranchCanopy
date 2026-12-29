@@ -2,12 +2,16 @@
 // what is going on is shared as `canopy.job`, and every dialog and card only shows that.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, closeOverlay, notify, panes, props, readTextFile, run, setShared, shared, spaces, terminals, theme } from "herdr";
-import { TINT } from "./colors.js";
-import { AGENTS, DATA, agentName, argv, busy, colorOf, holding, icon, job, press, programName, report, served, spaceOf, stackOf, tool, unsafe, warnUnsafe, worktrees } from "./data.js";
+import { agents, closeOverlay, notify, panes, props, readTextFile, run, setShared, shared, spaces, terminals } from "herdr";
+import { button } from "./button.js";
+import { dot } from "./chip.js";
 import { endPrograms, terminalsOf } from "./close.js";
+import { AGENTS, DATA, agentName, argv, busy, colorOf, holding, job, programName, report, served, spaceOf, stackOf, tool, unsafe, warnUnsafe, worktrees } from "./data.js";
+import { locked, wrong } from "./notice.js";
+import { TEXT } from "./sizes.js";
 import { stopStack } from "./stack.js";
-import { timeline } from "./timeline.js";
+import { steps } from "./steps.js";
+import { theme } from "./theme.js";
 
 export const ask = (...args) => tool("worktree.py", args, 600000, { config: true, data: false });
 
@@ -117,35 +121,10 @@ export class Jobs {
   }
 }
 
-const ROW = 42, DOT = 22, LINE = ROW - DOT;
-/** A job's steps from top to bottom. The line between them grows down as they are done. */
-export function steps(job, t) {
-  const all = timeline(job, agentName());
-  return v_flex().flex_none().children(all.map(({ name, about, state, took }, n) => {
-    const done = state === "done", now = state === "now", color = done ? t.done : now ? t.accent : t.input;
-    return h_flex().h(n < all.length - 1 ? ROW : DOT + 10).gap(12).items_start()
-      .child(v_flex().flex_none().w(DOT).items_center()
-        .child(h_flex().w(DOT).h(DOT).items_center().justify_center().rounded(DOT / 2).border_1().border_color(color).bg(done ? t.done : now ? t.accent + TINT.soft : t.background).text_size(11).text_color(t.dim)
-          .child(done ? icon("check", 13, t.chrome) : now ? icon("spinner", 14, t.accent).spin(900) : String(n + 1)))
-        .when(n < all.length - 1, el => el.child(div().relative().w(2).h(LINE).bg(t.input)
-          .child(div().id(`step-line-${n}`).absolute().top(0).left(0).w(2).h(done ? LINE : now ? LINE / 2 : 0).bg(color).transition("height", { duration: 400, easing: "ease-out" })))))
-      .child(v_flex().flex_1().min_w(0)
-        .child(h_flex().h(DOT).gap(8).items_center().child(div().flex_1().min_w(0).truncate().text_size(now ? 13.5 : 12.5).when(now, el => el.font_semibold()).text_color(now ? t.foreground : done ? t.muted : t.dim).child(now ? `${name}…` : name))
-          .when(took > 0, el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(`${took} s`))))
-        .when(now && Boolean(about), el => el.child(div().truncate().text_size(11.5).line_height("15px").text_color(t.dim).child(about))));
-  }));
-}
-
-/** Says that nothing else can be clicked for now. It has to be seen: the rest of the window looks as always. */
-const locked = t => h_flex().flex_none().px(12).py(10).gap(12).items_center().rounded(10).border_1().border_color(t.working + TINT.line).bg(t.working + TINT.soft)
-  .child(h_flex().flex_none().w(32).h(32).items_center().justify_center().rounded(8).bg(t.working).child(icon("mods/canopy/lock.svg", 17, t.chrome)))
-  .child(v_flex().flex_1().min_w(0).gap(1).child(div().text_size(13.5).font_bold().text_color(t.working).child("The window is locked"))
-    .child(div().text_size(12).text_color(t.foreground).child("It unlocks by itself as soon as this is done")));
-
 /** How far the job is, for the dialog that started it. */
 export function progress(t) {
   const j = job();
-  return v_flex().flex_none().gap(14).child(div().truncate().text_size(13).font_semibold().text_color(t.foreground).child(j?.name ?? "")).children(j ? [steps(j, t)] : []).child(locked(t));
+  return v_flex().flex_none().gap(14).child(div().truncate().text_size(TEXT.lead).font_semibold().text_color(t.foreground).child(j?.name ?? "")).children(j ? [steps(j, t)] : []).child(locked(t));
 }
 
 /** The dialog over a worktree that is being opened. Gone when it's done. */
@@ -160,10 +139,10 @@ export class Progress {
   close() { closeOverlay(props().overlay); }
   render() {
     const t = theme(), j = job(), failed = j?.state === "failed", w = worktrees().find(w => w.path === j?.path);
-    return v_flex().id("canopy-progress").track_focus(this.handle).size_full().p(18).gap(12).bg(t.popover).text_size(13).text_color(t.foreground)
+    return v_flex().id("canopy-progress").track_focus(this.handle).size_full().p(18).gap(12).bg(t.popover).text_size(TEXT.lead).text_color(t.foreground)
       .on_key_down((e, cx) => { if (!busy() && e.key === "escape") this.close(); cx.stop_propagation(); })
-      .child(h_flex().flex_none().gap(8).items_center().child(div().w(9).h(9).rounded(5).bg(w ? colorOf(w) : t.accent)).child(div().text_size(14).font_semibold().child(failed ? "Couldn't open it" : "Opening worktree")))
-      .child(failed ? div().text_size(12).text_color(t.blocked).child(j.error ?? "") : progress(t))
-      .when(failed, el => el.child(div().flex_1()).child(h_flex().justify_end().child(press(h_flex().id("progress-close").h(30).px(14).items_center().rounded(8).bg(t.raised).hover(s => s.bg(t.blocked + TINT.medium).text_color(t.blocked)).text_size(12.5).child("Close"), () => this.close()))));
+      .child(h_flex().flex_none().gap(8).items_center().child(dot(w ? colorOf(w) : t.accent)).child(div().text_size(TEXT.title).font_semibold().child(failed ? "Couldn't open it" : "Opening worktree")))
+      .child(failed ? wrong(j.error ?? "", t) : progress(t))
+      .when(failed, el => el.child(div().flex_1()).child(h_flex().justify_end().child(button("progress-close", "Close", "quiet", t, () => this.close()))));
   }
 }
