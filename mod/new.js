@@ -67,6 +67,9 @@ export class New {
     });
   }
 
+  /** The pull request this is for, and whether it is a teammate's. */
+  get pr() { return this.branch ? [...prs(), ...reviews()].find(p => p.repo === this.repo && p.branch === this.branch) ?? null : null; }
+  get theirs() { return Boolean(this.pr?.author && this.pr.mine !== true); }
   get ready() { return Boolean(this.repo && this.name.value().trim() && !busy() && !this.reading); }
 
   prompt() {
@@ -78,7 +81,7 @@ export class New {
     if (!this.ready) return;
     const branch = this.name.value().trim();
     this.error = null;
-    this.job = startJob({ kind: "create", existing: Boolean(this.branch), repo: this.repo, branch, name: branch, argv: this.prompt() });
+    this.job = startJob({ kind: "create", existing: Boolean(this.branch), plain: this.theirs, repo: this.repo, branch, name: branch, argv: this.prompt() });
     cx.notify();
   }
 
@@ -99,8 +102,7 @@ export class New {
   close() { closeOverlay(props().overlay); }
 
   render() {
-    const t = theme(), working = busy(), repos = shared("canopy.local")?.repos ?? [], pr = this.branch && [...prs(), ...reviews()].find(p => p.repo === this.repo && p.branch === this.branch), f = this.found;
-    const theirs = pr && pr.author && pr.mine !== true;
+    const t = theme(), working = busy(), repos = shared("canopy.local")?.repos ?? [], { pr, theirs } = this, f = this.found;
     return v_flex().id("canopy-new").track_focus(this.handle).size_full().p(18).gap(10).bg(t.popover).text_size(TEXT.lead).text_color(t.foreground)
       .on_key_down((e, cx) => { if (busy()) cx.stop_propagation(); else if (e.key === "escape") this.close(); else if (e.key === "enter" && this.branch) this.create(cx); })
       .child(h_flex().flex_none().gap(8).items_center().child(icon("git-branch", 16, t.accent)).child(div().flex_1().text_size(TEXT.title).font_semibold().child(this.branch ? theirs ? `Review ${pr.author}'s pull request` : "Check out a pull request" : tracker() === "none" ? "New worktree" : "New worktree from a ticket"))
@@ -117,8 +119,8 @@ export class New {
           .when(!this.reading && !f, el => el.child(tracker() === "none" ? "It names the branch" : "Its title names the branch")))
         .child(labeled("Branch", field("new-name", this.name, this.naming, t), t))
         .child(div().flex_none().text_size(TEXT.body).line_height("18px").text_color(t.dim).child(`Starts from the latest main branch and is pushed. ${agentName()} then reads ${tracker() === "none" ? "the code" : "the ticket"} and proposes a plan before changing anything.`)))
-      .when(Boolean(this.branch) && !working, el => el.child(div().text_color(t.foreground).child(pr ? `#${pr.number}  ${pr.title}` : this.branch)).child(div().text_size(TEXT.body).text_color(t.dim).child(`Checks out ${this.branch} in its own worktree and opens ${agentName()} there.${theirs ? " It is outlined in silver, so you can tell it isn't yours." : ""}`))
-        .child(div().h(2)).child(steps({ kind: "create", existing: true }, t)))
+      .when(Boolean(this.branch) && !working, el => el.child(div().text_color(t.foreground).child(pr ? `#${pr.number}  ${pr.title}` : this.branch)).child(div().text_size(TEXT.body).text_color(t.dim).child(theirs ? `Checks out ${this.branch} in its own worktree, outlined in silver, and opens a terminal there. ${agentName()} starts when you say so, since the branch isn't yours.` : `Checks out ${this.branch} in its own worktree and opens ${agentName()} there.`))
+        .child(div().h(2)).child(steps({ kind: "create", existing: true, plain: theirs }, t)))
       .when(Boolean(this.error) && !working, el => el.child(wrong(this.error ?? "", t)))
       .child(div().flex_1())
       .when(!working, el => el.child(h_flex().flex_none().gap(8).justify_end()

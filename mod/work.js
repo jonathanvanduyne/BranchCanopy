@@ -1,5 +1,6 @@
 // What the buttons set going in a worktree: a message to its chat, a merge for the AI tool to finish, a pull request.
 import { agents, hc, notify, openOverlay, run, spaces } from "herdr";
+import { startIn } from "./allow.js";
 import { agentName, argvWith, hostName, report, spaceOf, tool, unsafe, worktreeOf, worktrees } from "./data.js";
 
 export const branchTool = (...args) => tool("branch.py", args, 600000, { config: true, data: false });
@@ -12,14 +13,13 @@ export function chatsOf(w) {
 }
 
 /** Sends `text` to the worktree's chat and shows it, or starts one with it. A chat that waits for an answer is left alone:
- *  what is typed there would be the answer. Returns whether it was sent. */
+ *  what is typed there would be the answer. In a teammate's worktree it asks before it starts one. Returns whether it was sent. */
 export async function askAgent(w, text) {
   const chat = chatsOf(w)[0], space = spaceOf(w);
   try {
     if (!chat) {
       if (unsafe(w)) throw new Error(unsafe(w));
-      await run("tab.new", { ...(space ? { space: space.id } : {}), name: agentName(), folder: w.path, argv: argvWith(text), focus: true });
-      return true;
+      return await startIn(w, { space: space?.id, folder: w.path, name: agentName(), argv: argvWith(text) });
     }
     run("tab.select", { id: chat.tab });
     if (chat.status === "blocked") {

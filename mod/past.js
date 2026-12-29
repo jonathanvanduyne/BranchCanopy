@@ -2,8 +2,9 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, checking, closeOverlay, notify, props, run, setShared, shared } from "herdr";
+import { startIn } from "./allow.js";
 import { button, tab } from "./button.js";
-import { AGENTS, agentName, ago, argv, colorOf, icon, openFile, press, programName, spaceOf, tool, unsafe, warnUnsafe, worktrees } from "./data.js";
+import { AGENTS, agentName, ago, argv, colorOf, icon, openFile, press, programName, spaceOf, tool, worktrees } from "./data.js";
 import { backdrop, gone, sheet } from "./dialog.js";
 import { looking, nothing, wrong } from "./notice.js";
 import { ROUND, TEXT } from "./sizes.js";
@@ -94,11 +95,10 @@ export class Past {
     });
   }
   resume(w, chat) {
-    if (unsafe(w)) return warnUnsafe(w);
     const space = spaceOf(w);
     if (!space) return;
-    run("tab.new", { space: space.id, name: AGENTS[chat.agent].name, folder: w.path, argv: resume(chat), focus: true });
     this.close();
+    startIn(w, { space: space.id, folder: w.path, name: AGENTS[chat.agent].name, argv: resume(chat) });
   }
 
   /** The files of an opened request, and the way back with what it would do now. */

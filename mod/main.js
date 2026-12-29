@@ -1,6 +1,7 @@
 // BranchCanopy: one mod, drawn in several places of layouts/BranchCanopy.json by its `part` prop.
 import { View } from "gpui-kit";
 import { props, shared } from "herdr";
+import { Allow } from "./allow.js";
 import { Chat } from "./chat.js";
 import { wear } from "./colors.js";
 import { dress } from "./palette.js";
@@ -24,7 +25,7 @@ import { Stuck } from "./stuck-view.js";
 import { Strip } from "./strip.js";
 import { Viewer } from "./viewer.js";
 
-const PARTS = { strip: Strip, status: Status, chat: Chat, explorer: Explorer, viewer: Viewer, new: New, menu: Menu, remove: Remove, progress: Progress, edge: Edge, pr: Pull, stack: Stack, tests: Tests, past: Past, skills: Skills, notes: Notes, reviews: Reviews, stuck: Stuck, setup: Setup };
+const PARTS = { strip: Strip, status: Status, chat: Chat, explorer: Explorer, viewer: Viewer, new: New, menu: Menu, remove: Remove, progress: Progress, edge: Edge, pr: Pull, stack: Stack, tests: Tests, past: Past, skills: Skills, notes: Notes, reviews: Reviews, stuck: Stuck, setup: Setup, allow: Allow };
 
 export default class BranchCanopy extends View {
   init(_p, cx) {
