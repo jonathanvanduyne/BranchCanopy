@@ -10,7 +10,8 @@ export const INK = {
   talk: "#FF7AC6", // unresolved comments: not a color of the to-dos
   ticket: "#4C9AFF", pull: "#B794F6", // where a line in Updates comes from
   setup: "#B794F6",
-  hold: "#FFA62B", // a worktree that is on hold: a full yellow-orange, next to the pale amber of something to do
+  // A worktree that is on hold: a clear yellow, next to the sand of something to do. The writing, what is behind it, the same under the pointer, and the outline.
+  hold: "#F5D76E", holdFill: "#F5D76E22", holdOver: "#F5D76E33", holdLine: "#A89350",
   shell: "#8BD49C", // a plain terminal, next to the AI tools' colors
   claude: "#E08B6D", codex: "#7FB8A4", gemini: "#7BA7F7", agent: "#E08B6D", // agent: any other AI tool
   header: "#15171C", // darker than anything in the theme: the row that picks the worktree stands above the windows showing it
@@ -40,9 +41,9 @@ export const RAINBOW = ["#FFFF4012", "#7FFF7F12", "#FF7FFF12", "#4FECEC12"];
 export const THEMES = {
   proton: { name: "Proton", file: "theme.json", ground: "#282C34", ink: {}, rainbow: RAINBOW.slice() },
   light: { name: "Light", file: "theme.light.json", ground: "#FFFFFF", rainbow: ["#C9A80024", "#2E9E4F1C", "#B04FB01C", "#1D9A9A1C"],
-    ink: { review: "#566173", talk: "#BF1F7C", ticket: "#0B5FD6", pull: "#7440C9", setup: "#7440C9", hold: "#8A4B00", shell: "#1A7F37", claude: "#AD4F28", codex: "#2A7463", gemini: "#2B5FD0",
+    ink: { review: "#566173", talk: "#BF1F7C", ticket: "#0B5FD6", pull: "#7440C9", setup: "#7440C9", hold: "#6B5000", holdFill: "#FFEA94", holdOver: "#FFE16B", holdLine: "#DDB62B", shell: "#1A7F37", claude: "#AD4F28", codex: "#2A7463", gemini: "#2B5FD0",
       agent: "#AD4F28", header: "#DBE1EA" } },
-  dark: { name: "Dark", file: "theme.dark.json", ground: "#141518", ink: { header: "#08090A" }, rainbow: RAINBOW.slice() },
+  dark: { name: "Dark", file: "theme.dark.json", ground: "#141518", ink: { header: "#08090A", hold: "#FFDF5E", holdFill: "#FFDF5E1F", holdOver: "#FFDF5E33", holdLine: "#A8933F" }, rainbow: RAINBOW.slice() },
 };
 export const themeOf = settings => THEMES[settings?.theme] ?? THEMES.proton;
 const PROTON = { ...INK };

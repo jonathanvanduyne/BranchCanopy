@@ -21,7 +21,7 @@ export class Stuck {
 
   /** One reason. It opens the page that says so, if there is one. */
   sign(w, s, t) {
-    const line = h_flex().id(`sign-${w.path}-${s.id}`).min_w(0).gap(6).items_center().text_size(11.5).text_color(t.muted).child(div().flex_none().w(4).h(4).rounded(2).bg(INK.hold)).child(div().min_w(0).truncate().child(s.text));
+    const line = h_flex().id(`sign-${w.path}-${s.id}`).min_w(0).gap(6).items_center().text_size(11.5).text_color(t.muted).child(div().flex_none().w(4).h(4).rounded(2).bg(INK.holdLine)).child(div().min_w(0).truncate().child(s.text));
     return s.url ? press(line.hover(x => x.text_color(t.foreground)).tooltip("Open it in the browser").child(icon("mods/canopy/external.svg", 10, t.dim)), (_e, cx) => { cx.stop_propagation(); openUrl(cx, s.url); }) : line;
   }
   /** A button on a row, which doesn't open the row's worktree. */
@@ -49,8 +49,8 @@ export class Stuck {
     const t = theme(), all = worktrees(), aside = all.filter(asideOf), stuck = all.filter(w => newSigns(w).length), kept = all.filter(keptOf);
     return v_flex().id("canopy-stuck").track_focus(this.handle).size_full().p(16).justify_center().text_size(13).text_color(t.foreground)
       .on_key_down((e, cx) => { if (e.key === "escape") this.close(); cx.stop_propagation(); })
-      .child(v_flex().w_full().max_h_full().overflow_hidden().rounded(12).border_2().border_color(INK.hold).bg(t.popover).shadow_lg()
-        .child(h_flex().flex_none().h(48).pl(16).pr(10).gap(10).items_center().bg(INK.hold + TINT.wash).border_b(1).border_color(INK.hold + TINT.strong)
+      .child(v_flex().w_full().max_h_full().overflow_hidden().rounded(12).border_2().border_color(INK.holdLine).bg(t.popover).shadow_lg()
+        .child(h_flex().flex_none().h(48).pl(16).pr(10).gap(10).items_center().bg(INK.holdFill).border_b(1).border_color(INK.holdLine)
           .child(icon("mods/canopy/hand.svg", 16, INK.hold)).child(div().flex_none().text_size(14).font_semibold().child("Worktrees on hold")).child(div().flex_1())
           .child(closeX("stuck-close", 26, "Close", t, () => this.close())))
         .child(v_flex().id("stuck-list").min_h(0).flex_shrink_1().overflow_y_scroll().py(4)

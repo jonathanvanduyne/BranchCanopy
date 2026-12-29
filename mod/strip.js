@@ -352,7 +352,7 @@ export class Strip {
   render() {
     const buttons = Boolean(window()?.buttons), LEFT = onMac() ? LIGHTS : 10, side = buttons ? 3 * BUTTON : 0;
     const t = theme(), every = worktrees(), sel = current(every), here = every.filter(w => !asideOf(w) || w.path === sel?.path), all = [...here.filter(w => !ownerOf(w)), ...here.filter(ownerOf)],
-      aside = every.filter(asideOf), stuck = every.filter(w => newSigns(w).length), away = aside.length + stuck.length, calling = aside.filter(calls).length, kept = every.filter(keptOf), hold = away || kept.length, tone = away ? INK.hold : t.dim, asked = reviews().length, yours = reviews().filter(r => r.yours).length, repo = shared("canopy.local")?.repos?.[0]?.path;
+      aside = every.filter(asideOf), stuck = every.filter(w => newSigns(w).length), away = aside.length + stuck.length, calling = aside.filter(calls).length, kept = every.filter(keptOf), hold = away || kept.length, [tone, fill, over, line] = away ? [INK.hold, INK.holdFill, INK.holdOver, INK.holdLine] : [t.dim, t.dim + TINT.soft, t.dim + TINT.medium, t.dim + TINT.line], asked = reviews().length, yours = reviews().filter(r => r.yours).length, repo = shared("canopy.local")?.repos?.[0]?.path;
     const now = busy() ? job() : null, coming = now?.kind === "create" && !every.some(w => w.repo === now.repo && w.branch === now.branch) ? now : null;
     const loose = prs().filter(p => p.mine !== false && !every.some(w => w.repo === p.repo && w.branch === p.branch) && !(coming?.repo === p.repo && coming.branch === p.branch));
     const room = this.width - side - LEFT - PLUS - GEAR - GAP - (asked ? ASKED + GAP : 0) - (hold ? STUCK + GAP : 0) - 10 - GAP;
@@ -380,7 +380,7 @@ export class Strip {
         .child(icon(EYE, 13, INK.review)).child(`Reviews ${asked}`), () => openReviews())
         .when(yours > 0, el => el.child(div().absolute().top(-6).right(-5).min_w(15).h(15).px(4).rounded(8).bg(t.solid).text_size(9.5).line_height("15px").font_semibold().text_center().text_color(t.solid_foreground).child(String(yours))))))
       .when(hold > 0, el => el.child(press(h_flex().id("stuck").absolute().right(side + 10 + GEAR + GAP + PLUS + GAP).top(TOP).w(STUCK).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
-        .bg(tone + TINT.soft).border_1().border_color(tone + TINT.line).text_size(12).font_medium().text_color(tone).hover(s => s.bg(tone + TINT.medium))
+        .bg(fill).border_1().border_color(line).text_size(12).font_medium().text_color(tone).hover(s => s.bg(over))
         .tooltip([aside.length && `${aside.length} on hold`, stuck.length && `${stuck.length} that ${stuck.length === 1 ? "seems" : "seem"} stuck: your call`, kept.length && `${kept.length} you kept in the header`, calling && `${calling} on hold ${calling === 1 ? "waits" : "wait"} for your answer`].filter(Boolean).join("\n"))
         .child(icon("mods/canopy/hand.svg", 14, tone)).child(away ? `On hold ${away}` : "On hold"), () => openStuck())
         .when(calling > 0, el => el.child(this.dot(calling, t.blocked, t)))))
