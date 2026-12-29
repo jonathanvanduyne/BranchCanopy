@@ -2,14 +2,15 @@
 import { div } from "gpui-kit";
 import { Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { checking, notify, readTextFile, setShared, shared, window, writeTextFile } from "herdr";
-import { button } from "./button.js";
+import { button, closeX } from "./button.js";
 import { chip } from "./chip.js";
 import { INK, RAINBOW, TINT } from "./colors.js";
-import { MARK, ago, current, drafts, frameColor, icon, keepDraft, mono, onMac, openFile, openSetup, openUrl, opened, prefers, press, report, setupColor, tool } from "./data.js";
+import { MARK, ago, closeFile, current, drafts, frameColor, icon, keepDraft, mono, onMac, openFile, openSetup, openUrl, opened, prefers, press, report, setupColor, tool } from "./data.js";
 import { EDITORS } from "./defaults.js";
 import { CodeEditor } from "./editor.js";
 import { git } from "./git.js";
 import { indentOf, stepOf } from "./indent.js";
+import { legible } from "./palette.js";
 import { LOG, diffRows, parseBlame, parseLog } from "./parse.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
 import { progress, ready, steps } from "./start.js";
@@ -279,7 +280,7 @@ export class Viewer {
   lines(t) {
     const size = this.size(), row = Math.ceil(size * 1.5), char = size * 0.64, rows = this.rows, c = colors(t), rainbow = prefers("indent_rainbow");
     const before = num => num * 2 + 22, digits = String(rows.reduce((n, r) => Math.max(n, r.now ?? 0, r.old ?? 0), 0)).length, num = Math.ceil(digits * char) + 10;
-    const number = n => div().flex_none().w(num).pr(6).text_right().text_color(t.dim).child(n === undefined ? "" : String(n));
+    const number = (n, tone) => div().flex_none().w(num).pr(6).text_right().text_color(tone ? legible(t.dim, t, tone + TINT.soft, { ground: t.background }) : t.dim).child(n === undefined ? "" : String(n));
     const code = (text, spans) => {
       if (!rainbow) return renderLine(div, text, spans, c);
       const { levels, rest, spans: left } = indentOf(text, spans, this.step); // the spaces themselves are drawn, so the code keeps its columns
@@ -289,7 +290,7 @@ export class Viewer {
       if (r.kind === "@") return h_flex().w_full().h(row).pl(before(num)).items_center().bg(t.raised).text_color(t.dim).whitespace_nowrap().text_size(size - 1.5).child(`Line ${r.now}${r.text ? `  ·  ${r.text}` : ""}`);
       const tone = r.kind === "+" ? t.ansi2 : r.kind === "-" ? t.ansi1 : null;
       return h_flex().w_full().h(row).items_center().when(Boolean(tone), el => el.bg(tone + TINT.soft))
-        .child(number(r.old)).child(number(r.now)).child(div().flex_none().w(20).text_center().text_color(tone ?? t.dim).child(r.kind))
+        .child(number(r.old, tone)).child(number(r.now, tone)).child(div().flex_none().w(20).text_center().text_color(tone ? legible(tone, t, tone + TINT.soft, { ground: t.background }) : t.dim).child(r.kind))
         .children(code(r.text, this.spans?.[range.start + k] ?? []));
     })).size_full().track_scroll(this.list);
     return div().flex_1().min_h(0).relative().font_family(mono()).text_size(size)
@@ -299,20 +300,20 @@ export class Viewer {
 
   empty(t, title, body) {
     return v_flex().flex_1().min_h(0).items_center().justify_center().gap(6).px(24).text_center()
-      .child(icon("file-text", 26, t.input)).child(div().text_size(TEXT.lead).text_color(t.muted).child(title)).child(div().text_size(TEXT.body).text_color(t.dim).child(body));
+      .child(icon("file-text", 26, t.dim)).child(div().text_size(TEXT.lead).text_color(t.muted).child(title)).child(div().text_size(TEXT.body).text_color(t.dim).child(body));
   }
 
   /** Nothing is chosen yet, or something is missing: the steps that lead to a first task. */
   guide(t) {
     const now = shared("canopy.setup"), all = steps(now, shared("canopy.config")), fit = ready(now);
-    const link = (id, words) => press(div().id(id).text_size(TEXT.body).text_color(t.accent).hover(s => s.opacity(0.8)).child(words), openSetup);
+    const link = (id, words) => press(div().id(id).text_size(TEXT.body).text_color(t.accent).hover(s => s.text_color(t.foreground)).child(words), openSetup);
     if (fit) return v_flex().flex_1().min_h(0).items_center().justify_center().gap(6).px(24).text_center()
       .child(icon("circle-check", 26, t.positive)).child(div().text_size(TEXT.title).font_semibold().child("Ready to work"))
       .child(div().max_w(340).text_size(TEXT.control).line_height("18px").text_color(t.muted).child("Choose a card at the top. Its files, chat, ticket and pull request open here."))
       .when(all.at(-1).state !== "done", el => el.child(link("guide-tickets", "Connect your tickets (optional)")));
     const mark = s => s.state === "done" ? h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(circle(22)).bg(t.positive + TINT.soft).child(icon("check", 13, t.positive))
       : s.state === "checking" && !this.unsure ? h_flex().flex_none().w(22).h(22).items_center().justify_center().child(icon("spinner", 13, t.dim).spin(900))
-      : h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(circle(22)).bg(setupColor(t) + TINT.soft).text_size(TEXT.body).font_semibold().text_color(setupColor(t)).child(String(all.indexOf(s) + 1));
+      : h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(circle(22)).bg(setupColor(t) + TINT.soft).text_size(TEXT.body).font_semibold().text_color(legible(setupColor(t), t, setupColor(t) + TINT.soft)).child(String(all.indexOf(s) + 1));
     return v_flex().id("guide").flex_1().min_h(0).overflow_y_scroll().items_center().justify_center().p(24)
       .child(v_flex().w_full().max_w(400).gap(18)
         .child(v_flex().gap(4).child(div().text_size(TEXT.heading).font_semibold().child("Get started"))
@@ -338,10 +339,17 @@ export class Viewer {
     });
   }
 
+  /** Closes the open file. What was typed and not saved is kept, like when another file is opened. */
+  close(root, cx) { closeFile(root); this.sync(cx); }
+
   render() {
     const t = theme(), repo = shared("canopy.git"), open = repo && opened(repo.root), f = open && repo.files.find(f => f.path === open.path);
     const root = v_flex().id("canopy-viewer").size_full().min_h(0).overflow_hidden().border_t(2).border_r(2).border_b(2).rounded_tr(ROUND.card).rounded_br(ROUND.card).border_color(frameColor(t)).text_color(t.foreground)
-      .track_focus(this.keys).on_key_down((e, cx) => { if (e.keystroke === "cmd-s" || e.keystroke === "ctrl-s") { this.save(cx); cx.stop_propagation(); cx.notify(); } });
+      .track_focus(this.keys).on_key_down((e, cx) => {
+        const save = e.keystroke === "cmd-s" || e.keystroke === "ctrl-s", close = open && e.keystroke === (onMac() ? "cmd-w" : "ctrl-w");
+        if (save) this.save(cx); else if (close) this.close(repo.root, cx); else return;
+        cx.stop_propagation(); cx.notify();
+      });
     if (this.guiding) return root.child(this.guide(t));
     if (!open) return root.child(this.empty(t, "No file open", "Pick a file, a search result or a change on the left"));
     const editor = prefers("editor") === "other" ? "your editor" : EDITORS[prefers("editor")] ?? "your editor";
@@ -352,10 +360,10 @@ export class Viewer {
       .child(h_flex().flex_none().h(38).pl(14).pr(8).gap(8).items_center().border_b(1).border_color(t.input).text_size(TEXT.control)
         .child(icon("mods/files/file.svg", 14, f ? t[MARK[f.status]] : t.dim))
         .child(div().flex_none().max_w(320).truncate().font_medium().child(open.path.slice(at + 1)))
+        .child(closeX("viewer-close", 20, `Close this file (${onMac() ? "⌘W" : "Ctrl+W"})${this.unsaved ? "\nYour unsaved edits are kept for when you open it again" : ""}`, t, (_e, cx) => this.close(repo.root, cx)))
         .child(div().flex_1().min_w(0).truncate().text_size(TEXT.small).text_color(t.dim).child(open.path.slice(0, Math.max(0, at))))
         .when(Boolean(f?.add), el => el.child(chip(`+${f.add}`, t.positive, t))).when(Boolean(f?.del), el => el.child(chip(`−${f.del}`, t.negative, t)))
-        .when(this.unsaved, el => el.child(press(h_flex().id("viewer-save").flex_none().h(24).px(8).gap(6).items_center().rounded(ROUND.item).text_size(TEXT.small).bg(t.solid).text_color(t.solid_foreground).hover(s => s.opacity(0.85))
-          .tooltip("Save this file").child(this.saving ? "Saving…" : "Save").child(div().opacity(0.7).child(onMac() ? "⌘S" : "Ctrl+S")), (_e, cx) => this.save(cx))))
+        .when(this.unsaved, el => el.child(button("viewer-save", this.saving ? "Saving…" : `Save  ${onMac() ? "⌘S" : "Ctrl+S"}`, "main", t, (_e, cx) => this.save(cx), { size: "compact", tip: "Save this file" })))
         .when(f?.status !== "D", el => el.child(press(h_flex().id("viewer-elsewhere").flex_none().h(24).px(8).gap(6).items_center().rounded(ROUND.item).text_size(TEXT.small).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
           .tooltip(this.unsaved ? `Opens the saved file in ${editor}. Your unsaved edits stay here.` : `Open in ${editor}, at the same line`).child(icon("mods/canopy/external.svg", 12, t.dim)).child(this.starting ? "Opening…" : `Open in ${editor}`), (_e, cx) => this.elsewhere(open, repo.root, cx))))
         .child(h_flex().flex_none().p(2).gap(2).rounded(ROUND.control).bg(t.canvas).child(mode("file", "File")).when(Boolean(f) || open.mode === "diff", el => el.child(mode("diff", "Diff"))).child(mode("history", "History"))))

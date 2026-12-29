@@ -227,6 +227,9 @@ export const newWorktree = (repo, branch) => openOverlay({ mod: "canopy", kind: 
 export const opened = root => shared("canopy.open")?.[root] ?? null;
 export const openFile = (root, path, mode = "file", line = null) => setShared("canopy.open", { ...(shared("canopy.open") ?? {}), [root]: { path, mode, line, at: Date.now() } });
 
+/** Closes it: the viewer shows none for this worktree. Edits that aren't saved stay in `drafts`. */
+export function closeFile(root) { const { [root]: _closed, ...rest } = shared("canopy.open") ?? {}; setShared("canopy.open", rest); }
+
 /** Edits in the viewer that aren't saved yet, by the file's full path: {base: the file they started from, text}. */
 export const drafts = () => shared("canopy.drafts") ?? {};
 export function keepDraft(full, draft) {
