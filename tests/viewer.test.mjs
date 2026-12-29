@@ -55,12 +55,15 @@ test("the logo keeps clear of the Mac's window buttons, which aren't there in fu
   assert.equal(s.left, 78); // the cards take its place
   Object.assign(state, { platform: "macos", fullscreen: false });
 });
-test("the dots on a card are a line while their menu is open, and dots again however it is closed", async () => {
+test("the dots on a card are an arrow while their menu is open, and dots again however it is closed", async () => {
   const { Strip } = await import("../mod/strip.js");
   viewer();
-  const s = new Strip(), color = "#44E1F9", w = { path: ROOT, repo: "/shop", branch: "a", tickets: [] }, wide = () => s.dots(w, 0, color).html().includes("width:15.5px"), was = Date.now;
-  assert.equal(wide(), false);
+  const s = new Strip(), color = "#44E1F9", w = { path: ROOT, repo: "/shop", branch: "a", tickets: [] }, at = () => [...s.dots(w, 0, color).html().matchAll(/left:([\d.]+)px;top:([\d.]+)px/g)].map(m => [Number(m[1]), Number(m[2])]), wide = () => new Set(at().map(([, top]) => top)).size > 1, was = Date.now;
+  assert.equal(new Set(at().map(String)).size, 3); // three dots
   s.menuOf = ROOT; s.menus(cx);
+  const arrow = at(), middle = arrow[(arrow.length - 1) / 2];
+  assert.ok(arrow.every(p => p === middle || p[1] > middle[1])); // the middle one is on top
+  assert.deepEqual(arrow.map(p => p[1]), arrow.map(p => p[1]).reverse());
   assert.equal(wide(), true); // clicked, and the menu is still on its way
   state.shared.set("canopy.menu", { path: ROOT, at: Date.now() }); s.menus(cx);
   assert.equal(wide(), true);

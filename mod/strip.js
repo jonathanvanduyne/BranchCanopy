@@ -23,7 +23,12 @@ import { testState } from "./todo.js";
 import * as herdr from "herdr";
 
 const LIGHTS = 78, BUTTON = 34, GAP = 8, CARD = 32, TOP = 8, PLUS = 132, ASKED = 104, STUCK = 92, GEAR = 30, LOGO = 28.8 /* so that its stripes are whole pixels apart */, WORDS = 900 /* the narrowest header with its name in it */, LEAST = 190, MOST = 440; // LIGHTS clears the Mac's window buttons, which are as large at every zoom
-const DOT = 3.5, APART = 2.5; // the dots on a card: how large, and how far apart
+const DOT = 3.5, REACH = 6, RISE = 5, ARM = 5; // the dots on a card: how large, how far the outer ones are from the middle, how high the arrow is, and how many pieces each of its arms has
+/** [left, top] of each piece that the dots are made of. Nothing can be tilted in Herdr, so an arm of the arrow is a row of round pieces. As dots they lie behind the left and the right one; as an arrow the middle one is up, and they reach from the outer two to it. */
+const pieces = open => Array.from({ length: 2 * ARM + 1 }, (_, i) => {
+  const side = Math.sign(i - ARM), far = Math.abs(i - ARM) / ARM; // -1 left, 1 right, and how far from the middle, from 0 to 1
+  return [(26 - DOT) / 2 + side * REACH * (open ? far : 1), (17 - DOT) / 2 + (open ? RISE * (far - 0.5) : 0)];
+});
 const STATUS = { working: "working", blocked: "blocked", done: "done", idle: "idle" };
 
 const short = text => text.length > 160 ? text.slice(0, 160).replace(/\s+\S*$/, "") + "…" : text;
@@ -275,14 +280,13 @@ export class Strip {
     return div().absolute().left(x).top(TOP).w(width).h(CARD).opacity(faded ? 0.4 : 1).child(card).when(alert, el => el.child(this.corner(count, color, t)));
   }
 
-  /** The three dots at the end of a card's badge: everything else you can do with the worktree. They take the color of what is going on. While their menu is open they are one line: the middle dot reaches out to the other two, and draws back when it closes. */
+  /** The three dots at the end of a card's badge: everything else you can do with the worktree. They take the color of what is going on. As their menu opens they become an arrow up, and dots again as it closes: see `pieces`. */
   dots(w, x, color) {
-    const what = about(w), told = hint(what), t = theme(), tone = told ? t[told[0]] : color, open = this.menuOf === w.path, all = 3 * DOT + 2 * APART, from = (26 - all) / 2;
-    const dot = (id, left, width) => div().id(`dot-${w.path}-${id}`).absolute().top((17 - DOT) / 2).left(left).w(width).h(DOT).rounded(circle(DOT)).bg(tone), reach = { duration: 240, easing: "ease-in-out" };
+    const what = about(w), told = hint(what), t = theme(), tone = told ? t[told[0]] : color, open = this.menuOf === w.path, glide = { duration: 280, easing: "ease-in-out" };
     return press(h_flex().id(`menu-${w.path}`).relative().flex_none().w(26).h(17).items_center().justify_center().rounded(ROUND.item).when(Boolean(told) || open, el => el.bg(tone + TINT.soft)).hover(s => s.bg(tone + TINT.strong)).tooltip([...(told ? [told[1]] : []), "Everything else for this worktree"].join("\n")),
       (_e, cx) => { cx.stop_propagation(); this.menuOf = w.path; openMenu(w, x); })
       .children(what.tests?.running ? [icon("spinner", 11, tone).spin(900)]
-        : [dot(0, from, DOT), dot(2, from + 2 * (DOT + APART), DOT), dot(1, open ? from : from + DOT + APART, open ? all : DOT).transition("left", reach).transition("width", reach)]);
+        : pieces(open).map(([left, top], i) => div().id(`dot-${w.path}-${i}`).absolute().left(left).top(top).w(DOT).h(DOT).rounded(circle(DOT)).bg(tone).transition("left", glide).transition("top", glide)));
   }
   /** Notices that the menu is gone, however it was closed: it says that it is there as long as it is. */
   menus(cx) {
