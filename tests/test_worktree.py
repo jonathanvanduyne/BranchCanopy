@@ -125,6 +125,7 @@ class Create(unittest.TestCase):
 
     def test_what_a_branch_brings_along_for_the_ai_tool(self):
         path = worktree.create(self.repo, "theirs", os.path.join(self.base, "wt"))["path"]
+        self.git("config", "user.name", "t"); self.git("config", "user.email", "t@example.com")
         before = worktree.brings(self.repo, path)
         self.assertEqual(before["files"], [])
         os.makedirs(os.path.join(path, "web", ".claude"))
