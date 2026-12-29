@@ -1,9 +1,9 @@
-// The dialog behind "Stuck" in the header: the worktrees you set aside, and those that can't move on. Setting one aside only takes its card
+// The dialog behind "On hold" in the header: the worktrees you put there, and those that can't move on. Putting one on hold only takes its card
 // out of the header. What counts as stuck is in stuck.js.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props, run, theme } from "herdr";
-import { TINT } from "./colors.js";
+import { INK, TINT } from "./colors.js";
 import { asideOf, button, calls, chip, closeX, colorOf, icon, newSigns, openUrl, openWorktree, ownerOf, press, setAside, signsOf, spaceOf, worktrees } from "./data.js";
 
 export class Stuck {
@@ -21,7 +21,7 @@ export class Stuck {
 
   /** One reason. It opens the page that says so, if there is one. */
   sign(w, s, t) {
-    const line = h_flex().id(`sign-${w.path}-${s.id}`).min_w(0).gap(6).items_center().text_size(11.5).text_color(t.muted).child(div().flex_none().w(4).h(4).rounded(2).bg(t.working)).child(div().min_w(0).truncate().child(s.text));
+    const line = h_flex().id(`sign-${w.path}-${s.id}`).min_w(0).gap(6).items_center().text_size(11.5).text_color(t.muted).child(div().flex_none().w(4).h(4).rounded(2).bg(INK.stopped)).child(div().min_w(0).truncate().child(s.text));
     return s.url ? press(line.hover(x => x.text_color(t.foreground)).tooltip("Open it in the browser").child(icon("mods/canopy/external.svg", 10, t.dim)), (_e, cx) => { cx.stop_propagation(); openUrl(cx, s.url); }) : line;
   }
   /** A button on a row, which doesn't open the row's worktree. */
@@ -36,8 +36,8 @@ export class Stuck {
           .when(Boolean(owner), el => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(String(owner))))
           .when(aside && calls(w), el => el.child(chip("Waits for your answer", t.blocked, t))))
         .children(found.length ? found.map(s => this.sign(w, s, t)) : [div().text_size(11.5).text_color(t.dim).child("Nothing is in the way")]))
-      .children(aside ? [this.act(`back-${w.path}`, "Put it back", "Its card goes back into the header", t, () => setAside(w, false))]
-        : [this.act(`keep-${w.path}`, "Keep", "Leave it in the header, until something else holds it up", t, () => setAside(w, false)), this.act(`aside-${w.path}`, "Set aside", "Takes its card out of the header. The worktree stays as it is.", t, () => setAside(w, true))]);
+      .children(aside ? [this.act(`back-${w.path}`, "Resume", "Its card goes back into the header", t, () => setAside(w, false))]
+        : [this.act(`keep-${w.path}`, "Keep", "Leave it in the header, until something else holds it up", t, () => setAside(w, false)), this.act(`aside-${w.path}`, "Put on hold", "Takes its card out of the header. The worktree stays as it is.", t, () => setAside(w, true))]);
   }
   part(title, about, some, t) {
     return v_flex().flex_none().py(8).gap(2)
@@ -49,13 +49,13 @@ export class Stuck {
     const t = theme(), all = worktrees(), aside = all.filter(asideOf), stuck = all.filter(w => newSigns(w).length);
     return v_flex().id("canopy-stuck").track_focus(this.handle).size_full().p(16).justify_center().text_size(13).text_color(t.foreground)
       .on_key_down((e, cx) => { if (e.key === "escape") this.close(); cx.stop_propagation(); })
-      .child(v_flex().w_full().max_h_full().overflow_hidden().rounded(12).border_2().border_color(t.input).bg(t.popover).shadow_lg()
-        .child(h_flex().flex_none().h(48).pl(16).pr(10).gap(10).items_center().bg(t.muted + TINT.wash).border_b(1).border_color(t.input)
-          .child(icon("clock", 15, t.muted)).child(div().flex_none().text_size(14).font_semibold().child("Stale and stuck worktrees")).child(div().flex_1())
+      .child(v_flex().w_full().max_h_full().overflow_hidden().rounded(12).border_2().border_color(INK.stopped).bg(t.popover).shadow_lg()
+        .child(h_flex().flex_none().h(48).pl(16).pr(10).gap(10).items_center().bg(INK.stopped + TINT.wash).border_b(1).border_color(INK.stopped + TINT.strong)
+          .child(div().flex_none().text_size(15).child("✋")).child(div().flex_none().text_size(14).font_semibold().child("Worktrees on hold")).child(div().flex_1())
           .child(closeX("stuck-close", 26, "Close", t, () => this.close())))
         .child(v_flex().id("stuck-list").min_h(0).flex_shrink_1().overflow_y_scroll().py(4)
           .when(stuck.length > 0, el => el.child(this.part("Seem stuck", "Still in the header. You decide whether they stay there.", stuck, t)))
-          .when(aside.length > 0, el => el.child(this.part("Set aside", "Out of the header. Comments and questions still reach you.", aside, t)))
-          .when(!stuck.length && !aside.length, el => el.child(div().px(18).py(12).text_color(t.dim).child("Nothing is stuck, and nothing is set aside")))));
+          .when(aside.length > 0, el => el.child(this.part("On hold", "Out of the header. Comments and questions still reach you.", aside, t)))
+          .when(!stuck.length && !aside.length, el => el.child(div().px(18).py(12).text_color(t.dim).child("Nothing is stuck, and nothing is on hold")))));
   }
 }

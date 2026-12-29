@@ -1,4 +1,4 @@
-// The top row: a card per worktree that isn't set aside, then your open pull requests that have none yet, then +.
+// The top row: a card per worktree that isn't on hold, then your open pull requests that have none yet, then +.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import * as herdr from "herdr";
@@ -17,7 +17,7 @@ import { stackState, stackTab, stackTool } from "./stack.js";
 import { testTool } from "./tests.js";
 import { testState } from "./todo.js";
 
-const LIGHTS = 84, BUTTON = 34, GAP = 8, CARD = 32, TOP = 8, PLUS = 92, ASKED = 104, STUCK = 84, GEAR = 30, LEAST = 190, MOST = 440; // LIGHTS clears the Mac's window buttons
+const LIGHTS = 84, BUTTON = 34, GAP = 8, CARD = 32, TOP = 8, PLUS = 92, ASKED = 104, STUCK = 108, GEAR = 30, LEAST = 190, MOST = 440; // LIGHTS clears the Mac's window buttons
 const STATUS = { working: "working", blocked: "blocked", done: "done", idle: "idle" };
 
 const short = text => text.length > 160 ? text.slice(0, 160).replace(/\s+\S*$/, "") + "…" : text;
@@ -322,7 +322,7 @@ export class Strip {
       .when(Boolean(owner), el => el.child(div().flex_none().max_w(110).truncate().text_size(11).text_color(INK.review).child(owner)))
       .children(notes ? [notes] : []).child(div().flex_1())
       .when(w.dirty > 0, el => el.child(div().flex_none().text_size(10.5).text_color(t.working).child(`±${w.dirty}`)))
-      .child(closeX(`remove-${w.path}`, 17, w.main ? "Done with this branch, or set it aside…" : "Remove this worktree, or set it aside…", t, () => removeWorktree(w))));
+      .child(closeX(`remove-${w.path}`, 17, w.main ? "Done with this branch, or put it on hold…" : "Remove this worktree, or put it on hold…", t, () => removeWorktree(w))));
   }
 
   /** One of your open pull requests that isn't checked out: a click makes its worktree. */
@@ -380,9 +380,9 @@ export class Strip {
         .child(icon(EYE, 13, INK.review)).child(`Reviews ${asked}`), () => openReviews())
         .when(yours > 0, el => el.child(div().absolute().top(-6).right(-5).min_w(15).h(15).px(4).rounded(8).bg(t.solid).text_size(9.5).line_height("15px").font_semibold().text_center().text_color(t.solid_foreground).child(String(yours))))))
       .when(away > 0, el => el.child(press(h_flex().id("stuck").absolute().right(side + 10 + GEAR + GAP + PLUS + GAP + (asked ? ASKED + GAP : 0)).top(TOP).w(STUCK).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
-        .bg(t.background).border_1().border_color(t.input).text_size(12).font_medium().text_color(t.muted).hover(s => s.bg(t.hover))
-        .tooltip([aside.length && `${aside.length} set aside`, stuck.length && `${stuck.length} that ${stuck.length === 1 ? "seems" : "seem"} stuck`, calling && `${calling} set aside ${calling === 1 ? "waits" : "wait"} for your answer`].filter(Boolean).join("\n"))
-        .child(icon("clock", 13, t.muted)).child(`Stuck ${away}`), () => openStuck())
+        .bg(INK.stopped + TINT.soft).border_1().border_color(INK.stopped + TINT.line).text_size(12).font_medium().text_color(INK.stopped).hover(s => s.bg(INK.stopped + TINT.medium))
+        .tooltip([aside.length && `${aside.length} on hold`, stuck.length && `${stuck.length} that ${stuck.length === 1 ? "seems" : "seem"} stuck: your call`, calling && `${calling} on hold ${calling === 1 ? "waits" : "wait"} for your answer`].filter(Boolean).join("\n"))
+        .child("✋").child(`On hold ${away}`), () => openStuck())
         .when(calling > 0, el => el.child(this.dot(calling, t.blocked, t)))))
       .when(Boolean(repo), el => el.child(press(h_flex().id("wt-new").absolute().right(side + 10 + GEAR + GAP).top(TOP).w(PLUS).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
         .bg(t.accent + TINT.soft).border_1().border_color(t.accent + TINT.line).text_size(12).font_medium().text_color(t.accent).hover(s => s.bg(t.accent + TINT.medium)).tooltip(tracker() === "none" ? "New worktree" : "New worktree from a ticket")

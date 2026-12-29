@@ -102,12 +102,12 @@ Click one to go there. On it are small icons for its ticket, pull request, dev s
 
 **Reviews**, beside `+ Ticket`, lists teammates' pull requests that wait for a review, those that ask you by name first. A click checks one out. Work that isn't yours is silver, with an eye and its author's name, and committing and pushing are off there.
 
-**Stuck**, beside it, is there when a worktree can't move on or was set aside:
+**✋ On hold**, beside it, is there when a worktree can't move on or you stopped working on it:
 
-- **Seem stuck**: a label like `do not merge` on the pull request, conflicts, a ticket that is blocked or on hold, or two weeks without any change. BranchCanopy only suggests: `Set aside` takes the card out of the header, `Keep` leaves it there until something else comes up.
-- **Set aside**: their cards are out of the header, and nothing else about them changes. Comments and questions still reach you, and a red number on the button says how many wait for your answer. Click one to go there, or put it back.
+- **Seem stuck**: a label like `do not merge` on the pull request, conflicts, a ticket that is blocked or on hold, or two weeks without any change. BranchCanopy only suggests: `Put on hold` takes the card out of the header, `Keep` leaves it there until something else comes up.
+- **On hold**: their cards are out of the header, and nothing else about them changes. Comments and questions still reach you, and a red number on the button says how many wait for your answer. Click one to go there, or press `Resume` to have its card back.
 
-Any other worktree can be set aside too, with the `×` on its card.
+Any other worktree can be put on hold too, with the `×` on its card.
 
 ### Updates
 
