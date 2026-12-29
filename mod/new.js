@@ -1,10 +1,10 @@
-// The dialog behind "+ Ticket": paste a ticket, get a pushed branch named after it, its worktree, and the AI tool reading the ticket.
+// The dialog behind "+ New Worktree": paste a ticket, get a pushed branch named after it, its worktree, and the AI tool reading the ticket.
 // With a `branch` prop it checks that one out instead (a pull request without a worktree).
 import { div } from "gpui-kit";
 import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props, shared, theme } from "herdr";
 import { agentName, argv, argvWith, busy, closeX, icon, job, press, prs, reviews, startJob, ticketName, ticketUrl, ticketWord, tracker } from "./data.js";
-import { ask, progress } from "./jobs.js";
+import { ask, progress, steps } from "./jobs.js";
 
 /** What the chat starts with: the ticket, whatever else was pasted, and to plan before it changes anything. */
 export function firstPrompt(key, title, pasted) {
@@ -120,7 +120,8 @@ export class New {
         .child(label("Branch"))
         .child(this.field("new-name", this.naming, 34, t, Input.new(this.name).h_full()))
         .child(div().flex_none().text_size(12).line_height("18px").text_color(t.dim).child(`Starts from the latest main branch and is pushed. ${agentName()} then reads ${tracker() === "none" ? "the code" : "the ticket"} and proposes a plan before changing anything.`)))
-      .when(Boolean(this.branch) && !working, el => el.child(div().text_color(t.foreground).child(pr ? `#${pr.number}  ${pr.title}` : this.branch)).child(div().text_size(12).text_color(t.dim).child(`Checks out ${this.branch} in its own worktree and opens ${agentName()} there.${theirs ? " It is outlined in silver, so you can tell it isn't yours." : ""}`)))
+      .when(Boolean(this.branch) && !working, el => el.child(div().text_color(t.foreground).child(pr ? `#${pr.number}  ${pr.title}` : this.branch)).child(div().text_size(12).text_color(t.dim).child(`Checks out ${this.branch} in its own worktree and opens ${agentName()} there.${theirs ? " It is outlined in silver, so you can tell it isn't yours." : ""}`))
+        .child(div().h(2)).child(steps({ kind: "create", existing: true }, t)))
       .when(Boolean(this.error) && !working, el => el.child(div().flex_none().max_h(54).overflow_hidden().text_size(12).text_color(t.blocked).child(this.error)))
       .child(div().flex_1())
       .when(!working, el => el.child(h_flex().flex_none().gap(8).justify_end()

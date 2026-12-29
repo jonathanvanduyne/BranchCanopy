@@ -138,6 +138,8 @@ export function signsOf(w) {
 export const asideOf = w => isAside(shared("canopy.aside"), w);
 /** The signs that make BranchCanopy suggest to set a worktree aside: those you didn't say "Keep" to. */
 export const newSigns = w => asideOf(w) ? [] : unseen(shared("canopy.aside"), w, signsOf(w));
+/** The ones you said "Keep" to while something holds them up: you may still change your mind. */
+export const keptOf = w => !asideOf(w) && signsOf(w).length > 0 && !newSigns(w).length;
 export const setAside = (w, aside) => setShared("canopy.aside", decide(shared("canopy.aside"), w, aside, signsOf(w)));
 /** After a look at the worktrees. When a repository couldn't be read, its worktrees aren't gone. */
 export function tidyAside() {
@@ -166,7 +168,7 @@ export function startJob(spec) {
 /** Opens a worktree in a new space, behind a small dialog that shows how far it is. */
 export function openWorktree(w) {
   const name = w.branch ?? w.path.split("/").pop();
-  if (startJob({ kind: "open", path: w.path, name, argv: argv() })) openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 420, height: 190, props: { part: "progress" } });
+  if (startJob({ kind: "open", path: w.path, name, argv: argv() })) openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 440, height: 248, props: { part: "progress" } });
 }
 export const openNotes = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 1, height: 1, props: { part: "notes", path: w.path } });
 export const removeWorktree = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 500, height: 720, props: { part: "remove", repo: w.repo, path: w.path } });
@@ -215,7 +217,7 @@ export const argvWith = text => [...argv(), ...(agentOf().ask ?? []), text];
 export const openSetup = () => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 600, height: 760, props: { part: "setup" } });
 
 /** The dialog for a new worktree: from a ticket, or for `branch` (a pull request that isn't checked out yet). */
-export const newWorktree = (repo, branch) => openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 540, height: branch ? 250 : 452, props: { part: "new", repo, ...(branch ? { branch } : {}) } });
+export const newWorktree = (repo, branch) => openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 540, height: branch ? 388 : 452, props: { part: "new", repo, ...(branch ? { branch } : {}) } });
 
 /** The file the viewer shows, kept per worktree. mode: "file" or "diff". */
 export const opened = root => shared("canopy.open")?.[root] ?? null;
