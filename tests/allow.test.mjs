@@ -71,7 +71,7 @@ test("nothing starts by itself in a teammate's worktree", () => {
   chat.keep();
   assert.deepEqual([state.ran, state.overlays], [[], []]);
   chat.width = 900;
-  assert.match(texts(chat), /Start Claude when you're ready/);
+  assert.match(texts(chat), /Claude waits/);
   state.spaces[0].folder = own.path;
   chat.since = new Map([["s1", 0]]);
   chat.keep();
