@@ -12,6 +12,7 @@ import { Jobs } from "./jobs.js";
 import { mergeLook } from "./look.js";
 import { noteRoom, noteTabs } from "./notes.js";
 import { Requests } from "./past.js";
+import { ticketMinutes } from "./start.js";
 import { stackState, stackTab, stackTool } from "./stack.js";
 import { testTool } from "./tests.js";
 import { testState } from "./todo.js";
@@ -203,7 +204,7 @@ export class Strip {
   /** Without a saved token, tickets come through Claude's Jira connector. That takes seconds and some of Claude's usage: all keys in
    *  one go, and again only after `jira_minutes`, or when you press refresh. */
   jira(cx, now = false) {
-    const keys = shared("canopy.remote")?.ask ?? [], every = Math.max(5, shared("canopy.config")?.jira_minutes ?? 15) * 60000;
+    const keys = shared("canopy.remote")?.ask ?? [], every = ticketMinutes(shared("canopy.config")) * 60000;
     if (this.asking || (!now && Date.now() < (this.jiraDue ?? 0))) return;
     if (now) this.askAgain = false;
     const age = k => Date.now() - Date.parse(ticketOf(k)?.at ?? 0), old = keys.filter(k => now || age(k) > every / 2);

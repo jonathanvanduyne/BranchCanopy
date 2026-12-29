@@ -13,6 +13,12 @@ export const chosen = set => Boolean(set?.tickets) || hasSite(set);
 /** The trackers to choose from. Another code host's own is left out, unless it is what you chose. */
 export const trackersFor = (host, set) => ["jira", "github", "azure", "none"].filter(id => id === trackerOf(set) || !host || !["github", "azure"].includes(id) || id === host);
 
+/** How often Claude looks at your tickets. */
+export const ticketMinutes = set => Math.max(5, set?.jira_minutes ?? 15);
+
+/** How Claude's last look at Jira went: "reading", "failed", "works", or "unknown" before the first. `keys`: the tickets it is asked for. */
+export const claudeReads = (jira, keys, tickets) => jira?.asking ? "reading" : jira?.error ? "failed" : (keys ?? []).some(k => tickets?.[k]?.status) ? "works" : "unknown";
+
 /** What is done, out of `setup.py state` and the settings: {repos, agent, host, tickets}. */
 export function progress(s, set) {
   const repos = s.repos ?? [], tool = s.agents?.[programName(set?.agent?.[0] ?? "claude")], kind = trackerOf(set), boards = Object.values(s.boards ?? {});

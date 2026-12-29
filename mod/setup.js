@@ -4,10 +4,10 @@ import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, notify, pickFiles, pickFolder, props, readTextFile, setShared, shared, theme } from "herdr";
 import { INK, TINT } from "./colors.js";
-import { AGENTS, CONFIG, HERE, HOSTS, argv, closeX, icon, keepTheme, prefers, press, programName, setupColor, tool, tracker } from "./data.js";
+import { AGENTS, CONFIG, HERE, HOSTS, argv, closeX, icon, keepTheme, mono, prefers, press, programName, setupColor, tool, tracker } from "./data.js";
 import { colorsIn, paletteOf } from "./palette.js";
 import { lookTab, noticesTab, ownPalettes } from "./preferences.js";
-import { chosen as trackerChosen, progress, trackersFor } from "./start.js";
+import { chosen as trackerChosen, claudeReads, progress, ticketMinutes, trackersFor } from "./start.js";
 
 const TABS = [["connect", "Connections"], ["look", "Look"], ["notices", "Notifications"]];
 const TRACKERS = { jira: "Jira", github: "GitHub Issues", azure: "Azure DevOps", none: "None" };
@@ -204,10 +204,25 @@ export class Setup {
     return h_flex().id(id).min_h(30).gap(8).items_center().text_size(12.5)
       .child(good === undefined ? icon("spinner", 13, t.dim).spin(900) : icon(good ? "circle-check" : "clock", 14, good ? t.done : t.working))
       .child(div().flex_1().min_w(0).line_height("17px").text_color(good ? t.foreground : t.muted).child(words))
-      .when(Boolean(action), el => el.child(press(h_flex().id(`${id}-go`).flex_none().h(28).px(12).gap(6).items_center().rounded(7).bg(good === false ? t.solid : t.raised).text_color(good === false ? t.solid_foreground : t.foreground).text_size(12).font_medium().hover(s => s.opacity(0.85))
-        .child(action).child(icon("mods/canopy/external.svg", 11, good === false ? t.solid_foreground : t.dim)), (_e, cx) => this.act(cx, what, "open", what))))
+      .when(Boolean(action), el => el.child(this.go(id, action, good === false, t, what)))
       .when(Boolean(out), el => el.child(press(h_flex().id(`${id}-out`).flex_none().h(28).px(10).items_center().rounded(7).text_size(12).text_color(t.muted).hover(s => s.bg(t.raised).text_color(t.foreground)).tooltip("To sign in with another account")
         .child("Sign out"), () => { this.leaving = id; })));
+  }
+  /** The button that opens a sign-in. `strong`: nothing works without it. */
+  go(id, words, strong, t, what) {
+    return press(h_flex().id(`${id}-go`).flex_none().h(28).px(12).gap(6).items_center().rounded(7).bg(strong ? t.solid : t.raised).text_color(strong ? t.solid_foreground : t.foreground).text_size(12).font_medium().hover(s => s.opacity(0.85))
+      .child(words).child(icon("mods/canopy/external.svg", 11, strong ? t.solid_foreground : t.dim)), (_e, cx) => this.act(cx, what, "open", what));
+  }
+  /** One of several settings of a step, with its name in front. */
+  row(name, t, ...inside) {
+    return h_flex().items_start().gap(10).child(h_flex().flex_none().w(74).h(30).items_center().text_size(12).text_color(t.dim).child(name))
+      .child(v_flex().flex_1().min_w(0).min_h(30).justify_center().gap(6).children(inside.filter(Boolean)));
+  }
+  /** One way to sign in: what it is, and in a few words what to know about it. */
+  way(mark, title, note, color, t, button) {
+    return h_flex().min_h(44).py(6).pl(10).pr(6).gap(10).items_center().child(mark)
+      .child(v_flex().flex_1().min_w(0).child(div().text_size(12.5).line_height("17px").child(title)).child(div().text_size(11.5).line_height("16px").text_color(color).child(note)))
+      .when(Boolean(button), el => el.child(button));
   }
   confirm(id, out, t) {
     const button = (name, words, bg, fg, fn) => press(h_flex().id(`${id}-${name}`).flex_none().h(28).px(12).items_center().rounded(7).bg(bg).text_color(fg).text_size(12).font_medium().hover(s => s.opacity(0.85)).child(words), fn);
@@ -285,12 +300,28 @@ export class Setup {
     return { what: `azure:${org}`, note: this.state.tokens?.includes(org) ? `Sign out of ${org}? The token saved on this computer is deleted.` : "Sign out of the Azure CLI? That covers all your organizations, and every program on this computer that uses it." };
   }
 
+  /** How Claude's last look at Jira went. With several sites it isn't known which of them it was. */
+  claudeReads() {
+    if (this.state?.own_sites?.length) return "unknown";
+    return claudeReads(shared("canopy.jira"), shared("canopy.remote")?.ask, shared("canopy.tickets"));
+  }
   /** The sign-in of one Jira site. `what`: "jira", or "jira:<host>" for a repository's own. */
   jiraLine(s, what, name, token, t) {
     if (!s) return this.line(what, undefined, "Checking…", null, t);
     if (token) return this.line(what, true, `Signed in to ${name}${typeof token === "string" ? ` as ${token}` : ""}`, null, t, null, { what, note: `Sign out of ${name}? The token in ${s.store} is deleted.` });
-    return s.by_agent ? this.line(what, true, `Claude reads ${what === "jira" ? "your tickets" : "them"} if you have added its Atlassian connector. A token of your own is faster and uses no Claude time.`, "Add a token", t, what)
-      : this.line(what, false, `${name} needs an API token to show your tickets`, "Sign in", t, what);
+    if (!s.by_agent) return this.line(what, false, `${name} needs an API token to show your tickets`, "Sign in", t, what);
+    const add = this.go(what, "Add a token", false, t, what), reads = this.claudeReads();
+    if (what !== "jira") return h_flex().h(30).gap(8).items_center().text_size(12.5).child(icon(AGENTS.claude.icon, 14, INK.claude)).child(div().flex_1().min_w(0).child("Through Claude")).child(add);
+    const [mark, note, color] = {
+      works: [icon("circle-check", 14, t.done), `Works. Looks every ${ticketMinutes(shared("canopy.config"))} minutes.`, t.dim],
+      reading: [icon("spinner", 13, t.dim).spin(900), "Reading your tickets…", t.dim],
+      failed: [icon("clock", 14, t.working), "Couldn't read Jira. Check Claude's Atlassian connector.", t.working],
+      unknown: [icon(AGENTS.claude.icon, 14, INK.claude), "Needs Claude's Atlassian connector", t.dim],
+    }[reads];
+    return v_flex().rounded(8).border_1().border_color(t.input).bg(t.background)
+      .child(this.way(mark, "Through Claude", note, color, t))
+      .child(div().h(1).bg(t.input))
+      .child(this.way(icon("plus", 14, t.dim), "With your own token", "Faster, and saves Claude usage", t.dim, t, add));
   }
   /** The repositories with a Jira site of their own, for who works for more than one company. */
   ownSites(s, t) {
@@ -315,16 +346,29 @@ export class Setup {
   /** An organization or an account that step 3 already shows isn't shown again. */
   tickets(s, t) {
     const set = shared("canopy.config") ?? {}, chosen = trackerChosen(set), kind = chosen ? tracker() : null, jira = kind === "jira", azure = kind === "azure", items = Object.entries(s?.boards ?? {});
-    return this.step(4, this.done.tickets, "Tickets", t,
+    return this.step(4, this.done.tickets && !(jira && s?.by_agent && !s.jira_token && this.claudeReads() === "failed"), "Tickets", t,
       h_flex().flex_wrap().gap(6).children(trackersFor(s?.host, set).map(id => this.pick(id, TRACKERS[id], null, INK.ticket, kind === id, t, (_e, cx) => this.act(cx, "tickets", "set", "tickets", JSON.stringify(id))))),
-      jira && this.field("jira-site", this.siting, this.site, t),
-      jira && this.jiraLine(s, "jira", "Jira", s?.jira_token, t),
-      ...(jira ? this.ownSites(s, t) : []),
-      kind === "github" && (s?.host === "github" ? div().text_size(12.5).text_color(t.muted).child("Uses your GitHub sign-in from step 3") : this.signIn("github", "GitHub", s?.github, t)),
-      azure && this.field("azure-project", this.placing, this.project, t),
-      azure && div().text_size(11.5).line_height("16px").text_color(s?.unplaced?.length ? t.working : t.dim).child(s?.unplaced?.length ? `Which project are the work items of ${s.unplaced.join(", ")} in? Paste its address above.` : "Work items are read from the same Azure DevOps project as your repository. Paste an address only if yours are in another project."),
-      ...(azure ? items.filter(([org, ok]) => ok || !s.azure?.[org]).map(([org, ok]) => ok === null ? this.offline(`boards-${org}`, org, t) : this.line(`boards-${org}`, ok === true, ok === true ? `Work items of ${org} can be read` : ok ? `Your token for ${org} can't read work items. Make one that can.` : `Not signed in to Azure DevOps (${org})`, ok === true ? null : "Sign in", t, "azure", ok === true && !s.azure?.[org] ? this.leaveAzure(org) : null)) : []),
-      chosen && kind !== "none" && div().text_size(11.5).line_height("16px").text_color(t.dim).child(jira ? "A ticket is found by its key in the branch name, like ABC-123-fix-login." : `${azure ? "A work item" : "An issue"} is found by its number in the branch name, like 123-fix-login.`));
+      ...(jira ? this.jiraRows(s, t) : azure ? this.azureRows(s, items, t) : kind === "github" ? [this.row("Sign-in", t, s?.host !== "github" ? this.signIn("github", "GitHub", s?.github, t)
+        : this.line("issues", Boolean(s.github?.signed), s.github?.signed ? "Same as your code host" : "Sign in to your code host first", null, t))] : []),
+      chosen && kind !== "none" && this.row("Branches", t, this.example(jira ? "ABC-123" : "123", jira ? "The key links a branch to its ticket" : `The ${azure ? "work item" : "issue"} number links a branch to it`, t)));
+  }
+  jiraRows(s, t) {
+    const own = this.ownSites(s, t);
+    return [this.row("Site", t, this.field("jira-site", this.siting, this.site, t)), this.row("Sign-in", t, this.jiraLine(s, "jira", "Jira", s?.jira_token, t)), own.length > 0 && this.row("Other sites", t, ...own)];
+  }
+  azureRows(s, items, t) {
+    const lines = items.filter(([org, ok]) => ok || !s.azure?.[org]).map(([org, ok]) => ok === null ? this.offline(`boards-${org}`, org, t) : this.line(`boards-${org}`, ok === true, ok === true ? `Work items of ${org} can be read` : ok ? `Your token for ${org} can't read work items. Make one that can.` : `Not signed in to Azure DevOps (${org})`, ok === true ? null : "Sign in", t, "azure", ok === true && !s.azure?.[org] ? this.leaveAzure(org) : null));
+    return [
+      this.row("Project", t, this.field("azure-project", this.placing, this.project, t),
+        div().text_size(11.5).line_height("16px").text_color(s?.unplaced?.length ? t.working : t.dim).child(s?.unplaced?.length ? `Which project are the work items of ${s.unplaced.join(", ")} in? Paste its address above.` : "The same project as your code, unless you paste another.")),
+      lines.length > 0 && this.row("Sign-in", t, ...lines),
+    ];
+  }
+  /** What a branch is called, so that its ticket is found. */
+  example(key, note, t) {
+    return h_flex().gap(10).items_center()
+      .child(h_flex().flex_none().h(22).px(7).items_center().rounded(5).bg(t.raised).font_family(mono()).text_size(11.5).child(div().text_color(INK.ticket).child(key)).child(div().text_color(t.dim).child("-fix-login")))
+      .child(div().flex_1().min_w(0).text_size(11.5).text_color(t.dim).child(note));
   }
 
   /** The names of the tabs, in the title bar. */

@@ -1,7 +1,7 @@
 // Run: node --test tests/*.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { progress, ready, steps, trackerOf, trackersFor } from "../mod/start.js";
+import { claudeReads, progress, ready, steps, trackerOf, trackersFor } from "../mod/start.js";
 
 const claude = { claude: { installed: true, signed: true } }, on = (host, more) => ({ repos: [{ path: "/r", host }], host, agents: claude, ...more });
 const states = (now, set) => steps(now, set).map(s => s.state);
@@ -58,4 +58,12 @@ test("tickets: optional, and done once chosen and readable", () => {
   assert.equal(ready(now), true);
   assert.deepEqual(states(now, { repos: ["/r"] }), ["done", "done", "done", "next"]);
   assert.equal(trackerOf({ jira: { site: "x" } }), "jira");
+});
+
+test("the settings only say that Claude's look at Jira works when it did", () => {
+  assert.equal(claudeReads(null, null, null), "unknown");
+  assert.equal(claudeReads({ asking: false, error: null }, ["A-1"], { "A-1": { error: "Jira didn't return this ticket" }, "B-1": { status: "Done" } }), "unknown");
+  assert.equal(claudeReads({ asking: false, error: null }, ["A-1"], { "A-1": { status: "Done" } }), "works");
+  assert.equal(claudeReads({ asking: false, error: "no connector" }, ["A-1"], { "A-1": { status: "Done" } }), "failed");
+  assert.equal(claudeReads({ asking: true, error: null }, [], {}), "reading");
 });
