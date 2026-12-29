@@ -25,6 +25,7 @@ export const CODE_SIZES = [9, 18];
 export const DEFAULTS = {
   theme: "proton", colored_frames: true, card_icons: CARD_ICONS, notes: true, note_font: "handwritten", code_size: 11, indent_rainbow: true,
   editor: "vscode", editor_command: "",
+  stuck_labels: ["do not merge", "dnm", "blocked", "on hold"], stale_days: 14,
   skills_hidden: [], skill_groups_hidden: [],
   notify_claude: true, notify_checks: true, notify_bots: false, review_bots: false,
 };

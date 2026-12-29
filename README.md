@@ -102,6 +102,13 @@ Click one to go there. On it are small icons for its ticket, pull request, dev s
 
 **Reviews**, beside `+ Ticket`, lists teammates' pull requests that wait for a review, those that ask you by name first. A click checks one out. Work that isn't yours is silver, with an eye and its author's name, and committing and pushing are off there.
 
+**Stuck**, beside it, is there when a worktree can't move on or was set aside:
+
+- **Seem stuck**: a label like `do not merge` on the pull request, conflicts, a ticket that is blocked or on hold, or two weeks without any change. BranchCanopy only suggests: `Set aside` takes the card out of the header, `Keep` leaves it there until something else comes up.
+- **Set aside**: their cards are out of the header, and nothing else about them changes. Comments and questions still reach you, and a red number on the button says how many wait for your answer. Click one to go there, or put it back.
+
+Any other worktree can be set aside too, with the `×` on its card.
+
 ### Updates
 
 - **Details**: where the ticket and the pull request stand.
@@ -240,6 +247,8 @@ Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` 
 | `editor_command` | for `"other"`: your editor's command, like `myeditor --line $LINE $FILE`. `$FOLDER` is the worktree |
 | `notify_bots`, `notify_claude`, `notify_checks` | alerts for comments by bots (false), for the AI tool (true), for failing checks (true) |
 | `review_bots` | also list pull requests by bots under Reviews (false) |
+| `stuck_labels` | labels that hold a pull request up (`"do not merge"`, `"dnm"`, `"blocked"`, `"on hold"`). Capitals and dashes don't matter |
+| `stale_days` | days without any change until a worktree seems stuck (14; 0 turns it off) |
 | `skills_hidden`, `skill_groups_hidden` | what the Skills list leaves out: skills by what runs them, like `"/release"`, and groups (`"repo"`, `"own"`, `"other"`, `"more"`) |
 | `poll_seconds` | how often the code host is asked (60) |
 | `jira_minutes` | how often tickets are read through Claude without a token (15; at least 5) |

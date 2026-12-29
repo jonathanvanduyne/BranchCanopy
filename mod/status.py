@@ -30,7 +30,7 @@ JIRA_SECONDS = 30  # for all tickets together: pull requests wait for them, and 
 PAGES_SECONDS, PAGES_KEPT = 10, 600  # how long reading the linked Confluence pages may take, and how long they are kept
 
 AUTHOR = "author{login __typename}"
-PR_FIELDS = """number title url headRefName isDraft %(a)s reviewDecision mergeable baseRefName additions deletions changedFiles
+PR_FIELDS = """number title url headRefName isDraft updatedAt labels(first:20){nodes{name}} %(a)s reviewDecision mergeable baseRefName additions deletions changedFiles
  commits(last:1){nodes{commit{statusCheckRollup{state contexts{checkRunCountsByState{state count} statusContextCountsByState{state count}}}}}}
  reviewRequests(first:10){nodes{requestedReviewer{... on User{login} ... on Team{name}}}}
  latestOpinionatedReviews(first:10){nodes{state url %(a)s}}
@@ -178,25 +178,39 @@ def default_of(path):
         return None
 
 
+def last_move(path):
+    """When a worktree last got a commit, a checkout or a reset, in seconds: git notes each in a file. 0 if that can't be told."""
+    try:
+        git = Path(path, ".git")
+        if git.is_file():  # every worktree but the main one has its folder elsewhere
+            git = Path(path, git.read_text(encoding="utf-8").partition("gitdir:")[2].strip())
+        return int((git / "logs" / "HEAD").stat().st_mtime)
+    except (OSError, ValueError):
+        return 0
+
+
 def stamp(w, rows):
-    """Without reading the files: their size and time are enough to know that it is worth a look."""
+    """(a stamp of the changed files, when the last of them was saved). Without reading the files: their size and time are enough to know that it is worth a look."""
+    last = 0
     h = hashlib.sha1((w.get("head") or "").encode())
     for row in rows[:2000]:
         h.update(row.encode("utf-8", "replace"))
         try:
             st = os.stat(os.path.join(w["path"], row[3:]))
             h.update(f"{st.st_mtime_ns} {st.st_size}".encode())
+            last = max(last, int(st.st_mtime))
         except OSError:  # deleted, or a name that git writes in quotes
             pass
-    return h.hexdigest()[:16]
+    return h.hexdigest()[:16], last
 
 
 def count_changes(w):
-    """Sets how many files a worktree has changed, and a stamp that is another one once any of them, or its commit, is. One that can't be read, such as one on a disk that isn't there, says so and leaves the others alone."""
+    """Sets how many files a worktree has changed, when something last happened in it, and a stamp that is another one once any of them, or its commit, is. One that can't be read, such as one on a disk that isn't there, says so and leaves the others alone."""
     try:
         st = sh(["git", "--no-optional-locks", "status", "--porcelain", "--no-renames", "--untracked-files=all"], w["path"])
         rows = [l for l in st.split("\n") if l]
-        w["dirty"], w["stamp"] = len(rows), stamp(w, rows)
+        w["stamp"], saved = stamp(w, rows)
+        w["dirty"], w["active"] = len(rows), max(saved, last_move(w["path"]))
     except Exception as e:
         w["dirty"], w["error"] = None, str(e)
 
@@ -295,6 +309,7 @@ def summarize(pr, me):
     return {
         "number": pr["number"], "title": pr["title"], "url": pr["url"], "branch": pr["headRefName"], "draft": pr["isDraft"],
         "author": login(pr), "mine": own,
+        "at": max([pr.get("updatedAt") or "", *(c["createdAt"] for c in comments), *(r["submittedAt"] or "" for r in reviews)]), "labels": [l["name"] for l in (pr.get("labels") or {}).get("nodes", [])],
         "review": pr["reviewDecision"], "conflict": pr["mergeable"] == "CONFLICTING",
         "ci": rollup.get("state"), "checks": tally(rollup.get("contexts") or {}), "needs": needs, "waiting": waiting, "unresolved": unresolved,
         "threads": {"open": len([t for t in threads if not t["isResolved"]]), "resolved": len([t for t in threads if t["isResolved"]])},

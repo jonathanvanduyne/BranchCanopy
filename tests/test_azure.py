@@ -42,13 +42,14 @@ class Azure(unittest.TestCase):
         def call(_auth, path, body=None):
             if "connectionData" in path:
                 return {"authenticatedUser": {"id": "1", "providerDisplayName": "Me"}}
-            return {"value": threads if "/threads" in path else builds if "evaluations" in path else [] if "/statuses" in path else prs}
+            return {"value": threads if "/threads" in path else builds if "evaluations" in path else [] if "/statuses" in path else [{"name": "do not merge", "active": True}, {"name": "old", "active": False}] if "/labels" in path else prs}
         with mock.patch.object(azure, "call", call), mock.patch.object(azure, "token", return_value="x"):
             me, mine, waiting = azure.prs_of(None, "org/proj/repo", ["AB-1-x"])
         self.assertEqual((me, [p["number"] for p in mine], [p["number"] for p in waiting]), ("Me", [1], [2]))
         pr, events = status.summarize(mine[0], me)
         self.assertEqual((pr["mine"], pr["conflict"], pr["checks"]["bad"], pr["url"]), (True, True, 1, "https://dev.azure.com/org/proj/_git/repo/pullrequest/1"))
         self.assertEqual([(u["path"], u["line"]) for u in pr["unresolved"] if u.get("path")], [("a/b.py", 4)])
+        self.assertEqual((pr["labels"], pr["at"]), (["do not merge"], "2026-01-03T00:00:00Z"))
         self.assertIn("az-1-7-1", [e["id"] for e in events])
         self.assertEqual(mine[0]["failing"], [{"name": "CI", "url": "https://dev.azure.com/org/proj/_build/results?buildId=5"}])
         self.assertTrue(status.asked(waiting[0], "/r", me)["yours"])

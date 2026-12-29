@@ -1,5 +1,6 @@
 """Run: python3 -m unittest discover -s tests"""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -90,6 +91,25 @@ class Status(unittest.TestCase):
         counts = status.tally({"checkRunCountsByState": [{"state": s, "count": n} for s, n in (("SUCCESS", 5), ("SKIPPED", 9), ("FAILURE", 2), ("QUEUED", 1))]})
         self.assertEqual((counts["ok"], counts["bad"], counts["running"]), (5, 2, 1))
         self.assertEqual(status.summarize(pull(), "me")[0]["checks"]["ok"], 0)
+
+    def test_labels_and_the_last_thing_that_happened(self):
+        pr, _ = status.summarize(dict(pull(comments=[said("1", "ann", "2026-01-05")]), updatedAt="2026-01-02", labels={"nodes": [{"name": "do not merge"}]}), "me")
+        self.assertEqual((pr["labels"], pr["at"]), (["do not merge"], "2026-01-05"))
+        self.assertEqual(status.summarize(pull(), "me")[0]["labels"], [])
+
+    def test_when_something_last_happened_in_a_worktree(self):
+        with tempfile.TemporaryDirectory() as d:
+            git = lambda *a, at="r": subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a], cwd=f"{d}/{at}", check=True, capture_output=True)
+            Path(d, "r").mkdir()
+            git("init", "-b", "main"); git("commit", "--allow-empty", "-m", "a"); git("worktree", "add", "-b", "b", "../w")
+            for path in (Path(d, "r", ".git", "logs", "HEAD"), Path(d, "r", ".git", "worktrees", "w", "logs", "HEAD")):
+                os.utime(path, (1000, 1000))
+            active = lambda: [w["active"] for w in status.local({"repos": [d + "/r"], "ticket": "x"})["repos"][0]["worktrees"]]
+            self.assertEqual(active(), [1000, 1000])
+            Path(d, "w", "new.txt").write_text("x", encoding="utf-8")
+            os.utime(Path(d, "w", "new.txt"), (2000, 2000))
+            self.assertEqual(active(), [1000, 2000])
+            self.assertEqual(status.last_move(d), 0)
 
     def test_unresolved_has_open_threads_and_what_needs_a_reply(self):
         pr, _ = status.summarize(pull(comments=[said("1", "ann", "2026-01-01"), said("2", "me", "2026-01-03"), said("3", "ann", "2026-01-05")],

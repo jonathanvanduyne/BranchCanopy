@@ -1,12 +1,12 @@
-// The top row: a card per worktree, then your open pull requests that have none yet, then +.
+// The top row: a card per worktree that isn't set aside, then your open pull requests that have none yet, then +.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import * as herdr from "herdr";
 import { agents, checking, notify, playSound, readTextFile, run, setShared, shared, theme, window, writeTextFile } from "herdr";
 import { INK, TINT } from "./colors.js";
 import {
-  CONFIG, EYE, HERE, agentName, assignColors, busy, closeX, colorOf, current, hostName, icon, job, keepOwners, keepTheme, needsOf, nextColor, newWorktree, onMac, onWindows, openOn, openReviews, openSetup, openStack, openTests, openUrl, openWorktree, ownerOf, prefers, press, prOf, prs,
-  removeWorktree, reviews, spaceOf, stackOf, stateOf, testsOf, ticketName, ticketOf, ticketUrl, tool, tracker, trackerName, worktrees, zoomed,
+  CONFIG, EYE, HERE, agentName, asideOf, assignColors, busy, calls, closeX, colorOf, current, hostName, icon, job, keepOwners, keepTheme, needsOf, newSigns, nextColor, newWorktree, onMac, onWindows, openOn, openReviews, openSetup, openStack, openStuck, openTests, openUrl, openWorktree, ownerOf, prefers, press, prOf, prs,
+  removeWorktree, reviews, spaceOf, stackOf, stateOf, testsOf, ticketName, ticketOf, ticketUrl, tidyAside, tool, tracker, trackerName, worktrees, zoomed,
 } from "./data.js";
 import { Jobs } from "./jobs.js";
 import { mergeLook } from "./look.js";
@@ -17,7 +17,7 @@ import { stackState, stackTab, stackTool } from "./stack.js";
 import { testTool } from "./tests.js";
 import { testState } from "./todo.js";
 
-const LIGHTS = 84, BUTTON = 34, GAP = 8, CARD = 32, TOP = 8, PLUS = 92, ASKED = 104, GEAR = 30, LEAST = 190, MOST = 440; // LIGHTS clears the Mac's window buttons
+const LIGHTS = 84, BUTTON = 34, GAP = 8, CARD = 32, TOP = 8, PLUS = 92, ASKED = 104, STUCK = 84, GEAR = 30, LEAST = 190, MOST = 440; // LIGHTS clears the Mac's window buttons
 const STATUS = { working: "working", blocked: "blocked", done: "done", idle: "idle" };
 
 const short = text => text.length > 160 ? text.slice(0, 160).replace(/\s+\S*$/, "") + "…" : text;
@@ -88,6 +88,7 @@ export class Strip {
         this.localText = text;
         setShared("canopy.local", data);
         assignColors(worktrees());
+        tidyAside();
         if (branches && branches !== worktrees().map(w => w.branch).join("\n")) this.again = true; // a new branch: look for its PR now
       }
       this.error = this.configError ?? data.repos.find(r => r.error)?.error ?? null;
@@ -321,7 +322,7 @@ export class Strip {
       .when(Boolean(owner), el => el.child(div().flex_none().max_w(110).truncate().text_size(11).text_color(INK.review).child(owner)))
       .children(notes ? [notes] : []).child(div().flex_1())
       .when(w.dirty > 0, el => el.child(div().flex_none().text_size(10.5).text_color(t.working).child(`±${w.dirty}`)))
-      .child(closeX(`remove-${w.path}`, 17, w.main ? "Done with this branch…" : "Remove this worktree…", t, () => removeWorktree(w))));
+      .child(closeX(`remove-${w.path}`, 17, w.main ? "Done with this branch, or set it aside…" : "Remove this worktree, or set it aside…", t, () => removeWorktree(w))));
   }
 
   /** One of your open pull requests that isn't checked out: a click makes its worktree. */
@@ -350,10 +351,11 @@ export class Strip {
 
   render() {
     const buttons = Boolean(window()?.buttons), LEFT = onMac() ? LIGHTS : 10, side = buttons ? 3 * BUTTON : 0;
-    const t = theme(), every = worktrees(), all = [...every.filter(w => !ownerOf(w)), ...every.filter(ownerOf)], sel = current(all), asked = reviews().length, yours = reviews().filter(r => r.yours).length, repo = shared("canopy.local")?.repos?.[0]?.path;
-    const now = busy() ? job() : null, coming = now?.kind === "create" && !all.some(w => w.repo === now.repo && w.branch === now.branch) ? now : null;
-    const loose = prs().filter(p => p.mine !== false && !all.some(w => w.repo === p.repo && w.branch === p.branch) && !(coming?.repo === p.repo && coming.branch === p.branch));
-    const room = this.width - side - LEFT - PLUS - GEAR - GAP - (asked ? ASKED + GAP : 0) - 10 - GAP;
+    const t = theme(), every = worktrees(), sel = current(every), here = every.filter(w => !asideOf(w) || w.path === sel?.path), all = [...here.filter(w => !ownerOf(w)), ...here.filter(ownerOf)],
+      aside = every.filter(asideOf), stuck = every.filter(w => newSigns(w).length), away = aside.length + stuck.length, calling = aside.filter(calls).length, asked = reviews().length, yours = reviews().filter(r => r.yours).length, repo = shared("canopy.local")?.repos?.[0]?.path;
+    const now = busy() ? job() : null, coming = now?.kind === "create" && !every.some(w => w.repo === now.repo && w.branch === now.branch) ? now : null;
+    const loose = prs().filter(p => p.mine !== false && !every.some(w => w.repo === p.repo && w.branch === p.branch) && !(coming?.repo === p.repo && coming.branch === p.branch));
+    const room = this.width - side - LEFT - PLUS - GEAR - GAP - (asked ? ASKED + GAP : 0) - (away ? STUCK + GAP : 0) - 10 - GAP;
     const wants = [...all.map(w => [w, this.marks(w)]).map(([w, m]) => this.want(w.branch, m.links.length + (m.pull ? 1 : 0), null, 24 + noteRoom(w) + (w.dirty > 0 ? 28 : 0) + (m.stack ? 24 : 0) + (m.tests && testsOf(w) ? 24 : 0) + (ownerOf(w) ? Math.min(110, ownerOf(w).length * 6.2) + 6 : 0))), ...loose.map(p => Math.min(300, this.want(p.branch, 0, p, 0))), ...(coming ? [this.want(coming.branch, 0, null, 0)] : [])];
     const share = Math.min(1, (room - wants.length * GAP) / wants.reduce((sum, w) => sum + w, 0)), widths = wants.map(w => Math.max(LEAST, w * share)); // too many: all get narrower, then the row scrolls
     const at = widths.map((_, n) => widths.slice(0, n).reduce((sum, w) => sum + w + GAP, 0)), total = widths.reduce((sum, w) => sum + w + GAP, 0);
@@ -364,7 +366,7 @@ export class Strip {
       this.offset = Math.max(Math.min(this.offset, at[i]), at[i] + widths[i] + GAP - room);
     }
     this.offset = Math.max(0, Math.min(this.offset, total - room));
-    const empty = shared("canopy.config")?.repos?.length === 0, note = this.error ?? (empty ? "Add your repositories to start" : all.length ? null : (shared("canopy.local")?.repos?.length ?? 0) < (shared("canopy.config")?.repos?.length ?? 1) ? "Reading worktrees…" : "No worktrees found");
+    const empty = shared("canopy.config")?.repos?.length === 0, note = this.error ?? (empty ? "Add your repositories to start" : every.length ? null : (shared("canopy.local")?.repos?.length ?? 0) < (shared("canopy.config")?.repos?.length ?? 1) ? "Reading worktrees…" : "No worktrees found");
     return div().id("canopy-strip").relative().size_full().overflow_hidden().bg(INK.header).border_b(1).border_color(t.input)
       .on_size_change((size, cx) => { this.width = zoomed(size).w; cx.notify(); })
       .on_scroll_wheel((e, cx) => { this.offset -= Math.abs(e.delta.x) > Math.abs(e.delta.y) ? e.delta.x : e.delta.y; cx.notify(); })
@@ -377,6 +379,11 @@ export class Strip {
         .bg(INK.review + TINT.wash).border_1().border_dashed().border_color(INK.review + TINT.line).text_size(12).font_medium().text_color(INK.review).hover(s => s.bg(INK.review + TINT.medium)).tooltip(yours ? `${yours} of these ${yours === 1 ? "is" : "are"} assigned to you` : "Teammates' pull requests that wait for your review")
         .child(icon(EYE, 13, INK.review)).child(`Reviews ${asked}`), () => openReviews())
         .when(yours > 0, el => el.child(div().absolute().top(-6).right(-5).min_w(15).h(15).px(4).rounded(8).bg(t.solid).text_size(9.5).line_height("15px").font_semibold().text_center().text_color(t.solid_foreground).child(String(yours))))))
+      .when(away > 0, el => el.child(press(h_flex().id("stuck").absolute().right(side + 10 + GEAR + GAP + PLUS + GAP + (asked ? ASKED + GAP : 0)).top(TOP).w(STUCK).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
+        .bg(t.background).border_1().border_color(t.input).text_size(12).font_medium().text_color(t.muted).hover(s => s.bg(t.hover))
+        .tooltip([aside.length && `${aside.length} set aside`, stuck.length && `${stuck.length} that ${stuck.length === 1 ? "seems" : "seem"} stuck`, calling && `${calling} set aside ${calling === 1 ? "waits" : "wait"} for your answer`].filter(Boolean).join("\n"))
+        .child(icon("clock", 13, t.muted)).child(`Stuck ${away}`), () => openStuck())
+        .when(calling > 0, el => el.child(this.dot(calling, t.blocked, t)))))
       .when(Boolean(repo), el => el.child(press(h_flex().id("wt-new").absolute().right(side + 10 + GEAR + GAP).top(TOP).w(PLUS).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
         .bg(t.accent + TINT.soft).border_1().border_color(t.accent + TINT.line).text_size(12).font_medium().text_color(t.accent).hover(s => s.bg(t.accent + TINT.medium)).tooltip(tracker() === "none" ? "New worktree" : "New worktree from a ticket")
         .child(icon("plus", 14, t.accent)).child(tracker() === "none" ? "Task" : "Ticket"), () => newWorktree(sel?.repo ?? repo))))

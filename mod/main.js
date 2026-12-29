@@ -17,10 +17,11 @@ import { Skills } from "./skills.js";
 import { Stack } from "./stack.js";
 import { Tests } from "./tests.js";
 import { Status } from "./status.js";
+import { Stuck } from "./stuck-view.js";
 import { Strip } from "./strip.js";
 import { Viewer } from "./viewer.js";
 
-const PARTS = { strip: Strip, status: Status, chat: Chat, explorer: Explorer, viewer: Viewer, new: New, remove: Remove, progress: Progress, edge: Edge, pr: Pull, stack: Stack, tests: Tests, past: Past, skills: Skills, notes: Notes, reviews: Reviews, setup: Setup };
+const PARTS = { strip: Strip, status: Status, chat: Chat, explorer: Explorer, viewer: Viewer, new: New, remove: Remove, progress: Progress, edge: Edge, pr: Pull, stack: Stack, tests: Tests, past: Past, skills: Skills, notes: Notes, reviews: Reviews, stuck: Stuck, setup: Setup };
 
 export default class BranchCanopy extends View {
   init(_p, cx) {

@@ -257,7 +257,9 @@ def fits(key, value):
         return isinstance(value, str) and bool(words(value) or not value)
     if key == "skill_groups_hidden":
         return isinstance(value, list) and all(v in ("repo", "own", "other", "more") for v in value)
-    if key == "skills_hidden":
+    if key == "stale_days":
+        return type(value) is int and 0 <= value <= 365
+    if key in ("skills_hidden", "stuck_labels"):
         return isinstance(value, list) and all(isinstance(v, str) and v for v in value)
     if key == "code_size":
         return type(value) is int and 9 <= value <= 18

@@ -157,7 +157,7 @@ def checks(evaluations, statuses, base):
     return list(out.values())
 
 
-def node(pr, slug, name, threads=(), evaluations=(), statuses=()):
+def node(pr, slug, name, threads=(), evaluations=(), statuses=(), labels=()):
     org, project, repo = split(slug)
     base = f"https://dev.azure.com/{quote(org)}/{quote(project)}"
     url, people = f"{base}/_git/{quote(repo)}/pullrequest/{pr['pullRequestId']}", pr.get("reviewers") or []
@@ -169,7 +169,7 @@ def node(pr, slug, name, threads=(), evaluations=(), statuses=()):
     return {
         "number": pr["pullRequestId"], "title": pr.get("title") or "", "url": url, "headRefName": branch(pr["sourceRefName"]), "baseRefName": branch(pr["targetRefName"]), "isDraft": bool(pr.get("isDraft")),
         "author": author(pr.get("createdBy"), name), "reviewDecision": decision(people), "mergeable": "CONFLICTING" if pr.get("mergeStatus") == "conflicts" else "MERGEABLE",
-        "additions": 0, "deletions": 0, "changedFiles": 0, "isCrossRepository": bool(pr.get("forkSource")), "updatedAt": at(pr.get("creationDate")), "assignees": {"nodes": []},
+        "additions": 0, "deletions": 0, "changedFiles": 0, "isCrossRepository": bool(pr.get("forkSource")), "updatedAt": at(pr.get("creationDate")), "labels": {"nodes": [{"name": l["name"]} for l in labels if l.get("name") and l.get("active", True)]}, "assignees": {"nodes": []},
         "commits": {"nodes": [{"commit": {"statusCheckRollup": rollup}}]},
         "reviewRequests": {"nodes": [{"requestedReviewer": {"name" if p.get("isContainer") else "login": name(p)}} for p in people if not p.get("vote") and not p.get("hasDeclined")]},
         "latestOpinionatedReviews": {"nodes": [{"state": VOTE[p["vote"]], "url": url, "author": author(p, name)} for p in people if p.get("vote") in VOTE]},
@@ -196,7 +196,7 @@ def prs_of(sh, slug, branches):
     wanted = [pr for pr in active if mine(pr) or (branch(pr["sourceRefName"]) in branches and not pr.get("forkSource"))]
     waiting = [pr for pr in active if not mine(pr) and any(p.get("id") == me["id"] and not p.get("vote") and not p.get("hasDeclined") for p in pr.get("reviewers") or [])]
 
-    def optional(path):  # checks need rights of their own: without them the pull request still shows
+    def optional(path):  # labels, and checks, which need rights of their own: without them the pull request still shows
         try:
             return call(auth, path).get("value", [])
         except RuntimeError:
@@ -206,7 +206,8 @@ def prs_of(sh, slug, branches):
         n, project_id = pr["pullRequestId"], ((pr.get("repository") or {}).get("project") or {}).get("id")
         threads = call(auth, f"{here}/pullRequests/{n}/threads?api-version=7.1")["value"]
         policies = optional(f"{home}/policy/evaluations?artifactId={quote(f'vstfs:///CodeReview/CodeReviewId/{project_id}/{n}', safe='')}&api-version=7.1-preview.1") if project_id else []
-        return node(pr, slug, name, threads, policies, optional(f"{here}/pullRequests/{n}/statuses?api-version=7.1"))
+        return node(pr, slug, name, threads, policies, optional(f"{here}/pullRequests/{n}/statuses?api-version=7.1"),
+                    optional(f"{here}/pullRequests/{n}/labels?api-version=7.1-preview.1"))
 
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(6) as pool:

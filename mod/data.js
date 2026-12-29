@@ -9,6 +9,7 @@ import { themeWith, worktreeColors } from "./palette.js";
 import { ago, checksOf, forGitSh, holding, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "./pulls.js";
 import { PYTHON, SH } from "./runtime.js";
 import { trackerOf } from "./start.js";
+import { decide, isAside, pruned, signs, unseen } from "./stuck.js";
 import { openIn } from "./todo.js";
 
 export { ago, checksOf, holding, prPage, programName, reviewOf, stateOf, ticketName };
@@ -127,6 +128,27 @@ export function isDefault(w) {
 /** What is open on a branch with these tickets, and with the ones of its pull request: see `openIn`. */
 export const openOn = (pr, own, t) => openIn(pr, [...new Set([...own, ...(pr?.tickets ?? [])])].map(k => [k, ticketOf(k)]).filter(([, k]) => k), ticketUrl, t);
 
+/** Why a worktree can't move on: see stuck.js. A default branch is never stuck. */
+export function signsOf(w) {
+  if (isDefault(w)) return [];
+  const pr = prOf(w), tickets = [...new Set([...(w.tickets ?? []), ...(pr?.tickets ?? [])])].map(k => [k, ticketOf(k)]).filter(([, k]) => k);
+  return signs(w, pr, tickets, { labels: prefers("stuck_labels"), days: prefers("stale_days"), ticketUrl });
+}
+/** Is it out of the header? It is only there that this makes a difference: everything else still works on it, and still tells you. */
+export const asideOf = w => isAside(shared("canopy.aside"), w);
+/** The signs that make BranchCanopy suggest to set a worktree aside: those you didn't say "Keep" to. */
+export const newSigns = w => asideOf(w) ? [] : unseen(shared("canopy.aside"), w, signsOf(w));
+export const setAside = (w, aside) => setShared("canopy.aside", decide(shared("canopy.aside"), w, aside, signsOf(w)));
+/** After a look at the worktrees. When a repository couldn't be read, its worktrees aren't gone. */
+export function tidyAside() {
+  const kept = shared("canopy.aside"), repos = shared("canopy.local")?.repos ?? [];
+  if (!kept || repos.some(r => r.error)) return;
+  const left = pruned(kept, worktrees());
+  if (Object.keys(left).length !== Object.keys(kept).length) setShared("canopy.aside", left);
+}
+/** Does somebody wait for you in it: a comment to answer, or a question of the AI tool? */
+export const calls = w => needsOf(prOf(w), w.tickets ?? []) > 0 || spaceOf(w)?.status === "blocked";
+
 /** Opens a web page in the default browser. Nothing but http(s) gets through: links come from pull requests and tickets. */
 export function openUrl(cx, url) {
   if (/^https?:\/\/[^\s]+$/i.test(url ?? "")) cx.open_url(url);
@@ -162,6 +184,7 @@ export const openPast = w => openOverlay({ mod: "canopy", kind: "dialog", frame:
 /** The skills and commands that a worktree's chat can run. */
 export const openSkills = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 640, height: 680, props: { part: "skills", path: w.path } });
 
+export const openStuck = () => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 680, height: 600, props: { part: "stuck" } });
 export const openReviews = () => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 760, height: 560, props: { part: "reviews" } });
 
 /** The AI tools BranchCanopy knows. Any other command works too: it is taken to accept its first message as an argument, as most do. */
