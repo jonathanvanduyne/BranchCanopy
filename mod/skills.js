@@ -2,7 +2,6 @@
 import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props, setShared, shared, theme } from "herdr";
-import { TINT } from "./colors.js";
 import { agentName, argv, button, colorOf, icon, openFile, prefers, press, programName, tool, worktrees } from "./data.js";
 import { SKILL_GROUPS } from "./defaults.js";
 import { backdrop, gone, sheet, wrong } from "./dialog.js";

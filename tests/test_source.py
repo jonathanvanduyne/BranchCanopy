@@ -177,4 +177,3 @@ class Source(unittest.TestCase):
         self.assertEqual((self.read("a"), self.files()), ("one", []))
         with self.assertRaisesRegex(RuntimeError, "No merge"):
             source.abort(self.data, self.path)
-
