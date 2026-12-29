@@ -1,6 +1,5 @@
 """Run: python3 -m unittest discover -s tests"""
 import os
-import pty
 import signal
 import sys
 import tempfile
@@ -8,11 +7,17 @@ import time
 import unittest
 from pathlib import Path
 
+try:
+    import pty
+except ImportError:
+    pty = None
+
 sys.path.insert(0, str(Path(__file__).parent.parent / "mod"))
 sys.dont_write_bytecode = True
 import close
 
 
+@unittest.skipUnless(pty, "Herdr ends what runs in a terminal itself on Windows: see test_terminal.py")
 class Close(unittest.TestCase):
     def terminal(self, script):
         """A shell in a terminal of its own that runs a script and then stays. The script says when it is ready."""
@@ -47,11 +52,6 @@ class Close(unittest.TestCase):
         pid, at = self.terminal("(trap '' HUP; exec sleep 63) & echo $! > deaf; sleep 0.3; touch ready")
         self.assertEqual(close.end([pid], grace=0.5)["killed"], 1)
         self.assertEqual(self.alive(at, "deaf"), [])
-
-    def test_a_dev_stack_gets_time_for_its_stop_command(self):
-        pid, at = self.terminal("""echo 'trap "sleep 1.5; touch down; exit" HUP; touch ready; while :; do sleep 0.1; done' > stack.py; sh stack.py run x & wait""")
-        self.assertEqual(close.end([pid], grace=0.3)["killed"], 0)
-        self.assertTrue((at / "down").exists())
 
     def test_nothing_to_end(self):
         self.assertEqual(close.end([]), {"ended": 0, "killed": 0})

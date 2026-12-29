@@ -1,18 +1,14 @@
 // The dev stack of a worktree: is it up, start it in a tab where you can watch it, open the app, and which commands do that.
 import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, exec, notify, panes, props, readTextFile, run, setShared, shared, spaces, theme } from "herdr";
+import { checking, closeOverlay, notify, panes, props, readTextFile, run, setShared, shared, spaces, theme } from "herdr";
 import { TINT } from "./colors.js";
-import { CONFIG, DATA, HERE, PYTHON, button, closeX, colorOf, icon, openUrl, openWorktree, otherOptions, press, spaceOf, stackOf, worktrees } from "./data.js";
+import { CONFIG, DATA, button, closeX, colorOf, icon, openUrl, openWorktree, otherOptions, press, python, spaceOf, stackOf, tool, worktrees } from "./data.js";
 import { closeTab } from "./close.js";
 
 const FIELDS = [["start", "Start", "The command that starts the app"], ["setup", "Set up, once per worktree", "Optional, like npm install"], ["stop", "Stop", "Optional, if Ctrl+C isn't enough"], ["url", "Address", "http://localhost:$CANOPY_PORT"]];
 
-export async function stackTool(mode, ...args) {
-  const r = await exec(PYTHON, [`${HERE()}/stack.py`, mode, CONFIG(), DATA(), ...args], { timeout: 200000 });
-  if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || "That didn't work");
-  return JSON.parse(r.stdout);
-}
+export const stackTool = (...args) => tool("stack.py", args, 200000, { config: true });
 
 /** [words, theme color] for a stack. The tab that starts it is where its output shows. */
 export function stackState(s, tab) {
@@ -89,7 +85,7 @@ export class Stack {
         const look = async () => { const now = await stackTool("state"); setShared("canopy.stacks", now); return now.stacks[w.path]; };
         if ((await look())?.alive) { this.error = "It is already starting."; return; }
         // Its own shell: when a step fails, what it said stays on screen.
-        const argv = [PYTHON, `${HERE()}/stack.py`, "run", CONFIG(), DATA(), w.path];
+        const argv = python("stack.py", ["run", CONFIG(), DATA(), w.path]);
         await run("tab.new", { space: space.id, name: "Dev stack", folder: w.path, argv, focus: true });
         for (const until = Date.now() + 5000; Date.now() < until; await cx.sleep(100)) {
           const tab = spaces().flatMap(s => s.tabs).find(tab => !known.has(tab.id) && tab.name === "Dev stack");
@@ -133,7 +129,7 @@ export class Stack {
     if (!s) return root.child(div().p(16).rounded(12).bg(t.popover).text_color(t.dim).child(w ? "Looking at its dev stack…" : "This worktree is gone."));
     const tab = stackTab(w), closed = !spaceOf(w), [words, tone] = stackState(s, tab), up = s.running, served = up, form = !up && (!s.set || this.editing);
     const terminal = () => { run("tab.select", { id: tab.id }); this.close(); };
-    const open = () => served ? button("stack-open", "Open app", t.solid, t.solid_foreground, t.solid, () => { openUrl(s.url); this.close(); })
+    const open = () => served ? button("stack-open", "Open app", t.solid, t.solid_foreground, t.solid, (_e, cx) => { openUrl(cx, s.url); this.close(); })
       : h_flex().id("stack-open").flex_none().h(30).px(14).items_center().rounded(8).text_size(12.5).font_medium().bg(t.raised).text_color(t.dim).border_1().border_color(t.input).tooltip("It opens once the app is up").child("Open app");
     const quiet = (id, text, fn) => button(id, text, t.raised, t.foreground, t.input, fn), main = (id, text, fn) => button(id, text, t.solid, t.solid_foreground, t.solid, fn);
     const start = closed ? "Open the worktree first" : s.setup ? "Set up and start" : tab ? "Start again" : "Start";

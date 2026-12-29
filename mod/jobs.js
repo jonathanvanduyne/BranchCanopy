@@ -2,17 +2,13 @@
 // what is going on is shared as `canopy.job`, and every dialog and card only shows that.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, closeOverlay, exec, notify, panes, props, readTextFile, run, setShared, shared, spaces, theme } from "herdr";
+import { agents, closeOverlay, notify, panes, props, readTextFile, run, setShared, shared, spaces, terminals, theme } from "herdr";
 import { TINT } from "./colors.js";
-import { CONFIG, DATA, HERE, PYTHON, agentName, busy, colorOf, holding, icon, job, press, spaceOf, stackOf, worktrees } from "./data.js";
-import { endPrograms } from "./close.js";
+import { AGENTS, DATA, agentName, argv, busy, colorOf, holding, icon, job, press, programName, served, spaceOf, stackOf, tool, unsafe, warnUnsafe, worktrees } from "./data.js";
+import { endPrograms, terminalsOf } from "./close.js";
 import { stopStack } from "./stack.js";
 
-export async function ask(...args) {
-  const r = await exec(PYTHON, [`${HERE()}/worktree.py`, args[0], CONFIG(), ...args.slice(1)], { timeout: 600000 });
-  if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || "That didn't work");
-  return JSON.parse(r.stdout);
-}
+export const ask = (...args) => tool("worktree.py", args, 600000, { config: true, data: false });
 
 /** The spaces that were made in a worktree. One that only walked into it is somebody else's. */
 export const madeIn = (path, all = worktrees()) => spaces().filter(s => !s.machine && holding(s.folder, all)?.path === path);
@@ -71,12 +67,15 @@ export class Jobs {
     const w = worktrees().find(w => w.path === j.path);
     if (!w) throw new Error("Its folder is no longer a worktree of this repository");
     setShared("canopy.job", { ...job(), path: j.path });
-    const there = spaceOf(w);
+    const there = spaceOf(w), plain = Boolean(unsafe(w)) || !AGENTS[programName(argv()[0])]; // Herdr may not know another tool as an agent: then its terminal is all to wait for
     if (there) run("space.select", { id: there.id });
+    else if (unsafe(w)) { run("space.new", { name: j.name, folder: j.path, focus: true }); warnUnsafe(w); }
     else run("space.new", { name: j.name, folder: j.path, argv: j.argv, focus: true });
     for (const until = Date.now() + 20000; Date.now() < until; await cx.sleep(150)) {
-      const space = spaceOf(w), tabs = new Set(space?.tabs.map(t => t.id)), up = agents().some(a => a.space === space?.id) || panes().some(p => tabs.has(p.tab) && p.program?.agent);
+      const space = spaceOf(w), tabs = new Set(space?.tabs.map(t => t.id)), own = panes().filter(p => tabs.has(p.tab) && p.terminal);
+      const up = agents().some(a => a.space === space?.id) || own.some(p => plain || p.program?.agent);
       if (up) this.say("Loading the files");
+      if (up && plain && !there) served(space.id, own.map(p => p.terminal)); // else chat.js would open another one beside it
       if (up && shared("canopy.git")?.folder === j.path) return;
     }
     // A slow agent isn't an error: its terminal is on screen, and it may be asking something.
@@ -94,10 +93,13 @@ export class Jobs {
     const open = madeIn(j.path);
     if (open.length) {
       this.say("Closing its chats and terminals");
-      await endPrograms(open.flatMap(s => s.tabs));
+      const tabs = open.flatMap(s => s.tabs), theirs = new Set(terminalsOf(tabs).map(p => p.terminal));
+      await endPrograms(tabs);
       for (const s of open) run("space.close", { id: s.id, confirmed: true });
       for (const until = Date.now() + 8000; madeIn(j.path).length && Date.now() < until;) await cx.sleep(100);
       if (madeIn(j.path).length) throw new Error("Its terminals didn't close, so nothing was removed");
+      // The space goes first, its programs a moment later. Windows deletes no folder that one of them is still in.
+      for (const until = Date.now() + 8000; terminals().some(x => x.state === "live" && theirs.has(x.address)) && Date.now() < until;) await cx.sleep(50);
     }
     this.say(j.main ? `Switching to ${j.to}` : "Deleting the folder");
     const done = await ask("remove", j.repo, j.path, j.seen, j.discard ? "1" : "0", j.drop ? "1" : "0");

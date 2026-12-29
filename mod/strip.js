@@ -1,17 +1,18 @@
 // The top row: a card per worktree, then your open pull requests that have none yet, then +.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, checking, exec, notify, readTextFile, run, setShared, shared, theme, window, writeTextFile } from "herdr";
+import * as herdr from "herdr";
+import { agents, checking, notify, playSound, readTextFile, run, setShared, shared, theme, window, writeTextFile } from "herdr";
 import { INK, PALETTE, TINT } from "./colors.js";
 import {
-  CONFIG, DATA, EYE, HERE, PYTHON, agentName, assignColors, busy, closeX, colorOf, current, hostName, icon, job, keepOwners, needsOf, newWorktree, openOn, openReviews, openSetup, openStack, openUrl, openWorktree, ownerOf, press, prOf, prs,
-  removeWorktree, reviews, spaceOf, stackOf, stateOf, ticketName, ticketOf, ticketUrl, tracker, trackerName, worktrees, zoomed,
+  CONFIG, EYE, HERE, agentName, assignColors, busy, closeX, colorOf, current, hostName, icon, job, keepOwners, needsOf, newWorktree, onMac, onWindows, openOn, openReviews, openSetup, openStack, openUrl, openWorktree, ownerOf, press, prOf, prs,
+  removeWorktree, reviews, spaceOf, stackOf, stateOf, ticketName, ticketOf, ticketUrl, tool, tracker, trackerName, worktrees, zoomed,
 } from "./data.js";
 import { Jobs } from "./jobs.js";
 import { mergeLook } from "./look.js";
 import { stackState, stackTab, stackTool } from "./stack.js";
 
-const LEFT = 84, GAP = 8, CARD = 32, TOP = 8, PLUS = 92, ASKED = 104, GEAR = 30, LEAST = 190, MOST = 440; // LEFT clears the window buttons
+const LIGHTS = 84, BUTTON = 34, GAP = 8, CARD = 32, TOP = 8, PLUS = 92, ASKED = 104, GEAR = 30, LEAST = 190, MOST = 440; // LIGHTS clears the Mac's window buttons
 const STATUS = { working: "working", blocked: "blocked", done: "done", idle: "idle" };
 
 const short = text => text.length > 160 ? text.slice(0, 160).replace(/\s+\S*$/, "") + "…" : text;
@@ -58,11 +59,7 @@ export class Strip {
     } catch (e) { this.configError = `canopy.json: ${e.message ?? e}`; }
   }
 
-  async ask(mode, ...more) {
-    const r = await exec(PYTHON, [`${HERE()}/status.py`, mode, CONFIG(), DATA(), ...more], { timeout: 90000 });
-    if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || `status.py ${mode} failed`);
-    return JSON.parse(r.stdout);
-  }
+  ask(...args) { return tool("status.py", args, 90000, { config: true }); }
 
   local(cx) { if (!this.reading) cx.spawn(cx => this.read(cx)); }
   /** Reads now, for sure from after this call. */
@@ -145,12 +142,17 @@ export class Strip {
       if (!old || pr.mine === false || !pr.checks?.bad || old.checks?.bad) continue;
       const w = worktrees().find(w => w.repo === pr.repo && w.branch === pr.branch), space = w && spaceOf(w), title = `Checks fail on #${pr.number}`;
       notify({ title, body: pr.branch, level: "error", timeout: 15000, ...(space ? { action: { name: "space.select", args: { id: space.id } } } : {}) });
-      this.banner(title, pr.branch);
+      this.banner(title, pr.branch, true);
     }
   }
 
-  banner(title, body) {
-    exec("/usr/bin/osascript", ["-e", "on run argv", "-e", 'display notification (item 2 of argv) with title (item 1 of argv) sound name "Glass"', "-e", "end run", "--", title, body]).catch(() => null);
+  /** A notification of the system's own, for when Herdr isn't in front. One sound for all that come at once. `inside`: Herdr shows it already. */
+  async banner(title, body, inside = false) {
+    if (Date.now() - (this.rang ?? 0) > 1000) playSound("done");
+    this.rang = Date.now();
+    // Herdr 0.1.21 has no systemNotify yet. Once every Herdr has it, `banner` in system.py can go.
+    const shown = herdr.systemNotify ? herdr.systemNotify({ tag: title, title, body }) === null : !onWindows() && await tool("system.py", ["banner", title, body], 20000).catch(() => false);
+    if (!shown && !inside) notify({ title, body, level: "info", timeout: 15000 });
   }
 
   keep(tickets, at) { setShared("canopy.tickets", { ...(shared("canopy.tickets") ?? {}), ...Object.fromEntries(Object.entries(tickets).map(([k, v]) => [k, { ...v, at }])) }); }
@@ -183,7 +185,7 @@ export class Strip {
   }
 
   tell(fresh) {
-    const all = worktrees(), mac = [];
+    const all = worktrees(), banners = [];
     const by = Object.values(fresh.reduce((m, e) => ({ ...m, [`${e.repo}#${e.pr}`]: [...(m[`${e.repo}#${e.pr}`] ?? []), e] }), {}));
     for (const events of by) {
       const e = events.at(-1), w = all.find(w => w.repo === e.repo && w.branch === e.branch), space = w && spaceOf(w, all);
@@ -191,9 +193,9 @@ export class Strip {
       const title = events.length > 1 ? `${events.length} new comments on #${e.pr}` : `${e.author} ${did} on #${e.pr}`;
       const body = `${e.branch}\n${events.length > 1 ? `${e.author}: ` : ""}${short(e.text || e.path || "")}`;
       notify({ title, body, level: e.state === "CHANGES_REQUESTED" ? "warning" : "info", timeout: 15000, ...(space ? { action: { name: "space.select", args: { id: space.id } } } : {}) });
-      mac.push([title, body]);
+      banners.push([title, body]);
     }
-    for (const [title, body] of mac.slice(0, 4)) this.banner(title, body);
+    for (const [title, body] of banners.slice(0, 4)) this.banner(title, body, true);
   }
 
   select(w) {
@@ -204,7 +206,7 @@ export class Strip {
   /** A small badge that opens something of its own: the card under it must not get the click. */
   badge(id, color, tip, url, ...children) {
     return press(h_flex().id(id).flex_none().h(17).px(6).gap(4).items_center().rounded(9).bg(color + TINT.soft).text_size(10.5).font_medium().text_color(color).hover(s => s.bg(color + TINT.strong)).tooltip(tip).children(children),
-      (_e, cx) => { cx.stop_propagation(); openUrl(url); });
+      (_e, cx) => { cx.stop_propagation(); openUrl(cx, url); });
   }
 
   /** What a pull request needs, in one badge: its state's color, and how many replies wait on you. */
@@ -255,9 +257,9 @@ export class Strip {
         }))
         .child(div().min_w(0).flex_shrink_1().truncate().text_size(12.5).font_semibold().text_color(selected ? t.foreground : color).child(w.main && (shared("canopy.local")?.repos ?? []).length > 1 ? `${w.repo.split("/").pop()} ${w.branch ?? ""}` : w.branch ?? "detached HEAD"))
         .children(tickets.map(key => press(h_flex().id(`ticket-${w.path}-${key}`).flex_none().w(16).h(16).items_center().justify_center().rounded(4).hover(s => s.bg(color + TINT.strong))
-          .tooltip(`${ticketName(key)} ${ticketOf(key)?.summary ?? ""}\nOpen in ${trackerName()}`).child(icon("mods/canopy/external.svg", 11, color)), (_e, cx) => { cx.stop_propagation(); openUrl(ticketUrl(key)); })))
+          .tooltip(`${ticketName(key)} ${ticketOf(key)?.summary ?? ""}\nOpen in ${trackerName()}`).child(icon("mods/canopy/external.svg", 11, color)), (_e, cx) => { cx.stop_propagation(); openUrl(cx, ticketUrl(key)); })))
         .when(Boolean(pr), el => el.child(press(h_flex().id(`pr-${w.path}`).flex_none().w(16).h(16).items_center().justify_center().rounded(4).hover(s => s.bg(color + TINT.strong))
-          .tooltip(`#${pr.number} ${pr.title}\n${stateOf(pr)[0]}\nOpen on ${hostName(w.repo)}`).child(icon("mods/canopy/pull-request.svg", 11, color)), (_e, cx) => { cx.stop_propagation(); openUrl(pr.url); })))
+          .tooltip(`#${pr.number} ${pr.title}\n${stateOf(pr)[0]}\nOpen on ${hostName(w.repo)}`).child(icon("mods/canopy/pull-request.svg", 11, color)), (_e, cx) => { cx.stop_propagation(); openUrl(cx, pr.url); })))
         .when(Boolean(stack), el => el.child(stack)))
       .when(Boolean(owner), el => el.child(div().flex_none().max_w(110).truncate().text_size(11).text_color(INK.review).child(owner)))
       .child(div().flex_1())
@@ -281,11 +283,20 @@ export class Strip {
       .child(icon("spinner", 12, t.accent).spin(900)).child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(now.branch));
   }
 
+  /** Where the system leaves them to the app: minimize, maximize and close. */
+  controls(t) {
+    return h_flex().absolute().right(0).top(0).h(TOP + CARD + TOP).children([["minus", "Minimize", "minimize"], window()?.maximized ? ["icons/ctl-restore.svg", "Restore", "maximize"] : ["square", "Maximize", "maximize"], ["x", "Close", "close"]].map(([name, tip, command]) =>
+      h_flex().id(`window-${command}`).flex_none().w(BUTTON).h_full().items_center().justify_center().text_color(t.dim).cursor_pointer().tooltip(tip)
+        .hover(s => command === "close" ? s.bg(t.blocked + TINT.medium).text_color(t.blocked) : s.bg(t.hover))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => run(`window.${command}`)).child(icon(name, 12, t.dim))));
+  }
+
   render() {
+    const buttons = Boolean(window()?.buttons), LEFT = onMac() ? LIGHTS : 10, side = buttons ? 3 * BUTTON : 0;
     const t = theme(), every = worktrees(), all = [...every.filter(w => !ownerOf(w)), ...every.filter(ownerOf)], sel = current(all), asked = reviews().length, yours = reviews().filter(r => r.yours).length, repo = shared("canopy.local")?.repos?.[0]?.path;
     const now = busy() ? job() : null, coming = now?.kind === "create" && !all.some(w => w.repo === now.repo && w.branch === now.branch) ? now : null;
     const loose = prs().filter(p => p.mine !== false && !all.some(w => w.repo === p.repo && w.branch === p.branch) && !(coming?.repo === p.repo && coming.branch === p.branch));
-    const room = this.width - LEFT - PLUS - GEAR - GAP - (asked ? ASKED + GAP : 0) - 10 - GAP;
+    const room = this.width - side - LEFT - PLUS - GEAR - GAP - (asked ? ASKED + GAP : 0) - 10 - GAP;
     const wants = [...all.map(w => this.want(w.branch, (w.tickets?.length ?? 0) + (prOf(w) ? 1 : 0), null, 24 + (w.dirty > 0 ? 28 : 0) + (stackOf(w) ? 24 : 0) + (ownerOf(w) ? Math.min(110, ownerOf(w).length * 6.2) + 6 : 0))), ...loose.map(p => Math.min(300, this.want(p.branch, 0, p, 0))), ...(coming ? [this.want(coming.branch, 0, null, 0)] : [])];
     const share = Math.min(1, (room - wants.length * GAP) / wants.reduce((sum, w) => sum + w, 0)), widths = wants.map(w => Math.max(LEAST, w * share)); // too many: all get narrower, then the row scrolls
     const at = widths.map((_, n) => widths.slice(0, n).reduce((sum, w) => sum + w + GAP, 0)), total = widths.reduce((sum, w) => sum + w + GAP, 0);
@@ -305,13 +316,14 @@ export class Strip {
         .children(loose.map((p, n) => this.ghost(p, at[all.length + n] - this.offset, widths[all.length + n], t)))
         .when(Boolean(coming), el => el.child(this.coming(coming, at.at(-1) - this.offset, widths.at(-1), t)))
         .when(Boolean(note), el => el.child(press(h_flex().id("strip-note").absolute().left(total).top(TOP).h(CARD).items_center().text_size(12).text_color(this.error ? t.blocked : empty ? t.accent : t.dim).child(note), () => { if (empty) openSetup(); }))))
-      .when(asked > 0, el => el.child(press(h_flex().id("reviews").absolute().right(10 + GEAR + GAP + PLUS + GAP).top(TOP).w(ASKED).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
+      .when(asked > 0, el => el.child(press(h_flex().id("reviews").absolute().right(side + 10 + GEAR + GAP + PLUS + GAP).top(TOP).w(ASKED).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
         .bg(INK.review + TINT.wash).border_1().border_dashed().border_color(INK.review + TINT.line).text_size(12).font_medium().text_color(INK.review).hover(s => s.bg(INK.review + TINT.medium)).tooltip(yours ? `${yours} of these ${yours === 1 ? "is" : "are"} assigned to you` : "Teammates' pull requests that wait for your review")
         .child(icon(EYE, 13, INK.review)).child(`Reviews ${asked}`), () => openReviews())
         .when(yours > 0, el => el.child(div().absolute().top(-6).right(-5).min_w(15).h(15).px(4).rounded(8).bg(t.solid).text_size(9.5).line_height("15px").font_semibold().text_center().text_color(t.solid_foreground).child(String(yours))))))
-      .when(Boolean(repo), el => el.child(press(h_flex().id("wt-new").absolute().right(10 + GEAR + GAP).top(TOP).w(PLUS).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
+      .when(Boolean(repo), el => el.child(press(h_flex().id("wt-new").absolute().right(side + 10 + GEAR + GAP).top(TOP).w(PLUS).h(CARD).opacity(now ? 0.4 : 1).gap(6).items_center().justify_center().rounded(9)
         .bg(t.accent + TINT.soft).border_1().border_color(t.accent + TINT.line).text_size(12).font_medium().text_color(t.accent).hover(s => s.bg(t.accent + TINT.medium)).tooltip(tracker() === "none" ? "New worktree" : "New worktree from a ticket")
         .child(icon("plus", 14, t.accent)).child(tracker() === "none" ? "Task" : "Ticket"), () => newWorktree(sel?.repo ?? repo))))
-      .child(press(h_flex().id("setup").absolute().right(10).top(TOP).w(GEAR).h(CARD).items_center().justify_center().rounded(9).hover(s => s.bg(t.hover)).tooltip("Repositories, AI tool and sign-ins").child(icon("settings", 15, t.dim)), openSetup));
+      .child(press(h_flex().id("setup").absolute().right(side + 10).top(TOP).w(GEAR).h(CARD).items_center().justify_center().rounded(9).hover(s => s.bg(t.hover)).tooltip("Repositories, AI tool and sign-ins").child(icon("settings", 15, t.dim)), openSetup))
+      .when(buttons, el => el.child(this.controls(t)));
   }
 }

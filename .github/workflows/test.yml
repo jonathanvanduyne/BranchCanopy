@@ -1,0 +1,66 @@
+name: Tests
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 1" # every Monday, with the newest Herdr: to hear early when it changes something BranchCanopy uses
+
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }}, Python ${{ matrix.python || 'from Apple' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest } # what a Mac has: install.sh takes no other
+          - { os: ubuntu-24.04, python: "3.9" } # newer ones have no Python 3.9
+          - { os: ubuntu-latest, python: "3.x" }
+          - { os: windows-latest, python: "3.9" }
+          - { os: windows-latest, python: "3.x" }
+    defaults:
+      run:
+        shell: bash
+    env:
+      PY: ${{ matrix.python && 'python' || '/usr/bin/python3' }}
+      CANOPY_TEST_ALL: "1" # a test that can't run here fails, instead of being skipped
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.python
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: What a Linux desktop has
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends gnome-keyring libsecret-tools dbus-user-session \
+            libxcb1 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libvulkan1 libfontconfig1 libfreetype6
+      - name: Herdr
+        run: |
+          "$PY" tests/get_herdr.py "$RUNNER_TEMP/herdr" ${{ github.event_name == 'schedule' && 'newest' || '' }} > herdr.env
+          cat herdr.env >> "$GITHUB_ENV"
+          rm herdr.env
+      - name: JavaScript
+        run: node --test tests/*.mjs
+      - name: Python, a real terminal, and Herdr's own check
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then # with a keyring of its own, gone with the machine
+            dbus-run-session -- bash -c 'echo throwaway | gnome-keyring-daemon --daemonize --login --components=secrets && gnome-keyring-daemon --start --components=secrets && "$PY" tests/run.py'
+          else
+            "$PY" tests/run.py
+          fi

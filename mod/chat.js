@@ -1,17 +1,18 @@
 // The left column's lower island: the tabs over the chat. Keeps Claude there: a space that only has plain terminals gets a Claude tab of its own.
 import { div, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, checking, panes, run, setShared, shared, spaces, theme } from "herdr";
+import { agents, checking, panes, run, shared, spaces, theme } from "herdr";
 import { INK, TINT } from "./colors.js";
-import { agentName, agentOf, argv, busy, closeX, frameColor, icon, press, worktreeOf, worktrees } from "./data.js";
+import { agentName, agentOf, argv, busy, closeX, frameColor, icon, press, served, unsafe, warnUnsafe, worktreeOf, worktrees, zoomed } from "./data.js";
 import { closeTab } from "./close.js";
 
 const WORDS = { working: "Working", blocked: "Needs you", done: "Done" };
 
 /** Opens the agent in a new tab of the space, in the space's worktree (or where its terminal is). */
 function startAgent(space) {
-  const tabs = new Set(space.tabs.map(t => t.id));
-  const folder = worktreeOf(space, worktrees())?.path ?? panes().find(p => tabs.has(p.tab) && p.cwd)?.cwd ?? space.folder;
+  const tabs = new Set(space.tabs.map(t => t.id)), w = worktreeOf(space, worktrees());
+  if (unsafe(w)) return warnUnsafe(w);
+  const folder = w?.path ?? panes().find(p => tabs.has(p.tab) && p.cwd)?.cwd ?? space.folder;
   run("tab.new", { space: space.id, name: agentName(), argv: argv(), ...(folder ? { folder } : {}), focus: true });
 }
 
@@ -31,11 +32,7 @@ export class Chat {
     this.known ??= new Set(all.map(s => s.id));
     const tabs = new Set(space.tabs.map(t => t.id)), terminals = panes().filter(p => tabs.has(p.tab) && p.terminal).map(p => p.terminal);
     if (!terminals.length) return;
-    const served = shared("canopy.served") ?? {}, mine = served[space.id] ?? [];
-    const serve = () => {
-      const live = new Set(all.map(s => s.id));
-      setShared("canopy.served", { ...Object.fromEntries(Object.entries(served).filter(([id]) => live.has(id))), [space.id]: terminals });
-    };
+    const mine = shared("canopy.served")?.[space.id] ?? [], serve = () => served(space.id, terminals);
     if (agents().some(a => a.space === space.id)) {
       this.since.delete(space.id);
       if (terminals.some(id => !mine.includes(id))) serve();
@@ -75,9 +72,11 @@ export class Chat {
 
   render() {
     const t = theme(), space = spaces().find(s => s.active), live = agents();
+    const roomy = (this.width ?? 600) - 260 >= (space?.tabs.length ?? 0) * 105; // else the buttons keep to their icons, so that the tabs can be read
     const button = (id, label, name, color, tip, fn) => press(h_flex().id(id).flex_none().h(28).px(10).gap(6).items_center().rounded(8).bg(color + TINT.soft).border_1().border_color(color + TINT.line)
-      .text_size(12).font_medium().text_color(color).hover(s => s.bg(color + TINT.strong)).tooltip(tip).child(icon("plus", 12, color)).child(icon(name, 13, color)).child(label), fn);
+      .text_size(12).font_medium().text_color(color).hover(s => s.bg(color + TINT.strong)).tooltip(tip).child(icon("plus", 12, color)).child(icon(name, 13, color)).when(roomy, el => el.child(label)), fn);
     return h_flex().id("canopy-chat").size_full().px(8).gap(12).items_center().border_t(2).border_l(2).border_r(2).rounded_tl(10).rounded_tr(10).border_color(frameColor(t)).overflow_hidden().opacity(busy() ? 0.45 : 1)
+      .on_size_change((size, cx) => { this.width = zoomed(size).w; cx.notify(); })
       .child(h_flex().flex_1().min_w(0).gap(6).overflow_hidden().children((space?.tabs ?? []).map(tab => this.tab(tab, space, live.find(a => a.tab === tab.id), t))))
       .when(Boolean(space), el => el.child(h_flex().flex_none().gap(6)
         .child(button("chat-new-agent", agentName(), agentOf().icon, agentOf().color, `New ${agentName()} chat in this worktree`, () => startAgent(space)))

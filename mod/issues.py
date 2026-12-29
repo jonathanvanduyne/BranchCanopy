@@ -1,7 +1,8 @@
 """GitHub Issues as tickets, through `gh`. A ticket's key is "owner/repo#123". Python 3.9 stdlib only."""
 import json
 import re
-import subprocess
+
+import system
 
 ISSUE = """number title url state stateReason updatedAt author{login} assignees(first:10){nodes{login}} labels(first:20){nodes{name}}
  milestone{title dueOn} comments(last:20){nodes{id url createdAt bodyText author{login __typename}}}"""
@@ -26,7 +27,7 @@ def ask(slug, wanted):
     """(your login, {number: issue or None}). A number that is no issue is only a gap in the answer."""
     owner, name = slug.split("/")
     query = "query($owner:String!,$name:String!){viewer{login} repository(owner:$owner,name:$name){id %s}}" % " ".join(f"i{int(n)}:issue(number:{int(n)}){{{ISSUE}}}" for n in wanted)
-    r = subprocess.run(["gh", "api", "graphql", "-f", "query=" + query, "-f", f"owner={owner}", "-f", f"name={name}"], capture_output=True, text=True, timeout=45, stdin=subprocess.DEVNULL)
+    r = system.run(["gh", "api", "graphql", "-f", "query=" + query, "-f", f"owner={owner}", "-f", f"name={name}"], timeout=45)
     try:
         data = json.loads(r.stdout)["data"]
         return data["viewer"]["login"], {n: data["repository"].get(f"i{int(n)}") for n in wanted}

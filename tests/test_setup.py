@@ -1,4 +1,4 @@
-"""Run: python3 -m unittest discover -s tests. Nothing here signs in, opens a window or touches the keychain."""
+"""Run: python3 -m unittest discover -s tests. Nothing here signs in, opens a window or touches the password store."""
 import json
 import os
 import subprocess
@@ -17,13 +17,16 @@ class Setup(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
-        self.dir = os.path.realpath(d.name)
+        self.dir = setup.system.tidy(os.path.realpath(d.name))
 
     def test_a_folder_inside_a_worktree_adds_the_main_checkout_once(self):
         git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=self.dir + "/r", check=True, capture_output=True)
         os.mkdir(self.dir + "/r")
         git("init", "-b", "main"); git("commit", "--allow-empty", "-m", "a"); git("worktree", "add", "-b", "b", "../w")
-        self.assertEqual(setup.add({"repos": []}, [self.dir + "/w/", self.dir + "/r"])["repos"], [self.dir + "/r"])
+        with mock.patch.object(setup.os.path, "expanduser", lambda p: p.replace("~", "/nobody", 1)):  # Windows has its temporary folder in your home
+            self.assertEqual(setup.add({"repos": []}, [self.dir + "/w/", self.dir + "/r"])["repos"], [self.dir + "/r"])
+        with mock.patch.object(setup.os.path, "expanduser", lambda p: p.replace("~", self.dir, 1)):
+            self.assertEqual(setup.add({"repos": []}, [self.dir + "/w"])["repos"], ["~/r"])
         os.mkdir(self.dir + "/plain")
         with self.assertRaisesRegex(SystemExit, "plain isn't a git repository"):
             setup.add({}, [self.dir + "/plain"])
@@ -38,26 +41,27 @@ class Setup(unittest.TestCase):
 
     def test_writing_keeps_what_canopy_does_not_know(self):
         path = self.dir + "/canopy.json"
-        Path(path).write_text('{"repos": ["é"], "mine": 1}')
+        Path(path).write_text('{"repos": ["é"], "mine": 1}', encoding="utf-8")
         setup.write(path, setup.change(setup.status.load(path, {}), "tickets", "none"))
-        self.assertEqual(json.loads(Path(path).read_text()), {"repos": ["é"], "mine": 1, "tickets": "none"})
+        self.assertEqual(json.loads(Path(path).read_text(encoding="utf-8")), {"repos": ["é"], "mine": 1, "tickets": "none"})
 
-    def test_a_secret_reaches_the_keychain_by_standard_input_only(self):
-        with mock.patch.object(setup.subprocess, "run", return_value=mock.Mock(returncode=0)) as run:
+    def test_a_secret_that_cannot_be_one_is_not_saved(self):
+        with mock.patch.object(setup.system, "keep_secret", return_value=True) as kept:
             setup.keep("canopy-jira", "a@b.c", "s3cret=", "Label")
-        self.assertNotIn("s3cret", str(run.call_args_list[0][0]))
-        self.assertIn('-w "s3cret="', run.call_args_list[0][1]["input"])
-        for bad in ('a"b', "a\nb", "a b", "a\\b"):
-            with self.assertRaises(SystemExit):
-                setup.keep("canopy-jira", "a@b.c", bad, "Label")
+            for bad in ('a"b', "a\nb", "a b", "a\\b"):
+                with self.assertRaises(SystemExit):
+                    setup.keep("canopy-jira", "a@b.c", bad, "Label")
+        kept.assert_called_once_with("canopy-jira", "a@b.c", "s3cret=", "Label")
+        with mock.patch.object(setup.system, "keep_secret", return_value=False), self.assertRaisesRegex(SystemExit, "Nothing was saved"):
+            setup.keep("canopy-jira", "a@b.c", "x", "Label")
 
     def patched(self, **more):
-        """Stands in for everything that asks, signs in or touches the keychain. Returns the calls, in order."""
+        """Stands in for everything that asks, signs in or touches the password store. Returns the calls, in order."""
         calls = []
         def note(name, result=None):
             return lambda *a, **_: calls.append((name, *a)) or (result() if callable(result) else result)
-        for target, name, by in [(setup.subprocess, "call", lambda *_, **__: 0), (setup, "keep", note("keep")), (setup, "forget", note("forget")), (setup, "say", lambda *_: None),
-                                 (setup, "head", lambda *_: None), (setup, "ask_secret", lambda *_: "t"), (setup, "jira_name", lambda *_: "Sam"), (setup.shutil, "which", lambda *_: "/az"),
+        for target, name, by in [(setup.system, "call", lambda *_, **__: 0), (setup, "keep", note("keep")), (setup.system, "forget_secret", note("forget")), (setup, "say", lambda *_: None),
+                                 (setup, "head", lambda *_: None), (setup, "ask_secret", lambda *_: "t"), (setup, "jira_name", lambda *_: "Sam"), (setup.system, "find", lambda *_: "/az"), (setup, "browse", lambda *_: None),
                                  (setup, "orgs", lambda *_: ["acme"]), (setup, "board_orgs", lambda *_: []), (setup.status, "local", lambda *_, **__: {"repos": []}),
                                  (setup.azure, "browser_token", lambda *_: "Bearer x"), (setup.azure, "whoami", lambda *_: {"id": 1, "name": "Sam"}), (setup.status, "jira_login", lambda: None)]:
             p = mock.patch.object(target, name, more.get(name, by))
@@ -113,13 +117,20 @@ class Setup(unittest.TestCase):
         self.assertEqual(Path(path).read_text(), '{"repos": ["/r"],}')
 
     def test_the_sign_in_opens_in_a_terminal(self):
-        with mock.patch.object(setup.status, "sh") as sh:
+        with mock.patch.object(setup.system, "open_terminal") as opened:
             setup.open_terminal("/x y/canopy.json", self.dir, "github")
             with self.assertRaises(SystemExit):
                 setup.open_terminal("/c", self.dir, "github; rm -rf /")
-        file = Path(sh.call_args[0][0][-1])
-        self.assertTrue(os.access(file, os.X_OK))
-        self.assertIn("connect '/x y/canopy.json'", file.read_text())
+        opened.assert_called_once()
+        self.assertEqual(opened.call_args[0][0][-4:], ["connect", "/x y/canopy.json", self.dir, "github"])
+
+    def test_a_window_that_would_close_by_itself_waits_and_says_what_went_wrong(self):
+        told = []
+        with mock.patch.multiple(setup.system, KEEPS_WINDOW=False, colors=lambda: None), mock.patch.object(setup, "connect", side_effect=RuntimeError("no luck")), \
+                mock.patch.object(setup, "say", told.append), mock.patch.object(setup.status, "config", return_value={}), \
+                mock.patch("builtins.input", lambda *_: told.append("waited")), mock.patch.object(sys, "argv", ["setup.py", "connect", "c", "d", "jira"]), self.assertRaises(SystemExit) as ended:
+            setup.main()
+        self.assertEqual((told, ended.exception.code), (["\nThat didn't work: no luck", "waited"], 1))
 
 
 if __name__ == "__main__":

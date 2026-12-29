@@ -6,6 +6,7 @@ state          prints {stacks: {path: {main, set, running, taken, alive, url, se
 suggest        prints {now, options}: this repo's commands, and the ones its files suggest (see suggest.py)
 set ... <json> writes this repo's commands, {setup, start, stop, url}, to canopy.json
 stop           runs the repo's stop command in this worktree
+ended          waits until no `run` is at work in this worktree: after Ctrl+C it still has the stop command to do
 run            for a terminal: the setup command if this worktree never had it, then the start command until Ctrl+C, then the stop command
 
 The commands are the project's own. They get CANOPY_PORT (a port that is this worktree's alone, with the nine after it), CANOPY_NAME (a name for it, for
@@ -16,16 +17,17 @@ import json
 import os
 import re
 import signal
-import socket
 import subprocess
 import sys
 import time
+from functools import partial
 from pathlib import Path
-from string import Template
-from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import system
 from status import config, load, local, save
+
+ROOMS = dict(count=False, about=False)  # which worktrees there are is all it takes from `local`
 
 FIRST_PORT = 4100
 URL = "http://localhost:$CANOPY_PORT"
@@ -86,6 +88,8 @@ def values(path, main, port):
 
 
 def listening(url):
+    import socket
+    from urllib.parse import urlsplit
     try:
         at = urlsplit(url)
         port = at.port or (443 if at.scheme == "https" else 80)
@@ -100,26 +104,42 @@ def listening(url):
     return False
 
 
-def started():
-    """The worktrees whose `run` is at work right now, in whatever terminal."""
-    lines = subprocess.run(["ps", "-axww", "-o", "command="], capture_output=True, text=True, errors="replace").stdout.split("\n")
-    return {m[1] for m in (re.search(r"stack\.py run .*?\.json .*? (/.*)$", l.rstrip()) for l in lines) if m}
+def mark(state_dir, path):
+    """The file that a worktree's `run` holds for as long as it is at work."""
+    return os.path.join(state_dir, "running", name_of(path))
+
+
+def started(state_dir, paths):
+    """The ones of these worktrees whose `run` is at work right now, in whatever terminal."""
+    return {p for p in paths if system.held(mark(state_dir, p))}
+
+
+def ended(state_dir, path, seconds):
+    """Whether its `run` is over, waiting for it if need be."""
+    until = time.monotonic() + seconds
+    while started(state_dir, [path]):
+        if time.monotonic() > until:
+            return False
+        time.sleep(0.1)
+    return True
 
 
 def state(cfg, state_dir):
-    all_ = [(w, r["path"], commands(cfg, r["path"])) for r in local(cfg, count=False)["repos"] for w in r["worktrees"] if os.path.isdir(w["path"])]
+    from string import Template
+    all_ = [(w, r["path"], commands(cfg, r["path"])) for r in local(cfg, **ROOMS)["repos"] for w in r["worktrees"] if os.path.isdir(w["path"])]
     given = ports(state_dir, [w["path"] for w, _, spec in all_ if spec])
-    ready, out, runs, answers = load(memory(state_dir), {}).get("ready", []), {}, started() if given else set(), {}
+    ready, out, runs = load(memory(state_dir), {}).get("ready", []), {}, started(state_dir, given)
+    urls = {w["path"]: Template(spec.get("url") or URL).safe_substitute(values(w["path"], main, given[w["path"]])) for w, main, spec in all_ if spec}
+    asked = list(dict.fromkeys(urls.values()))
+    answers = dict(zip(asked, system.together([partial(listening, url) for url in asked])))  # side by side: Windows takes its time to say that nothing answers
     for w, main, spec in all_:
         path = w["path"]
         if not spec:
             out[path] = {"main": w["main"], "set": False, "running": False, "taken": False, "alive": False, "url": "", "setup": False, "stop": False}
             continue
         at = spec.get("url") or URL
-        url = Template(at).safe_substitute(values(path, main, given[path]))
-        if url not in answers:
-            answers[url] = listening(url)
-        up = answers[url]
+        url = urls[path]
+        up = answers[url] is True
         mine = up
         if up and not re.search(r"\$\{?CANOPY_PORT\b", at):  # every worktree has this address: whose app is it?
             mine = path in runs
@@ -129,7 +149,7 @@ def state(cfg, state_dir):
 
 def repo_of(cfg, path):
     """The main checkout of a worktree. Only worktrees of configured repos count."""
-    for r in local(cfg, count=False)["repos"]:
+    for r in local(cfg, **ROOMS)["repos"]:
         if any(w["path"] == path for w in r["worktrees"]):
             return r
     raise SystemExit("This folder isn't a worktree of a repository in BranchCanopy")
@@ -170,24 +190,23 @@ def change(file, state_dir, path, given):
     return {"saved": True}
 
 
-def shell(command):
-    return [os.environ.get("SHELL") or "/bin/zsh", "-lc", command]
-
-
 def halt(spec, path, env):
     """The stop command. In a session of its own, so that a closing terminal or a second Ctrl+C doesn't cut it short."""
-    r = subprocess.run(shell(spec["stop"]), cwd=path, env=env, capture_output=True, text=True, timeout=180, stdin=subprocess.DEVNULL, start_new_session=True)
+    r = system.run(system.shell(spec["stop"]), cwd=path, env=env, timeout=180, **system.apart())
     if r.returncode:
         raise SystemExit((r.stderr or r.stdout).strip().split("\n")[-1] or "The stop command failed")
+
+
+def over(cfg, state_dir, path):
+    """After Ctrl+C: its stop command may take 180 seconds. Without one, an app that ignores Ctrl+C isn't worth much of a wait."""
+    spec = commands(cfg, repo_of(cfg, path)["path"]) or {}
+    return {"ended": ended(state_dir, path, 190 if spec.get("stop") else 5)}
 
 
 def stop(cfg, state_dir, path):
     main, spec = find(cfg, path)
     if spec.get("stop"):
-        for _ in range(40):  # its terminal was just closed, and may be stopping it already
-            if path not in started():
-                break
-            time.sleep(0.25)
+        ended(state_dir, path, 10)  # its terminal was just closed, and may be stopping it already
         halt(spec, path, {**os.environ, **values(path, main, ports(state_dir, [path])[path])})
     return {"stopped": True}
 
@@ -200,17 +219,17 @@ def serve(spec, path, env, say):
         if sig != signal.SIGINT and child.poll() is None:  # Ctrl+C reaches the command by itself
             child.send_signal(sig)
     before = {}
-    child = subprocess.Popen(shell(spec["start"]), cwd=path, env=env)
+    child = subprocess.Popen(system.shell(spec["start"]), cwd=path, env=env)
     try:
-        for sig in (signal.SIGINT, signal.SIGHUP, signal.SIGTERM):
+        for sig in filter(None, (signal.SIGINT, system.HANGUP, signal.SIGTERM)):
             before[sig] = signal.signal(sig, end)
-        code = child.wait()
+        code = system.wait(child)
         if code == 0 and not ended and spec.get("stop"):
             say("It runs in the background. Ctrl+C here stops it.")
             while not ended:
                 time.sleep(0.2)
         if ended and spec.get("stop"):
-            if signal.SIGHUP not in ended:
+            if system.HANGUP not in ended:
                 say(f"Stopping: {spec['stop']}")
             halt(spec, path, env)
     finally:
@@ -224,12 +243,23 @@ def serve(spec, path, env, say):
 
 def run(cfg, state_dir, path):
     main, spec = find(cfg, path)
+    system.colors()
+    holding = system.hold(mark(state_dir, path))
+    if holding is None:
+        raise SystemExit("The dev stack of this worktree runs in another terminal already.")
+    try:
+        start(spec, state_dir, path, main)
+    finally:
+        os.close(holding)
+
+
+def start(spec, state_dir, path, main):
     env = {**os.environ, **values(path, main, ports(state_dir, [path])[path])}
     say = lambda text: print(f"\n\033[1;35m▸ {text}\033[0m", flush=True)
     known = load(memory(state_dir), {})
     if spec.get("setup") and path not in known.get("ready", []):
         say(f"Setting up: {spec['setup']}")
-        if subprocess.call(shell(spec["setup"]), cwd=path, env=env):
+        if subprocess.call(system.shell(spec["setup"]), cwd=path, env=env):
             raise SystemExit("\nThat failed, see above. Start it again from the card once it's fixed.")
         known = load(memory(state_dir), {})
         save(memory(state_dir), {**known, "ready": known.get("ready", []) + [path]})
@@ -245,7 +275,7 @@ def main():
             return run(cfg, state_dir, *rest)
         except KeyboardInterrupt:
             raise SystemExit("\nStopped.")
-    print(json.dumps(state(cfg, state_dir) if mode == "state" else suggest(cfg, *rest) if mode == "suggest" else change(file, state_dir, *rest) if mode == "set" else stop(cfg, state_dir, *rest)))
+    print(json.dumps(state(cfg, state_dir) if mode == "state" else suggest(cfg, *rest) if mode == "suggest" else change(file, state_dir, *rest) if mode == "set" else over(cfg, state_dir, *rest) if mode == "ended" else stop(cfg, state_dir, *rest)))
 
 
 if __name__ == "__main__":

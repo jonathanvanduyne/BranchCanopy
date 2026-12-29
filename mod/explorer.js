@@ -1,25 +1,35 @@
 // The code island's left half: the worktree's files, a search in them, and what changed. Picking anything shows it in the viewer.
 import { div } from "gpui-kit";
 import { Input, InputState, Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
-import { checking, exec, setShared, shared, theme } from "herdr";
-import { MARK, drafts, frameColor, icon, openFile, opened, press, zoomed } from "./data.js";
+import { readdir } from "fs/promises";
+import { checking, setShared, shared, theme } from "herdr";
+import { MARK, drafts, frameColor, icon, onWindows, openFile, opened, press, script, zoomed } from "./data.js";
 import { Repo, git } from "./git.js";
 import { ancestors, find } from "./parse.js";
+import { parts } from "./pulls.js";
 import { Search } from "./search.js";
 import { ROW, Source, pathRow } from "./source.js";
 
 const TABS = [["files", "files", "Files"], ["changes", "git-branch", "Source Control"], ["search", "search", "Search"]];
 const PER_FOLDER = 500, FOUND = 300;
 // kind and name of everything in a folder but .git, NUL separated
-const LIST = 'n=0; for p in "$1"/* "$1"/.[!.]* "$1"/..?*; do [ -e "$p" ] || [ -L "$p" ] || continue; name=${p##*/}; [ "$name" = .git ] && continue; if [ -d "$p" ]; then kind=d; else kind=f; fi; printf "%s\\0%s\\0" "$kind" "$name"; n=$((n+1)); [ "$n" -gt ' + PER_FOLDER + ' ] && break; done; test -d "$1"';
+const LIST = 'for d; do n=0; for p in "$d"/* "$d"/.[!.]* "$d"/..?*; do [ -e "$p" ] || [ -L "$p" ] || continue; name=${p##*/}; [ "$name" = .git ] && continue; if [ -d "$p" ]; then kind=d; else kind=f; fi; printf "%s\\0%s\\0" "$kind" "$name"; n=$((n+1)); [ "$n" -gt ' + PER_FOLDER + ' ] && break; done; if [ -d "$d" ]; then printf "end\\0\\0"; else printf "gone\\0\\0"; fi; done';
 
-async function directory(path) {
-  const r = await exec("sh", ["-c", LIST, "files", path]);
-  if (r.code !== 0) throw new Error(r.stderr || "Cannot list this folder");
-  const fields = r.stdout.split("\0"), out = [];
-  for (let i = 0; i + 1 < fields.length && out.length < PER_FOLDER; i += 2) out.push({ name: fields[i + 1], dir: fields[i] === "d" });
-  if (fields.length > 2 * PER_FOLDER + 1) out.more = true;
-  return out.sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name));
+/** What is in each of these folders, folders first. Null for one that can't be listed. */
+async function directories(paths) {
+  // Starting a shell is slow on Windows. Herdr can list a folder itself, but only in your home folder, and it doesn't tell where a link leads: elsewhere those are common.
+  const out = await Promise.all(paths.map(path => onWindows() ? readdir(path, { withFileTypes: true }).then(all => all.filter(e => e.name !== ".git").map(e => ({ name: e.name, dir: e.isDirectory() })), () => null) : null));
+  const left = paths.flatMap((_, i) => out[i] ? [] : [i]);
+  for (const some of parts(left.map(i => paths[i]))) { // one shell for all of them
+    const r = await script(LIST, some), fields = r.stdout.split("\0");
+    let list = [];
+    for (let i = 0; i + 1 < fields.length; i += 2) {
+      if (fields[i] !== "end" && fields[i] !== "gone") { list.push({ name: fields[i + 1], dir: fields[i] === "d" }); continue; }
+      out[left.shift()] = fields[i] === "end" ? list : null;
+      list = [];
+    }
+  }
+  return out.map(all => all && Object.assign(all.slice(0, PER_FOLDER).sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name)), { more: all.length > PER_FOLDER }));
 }
 
 export class Explorer {
@@ -59,20 +69,23 @@ export class Explorer {
     cx.notify();
   }
 
-  async load(path) {
+  /** Reads these folders of the worktree. One that is gone is folded away. */
+  async load(...paths) {
     const root = this.root, folder = this.folder;
     if (!root) return;
-    const list = await directory(path ? `${root}/${path}` : root);
-    if (this.folder === folder) this.entries.set(path, list);
+    const lists = await directories(paths.map(path => path ? `${root}/${path}` : root));
+    if (this.folder !== folder) return;
+    paths.forEach((path, i) => {
+      if (lists[i]) return this.entries.set(path, lists[i]);
+      if (!path) throw new Error("Cannot list this folder");
+      this.folders.delete(path); this.entries.delete(path);
+    });
   }
 
   async reload(cx) {
     this.paths = null;
     if (this.search.root !== this.root) this.search.visit(this.root, cx);
-    try { await this.load(""); this.error = null; } catch (e) { this.error = String(e.message ?? e); }
-    for (const path of [...this.folders]) {
-      try { await this.load(path); } catch { this.folders.delete(path); this.entries.delete(path); } // the folder is gone
-    }
+    try { await this.load("", ...this.folders); this.error = null; } catch (e) { this.error = String(e.message ?? e); }
     if (this.filter.value().trim()) this.look(cx);
   }
 
@@ -90,10 +103,10 @@ export class Explorer {
   /** Unfolds the tree down to the file the viewer shows, and scrolls to it. */
   reveal(path, cx) {
     cx.spawn(async cx => {
-      for (const folder of ancestors(path)) if (!this.folders.has(folder)) {
-        this.folders.add(folder);
-        try { await this.load(folder); } catch { this.folders.delete(folder); return; }
-      }
+      await cx.sleep(1); // this is called while drawing, when nothing may ask for another draw
+      const closed = ancestors(path).filter(folder => !this.folders.has(folder));
+      for (const folder of closed) this.folders.add(folder);
+      if (closed.length) await this.load(...closed);
       const at = this.rows().findIndex(r => r.path === path);
       cx.notify();
       await cx.sleep(60); // the list has to be laid out before it can scroll

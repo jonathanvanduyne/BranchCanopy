@@ -89,8 +89,8 @@ export class Remove {
       v_flex().flex_none().gap(10).child(this.heading(main ? "What happens" : "Goes away", main ? t.accent : t.blocked)).children(goes),
       div().flex_none().h(1).bg(t.input),
       v_flex().flex_none().gap(10).child(this.heading("Stays", t.done)).children(stays),
-      ...(drop ? [this.check("remove-branch", this.drop, "Delete the local branch too", `${hostName(props().repo)} has all its commits`, t.accent, t, () => { this.drop = !this.drop; })] : []),
-      ...(this.lost ? [this.check("remove-discard", this.discard, files.length ? `Discard the ${many(files.length, "uncommitted file")}` : "Discard these commits", "They are saved nowhere else, and this can't be undone", t.blocked, t, () => { this.discard = !this.discard; })] : []),
+      ...(drop ? [this.check("remove-branch", this.drop, "Delete the local branch too", `All its commits are on ${hostName(props().repo)}`, t.accent, t, () => { this.drop = !this.drop; })] : []),
+      ...(this.lost ? [this.check("remove-discard", this.discard, files.length ? `Discard ${many(files.length, "uncommitted file")}` : "Discard these commits", "There is no other copy, and this can't be undone", t.blocked, t, () => { this.discard = !this.discard; })] : []),
     ];
   }
 

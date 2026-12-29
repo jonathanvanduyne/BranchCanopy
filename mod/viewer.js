@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { checking, readTextFile, shared, theme, writeTextFile } from "herdr";
 import { RAINBOW, TINT } from "./colors.js";
-import { MARK, chip, drafts, frameColor, icon, keepDraft, mono, openFile, opened, press } from "./data.js";
+import { MARK, chip, drafts, frameColor, icon, keepDraft, mono, onMac, openFile, opened, press } from "./data.js";
 import { CodeEditor } from "./editor.js";
 import { git } from "./git.js";
 import { indentOf, stepOf } from "./indent.js";
@@ -116,8 +116,8 @@ export class Viewer {
 
   /** Over the text when it can't just be saved: what happened, and what to do about it. */
   bar(t) {
-    const line = (color, words, ...buttons) => h_flex().flex_none().px(14).py(6).gap(8).items_center().bg(color + TINT.soft).text_size(12).text_color(t.foreground)
-      .child(div().flex_1().min_w(0).child(words)).children(buttons.map(([id, label, fn]) => press(h_flex().id(id).flex_none().h(22).px(9).items_center().rounded(6).text_size(11.5).bg(t.raised).hover(s => s.bg(t.hover)).child(label), fn)));
+    const line = (color, words, ...buttons) => h_flex().flex_none().flex_wrap().px(14).py(6).gap(8).items_center().bg(color + TINT.soft).text_size(12).text_color(t.foreground)
+      .child(div().flex_1().min_w(130).child(words)).children(buttons.map(([id, label, fn]) => press(h_flex().id(id).flex_none().h(22).px(9).items_center().rounded(6).text_size(11.5).bg(t.raised).hover(s => s.bg(t.hover)).child(label), fn)));
     if (this.outside) return line(t.working, this.outside.text === null ? "This file was deleted while you were editing it" : "This file changed on disk while you were editing it",
       ...(this.outside.text === null ? [] : [["outside-load", "Drop my edits", (_e, cx) => this.load(this.outside.text, cx)]]), ["outside-keep", "Save mine over it", (_e, cx) => this.save(cx, true)]);
     if (this.failed) return line(t.blocked, `Not saved: ${this.failed}`);
@@ -206,7 +206,7 @@ export class Viewer {
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(open.path.slice(0, Math.max(0, at))))
         .when(Boolean(f?.add), el => el.child(chip(`+${f.add}`, t.done, t))).when(Boolean(f?.del), el => el.child(chip(`−${f.del}`, t.blocked, t)))
         .when(this.unsaved, el => el.child(press(h_flex().id("viewer-save").flex_none().h(24).px(8).gap(6).items_center().rounded(6).text_size(11.5).bg(t.solid).text_color(t.solid_foreground).hover(s => s.opacity(0.85))
-          .tooltip("Save this file").child(this.saving ? "Saving…" : "Save").child(div().opacity(0.7).child("⌘S")), (_e, cx) => this.save(cx))))
+          .tooltip("Save this file").child(this.saving ? "Saving…" : "Save").child(div().opacity(0.7).child(onMac() ? "⌘S" : "Ctrl+S")), (_e, cx) => this.save(cx))))
         .when(Boolean(f) || open.mode === "diff", el => el.child(h_flex().flex_none().p(2).gap(2).rounded(7).bg(t.canvas).child(mode("file", "File")).child(mode("diff", "Diff")))))
       .when(Boolean(bar), el => el.child(bar))
       .child(this.note ? this.empty(t, this.note, open.path) : this.full ? this.editor.render(t) : this.rows ? this.lines(t) : div())

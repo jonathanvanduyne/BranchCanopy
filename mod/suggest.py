@@ -8,6 +8,8 @@ import re
 import shlex
 from pathlib import Path
 
+import system
+
 NAMES = ("dev", "develop", "start", "serve")  # scripts and targets that start an app, the likeliest first
 TARGETS = NAMES + ("up", "run")
 LOCKS = (("pnpm-lock.yaml", "pnpm"), ("yarn.lock", "yarn"), ("bun.lock", "bun"), ("bun.lockb", "bun"), ("package-lock.json", "npm"))
@@ -21,7 +23,7 @@ MOST = 6
 
 def text(*path):
     try:
-        return Path(*path).read_text(errors="replace")[:400000]
+        return Path(*path).read_text(encoding="utf-8", errors="replace")[:400000]
     except OSError:
         return ""
 
@@ -82,8 +84,8 @@ def django(root):
     if there(root, "poetry.lock"):
         return [option("Django", f"poetry run {serve}", setup="poetry install")]
     if there(root, "requirements.txt"):
-        return [option("Django", f".venv/bin/{serve}", setup="python3 -m venv .venv && .venv/bin/pip install -r requirements.txt")]
-    return [option("Django", serve.replace("python", "python3", 1))]
+        return [option("Django", f"{system.VENV}/{serve}", setup=f"{system.PROJECT_PYTHON} -m venv .venv && {system.VENV}/pip install -r requirements.txt")]
+    return [option("Django", serve.replace("python", system.PROJECT_PYTHON, 1))]
 
 
 def compose(root):

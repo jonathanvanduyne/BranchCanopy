@@ -1,17 +1,36 @@
 // What the parts of BranchCanopy share: which worktree is shown, its color, its pull request, and small drawing helpers.
 import { svg } from "gpui-kit";
 import { Popover, h_flex, v_flex } from "gpui-base";
-import { appHome, exec, openOverlay, panes, settings, setShared, shared, spaces } from "herdr";
+import { appHome, exec, notify, openOverlay, panes, settings, setShared, shared, spaces, window } from "herdr";
 import { INK, PALETTE, TINT } from "./colors.js";
-import { ago, checksOf, holding, prPage, reviewOf, stateOf, ticketName } from "./pulls.js";
+import { ago, checksOf, forGitSh, holding, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "./pulls.js";
+import { PYTHON, SH } from "./runtime.js";
 import { openIn } from "./todo.js";
 
-export { ago, checksOf, holding, prPage, reviewOf, stateOf, ticketName };
+export { ago, checksOf, holding, prPage, programName, reviewOf, stateOf, ticketName };
 
-export const PYTHON = "/usr/bin/python3";
 export const HERE = () => `${appHome()}/mods/canopy`;
 export const DATA = () => `${appHome()}/canopy-data`;
 export const CONFIG = () => `${appHome()}/canopy.json`;
+
+/** The few things that look or work differently from one system to another here. In Python, that is system.py. */
+export const onWindows = () => window()?.platform === "windows";
+export const onMac = () => window()?.platform === "macos";
+
+/** The command that runs one of BranchCanopy's Python files. utf8: Windows would read and print in a code page of its own. */
+export const python = (file, args) => [PYTHON, "-X", "utf8", `${HERE()}/${file}`, ...args];
+/** Runs one: `file mode [config] [data] ...`. Returns what it prints; what it complains about is thrown. */
+export async function tool(file, args, timeout, { config = false, data = config } = {}) {
+  const [mode, ...rest] = args, [program, ...all] = python(file, [mode, ...(config ? [CONFIG()] : []), ...(data ? [DATA()] : []), ...rest]);
+  const r = await exec(program, all, { timeout });
+  if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || "That didn't work");
+  return JSON.parse(r.stdout);
+}
+/** Runs a few lines of shell in a folder; they find `args` as $1, $2… */
+export function script(lines, args, options) {
+  const text = scriptWith(lines, args);
+  return exec(SH, ["-c", onWindows() ? forGitSh(text) : text], options);
+}
 
 /** Every worktree of every configured repo, with its repo's path. */
 export const worktrees = () => (shared("canopy.local")?.repos ?? []).flatMap(r => r.worktrees.map(w => ({ ...w, repo: r.path })));
@@ -78,8 +97,8 @@ export function isDefault(w) {
 export const openOn = (pr, own, t) => openIn(pr, [...new Set([...own, ...(pr?.tickets ?? [])])].map(k => [k, ticketOf(k)]).filter(([, k]) => k), ticketUrl, t);
 
 /** Opens a web page in the default browser. Nothing but http(s) gets through: links come from pull requests and tickets. */
-export function openUrl(url) {
-  if (/^https?:\/\/[^\s]+$/i.test(url ?? "")) exec("/usr/bin/open", [url]).catch(() => null);
+export function openUrl(cx, url) {
+  if (/^https?:\/\/[^\s]+$/i.test(url ?? "")) cx.open_url(url);
 }
 /** The one slow thing going on: {id, kind: "create"|"open"|"remove", state: "asked"|"running"|"failed", steps, …}. The strip runs it
  *  (jobs.js), so it survives its dialog. While it runs, nothing in BranchCanopy that goes through `press` reacts. */
@@ -112,10 +131,18 @@ export const AGENTS = {
 };
 export const argv = () => { const a = shared("canopy.config")?.agent; return a?.length ? a : ["claude"]; };
 export function agentOf() {
-  const n = argv()[0].split("/").pop();
+  const n = programName(argv()[0]);
   return AGENTS[n] ?? { name: n[0].toUpperCase() + n.slice(1), color: INK.agent, icon: "icons/agent.svg" };
 }
 export const agentName = () => agentOf().name;
+/** Why the AI tool isn't started in a worktree, or null. See `impostor` in system.py. */
+export const unsafe = w => w?.impostor ? `This branch has a file ${w.impostor} that Windows would run in place of Node.js. Look at it first. If it's harmless, start ${agentName()} yourself.` : null;
+export const warnUnsafe = w => notify({ title: `${agentName()} wasn't started`, body: unsafe(w), level: "warning", timeout: 20000 });
+/** Terminals that need no agent opened next to them: they have one, or had one that you quit. */
+export function served(space, ids) {
+  const live = new Set(spaces().map(s => s.id)), before = Object.entries(shared("canopy.served") ?? {}).filter(([id]) => live.has(id));
+  setShared("canopy.served", { ...Object.fromEntries(before), [space]: ids });
+}
 /** The command that starts a chat with `text` as its first message, and stays open. */
 export const argvWith = text => [...argv(), ...(agentOf().ask ?? []), text];
 

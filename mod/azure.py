@@ -1,15 +1,13 @@
 """Azure DevOps pull requests, in the shape status.py reads GitHub's in. Python 3.9 stdlib only.
 
-Signs in with a personal access token from the login keychain (saved by setup.py), else with the Azure CLI's own sign-in (`az login`).
+Signs in with a personal access token from the system's password store (saved by setup.py), else with the Azure CLI's own sign-in (`az login`).
 A repository is named "organization/project/repository".
 """
-import base64
 import json
 import re
-import urllib.error
-import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote, unquote
+
+import system
 
 KEYCHAIN = "canopy-azure"
 RESOURCE = "499b84ac-1321-427f-aa17-267ca6975798"  # Azure DevOps itself, as `az` names it
@@ -35,20 +33,13 @@ def split(slug):
     return org, project, repo
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *_):  # a refused sign-in answers with a redirect; the token must not follow it
-        return None
-
-
 def token(sh, org):
     """The Authorization header for an organization. `sh` runs a program and returns what it printed."""
-    try:
-        pat = sh(["security", "find-generic-password", "-s", KEYCHAIN, "-a", org, "-w"]).strip()
-        if pat:
-            return "Basic " + base64.b64encode(f":{pat}".encode()).decode()
-    except Exception:
-        pass
-    return browser_token(sh)
+    saved = system.secret(KEYCHAIN, org)
+    if not saved:
+        return browser_token(sh)
+    import web
+    return web.basic("", saved[1])
 
 
 def browser_token(sh):
@@ -60,12 +51,10 @@ def browser_token(sh):
 
 
 def call(auth, path, body=None):
-    req = urllib.request.Request("https://dev.azure.com/" + path, data=None if body is None else json.dumps(body).encode(),
-                                 headers={"Accept": "application/json", "Content-Type": "application/json", "Authorization": auth})
+    import web
     try:
-        with urllib.request.build_opener(NoRedirect).open(req, timeout=25) as r:
-            text = r.read().decode()
-    except urllib.error.HTTPError as e:
+        text = web.ask("https://dev.azure.com/" + path, {"Content-Type": "application/json", "Authorization": auth}, None if body is None else json.dumps(body).encode(), 25)
+    except web.Refused as e:
         if e.code in (301, 302, 401, 403):
             raise RuntimeError("the sign-in was refused, or may not read this")
         try:
@@ -219,6 +208,7 @@ def prs_of(sh, slug, branches):
         policies = optional(f"{home}/policy/evaluations?artifactId={quote(f'vstfs:///CodeReview/CodeReviewId/{project_id}/{n}', safe='')}&api-version=7.1-preview.1") if project_id else []
         return node(pr, slug, name, threads, policies, optional(f"{here}/pullRequests/{n}/statuses?api-version=7.1"))
 
+    from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(6) as pool:
         return me["name"], list(pool.map(full, wanted)), [node(pr, slug, name) for pr in waiting]
 

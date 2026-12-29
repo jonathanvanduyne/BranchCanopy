@@ -1,10 +1,10 @@
-// The setup dialog: repositories, AI tool, code host and tickets, each with its own sign-in. The sign-ins run in Terminal (setup.py),
+// The setup dialog: repositories, AI tool, code host and tickets, each with its own sign-in. The sign-ins run in a terminal window (setup.py),
 // so nothing secret passes through here; this only shows what is done.
 import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, exec, notify, props, readTextFile, setShared, shared, theme } from "herdr";
+import { checking, closeOverlay, notify, pickFolder, props, readTextFile, setShared, shared, theme } from "herdr";
 import { INK, TINT } from "./colors.js";
-import { AGENTS, CONFIG, DATA, HERE, HOSTS, PYTHON, argv, closeX, icon, press, tracker } from "./data.js";
+import { AGENTS, CONFIG, HOSTS, argv, closeX, icon, press, programName, tool, tracker } from "./data.js";
 
 const TRACKERS = [["jira", "Jira"], ["github", "GitHub Issues"], ["azure", "Azure DevOps"], ["none", "None"]];
 
@@ -22,7 +22,7 @@ export class Setup {
     }
     if (checking()) return;
     this.handle.focus();
-    this.custom = !AGENTS[argv()[0].split("/").pop()];
+    this.custom = !AGENTS[programName(argv()[0])];
     if (this.custom) this.other.set_value(argv().join(" "));
     this.site.set_value((shared("canopy.config")?.jira?.site ?? "").replace(/^https:\/\//, ""));
     this.project.set_value(shared("canopy.config")?.azure?.project ?? "");
@@ -35,11 +35,7 @@ export class Setup {
     setShared("canopy.refresh", Date.now()); closeOverlay(props().overlay);
   }
 
-  async tool(mode, ...args) {
-    const r = await exec(PYTHON, [`${HERE()}/setup.py`, mode, CONFIG(), DATA(), ...args], { timeout: 900000 });
-    if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || "That didn't work");
-    return JSON.parse(r.stdout);
-  }
+  tool(...args) { return tool("setup.py", args, 600000, { config: true }); }
 
   look(cx) {
     if (this.looking || this.busy) return;
@@ -74,7 +70,7 @@ export class Setup {
       try {
         this.state = await this.tool(mode, ...args);
         await this.reread();
-        if (mode === "open") notify({ title: "Continue in the Terminal window", body: "BranchCanopy notices by itself when you are signed in.", timeout: 8000 });
+        if (mode === "open") notify({ title: "Continue in the terminal window", body: "BranchCanopy notices by itself when you are signed in.", timeout: 8000 });
       } catch (e) { this.error = String(e.message ?? e); }
       finally {
         const next = this.queue.shift();
@@ -84,6 +80,16 @@ export class Setup {
         else this.closing = false;
         cx.notify();
       }
+    });
+  }
+  /** The system's own folder picker. The folder may be anywhere in the repository. */
+  choose(cx) {
+    if (this.choosing) return;
+    this.choosing = true;
+    cx.spawn(async cx => {
+      try { const path = await pickFolder({ prompt: "Add" }); if (path) this.act(cx, "repos", "add", path); }
+      catch (e) { this.error = String(e.message ?? e); }
+      finally { this.choosing = false; cx.notify(); }
     });
   }
   saveSite(cx) {
@@ -139,12 +145,12 @@ export class Setup {
         .child(closeX(`drop-${r.path}`, 22, "Take it off the list. Nothing on disk changes.", t,
           (_e, cx) => this.act(cx, "repos", "drop", r.path))))),
       h_flex().gap(10).items_center().child(press(h_flex().id("repo-add").flex_none().h(30).px(12).gap(7).items_center().rounded(8).bg(list.length || !s ? t.raised : t.solid).text_color(list.length || !s ? t.foreground : t.solid_foreground).text_size(12.5).font_medium().hover(s => s.opacity(0.85))
-        .child(icon(this.busy === "repos" ? "spinner" : "folder-plus", 14, list.length || !s ? t.foreground : t.solid_foreground)).child(list.length ? "Add another" : "Choose folders"), (_e, cx) => this.act(cx, "repos", "pick")))
-        .when(s && !list.length, el => el.child(div().flex_1().min_w(0).text_size(12).text_color(t.dim).child("The folders you cloned them into"))));
+        .child(icon(this.busy === "repos" ? "spinner" : "folder-plus", 14, list.length || !s ? t.foreground : t.solid_foreground)).child(list.length ? "Add another" : "Choose a folder"), (_e, cx) => this.choose(cx)))
+        .when(s && !list.length, el => el.child(div().flex_1().min_w(0).text_size(12).text_color(t.dim).child("Where you cloned a repository"))));
   }
 
   agent(s, t) {
-    const now = this.custom ? null : argv()[0].split("/").pop(), a = AGENTS[now], tool = s?.agents?.[now];
+    const now = this.custom ? null : programName(argv()[0]), a = AGENTS[now], tool = s?.agents?.[now];
     return this.step(2, this.custom ? Boolean(this.other.value().trim()) : Boolean(tool?.installed && tool.signed !== false), "AI tool", t,
       h_flex().flex_wrap().gap(6).children(Object.entries(AGENTS).map(([id, x]) => this.pick(id, x.title, x.icon, x.color, now === id, t, (_e, cx) => { this.custom = false; this.act(cx, "agent", "set", "agent", JSON.stringify(id)); })))
         .child(this.pick("other", "Other", "terminal", INK.setup, this.custom, t, (_e, cx) => { this.custom = true; this.other.focus(); cx.notify(); })),
@@ -167,7 +173,7 @@ export class Setup {
     return this.step(4, done, "Tickets", t,
       h_flex().flex_wrap().gap(6).children(TRACKERS.map(([id, words]) => this.pick(id, words, null, INK.ticket, kind === id, t, (_e, cx) => this.act(cx, "tickets", "set", "tickets", JSON.stringify(id))))),
       jira && this.field("jira-site", this.siting, this.site, t),
-      jira && (s?.jira_token ? this.line("jira", true, "A Jira token is saved in your keychain", null, t)
+      jira && (s?.jira_token ? this.line("jira", true, `A Jira token is saved in ${s.store}`, null, t)
         : s?.by_agent ? this.line("jira", true, "Claude reads your tickets if you have added its Atlassian connector. A token of your own is faster and uses no Claude time.", "Add a token", t, "jira")
         : this.line("jira", s ? false : undefined, "Jira needs an API token to show your tickets", "Sign in", t, "jira")),
       kind === "github" && this.signIn("github", "GitHub", s?.github, t),
@@ -187,7 +193,7 @@ export class Setup {
         .child(div().id("setup-body").min_h(0).flex_shrink_1().overflow_y_scroll().child(v_flex().p(18).gap(20)
           .child(this.repos(s, t)).child(this.agent(s, t)).child(this.hosts(s, t)).child(this.tickets(s, t))))
         .child(h_flex().flex_none().px(18).py(12).gap(12).items_center().bg(t.chrome)
-          .child(div().flex_1().min_w(0).text_size(11.5).line_height("16px").text_color(this.error ? t.blocked : t.dim).child(this.error ?? "Sign-ins happen in Terminal. BranchCanopy never sees your passwords."))
+          .child(div().flex_1().min_w(0).text_size(11.5).line_height("16px").text_color(this.error ? t.blocked : t.dim).child(this.error ?? "Sign-ins happen in a terminal window. BranchCanopy never sees your passwords."))
           .child(press(h_flex().id("setup-done").flex_none().h(30).px(16).items_center().rounded(8).bg(t.solid).text_color(t.solid_foreground).text_size(12.5).font_medium().hover(s => s.opacity(0.85)).child("Done"), () => this.close()))));
   }
 }

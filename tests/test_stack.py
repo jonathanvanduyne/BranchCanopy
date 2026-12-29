@@ -23,7 +23,7 @@ class Stack(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
-        self.dir = os.path.realpath(d.name)
+        self.dir = stack.system.tidy(os.path.realpath(d.name))
         self.repo, self.tree = self.dir + "/r", self.dir + "/w"
         os.mkdir(self.repo)
         git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=self.repo, check=True, capture_output=True)
@@ -95,21 +95,24 @@ class Stack(unittest.TestCase):
             self.assertLess(time.time(), end, "it took too long")
             time.sleep(0.05)
 
+    @unittest.skipIf(stack.system.WINDOWS, "Windows has no such signals: see test_terminal.py")
     def test_ctrl_c_and_a_closed_terminal_end_it_and_run_the_stop_command(self):
         for sig, everyone in ((signal.SIGINT, True), (signal.SIGHUP, False)):
             for f in ("up", "down"):
                 Path(self.tree, f).unlink(missing_ok=True)
             p = self.launch(start="echo > up; exec sleep 60", stop="sleep 0.3; echo > down")
             self.until(Path(self.tree, "up").exists)
-            self.assertIn(self.tree, stack.started())
+            self.assertEqual(stack.started(self.dir, [self.repo, self.tree]), {self.tree})
+            self.assertFalse(stack.ended(self.dir, self.tree, 0))
             alive = lambda: stack.state(self.cfg(), self.dir)["stacks"][self.tree]["alive"]
             self.assertTrue(alive())
             (os.killpg if everyone else os.kill)(p.pid, sig)
             p.wait(15)
             self.assertTrue(Path(self.tree, "down").exists(), sig)
-            self.assertNotIn(self.tree, stack.started())
+            self.assertTrue(stack.ended(self.dir, self.tree, 0))
             self.assertFalse(alive())
 
+    @unittest.skipIf(stack.system.WINDOWS, "Windows has no such signals: see test_terminal.py")
     def test_what_goes_to_the_background_is_stopped_from_its_terminal(self):
         p = self.launch(start="echo > up", stop="echo > down")
         self.until(Path(self.tree, "up").exists)
@@ -118,6 +121,14 @@ class Stack(unittest.TestCase):
         os.killpg(p.pid, signal.SIGINT)
         p.wait(15)
         self.assertTrue(Path(self.tree, "down").exists())
+
+    def test_waiting_for_the_end_from_the_command_line(self):
+        cfg = Path(self.dir, "canopy.json")
+        cfg.write_text(json.dumps(self.cfg(start="x")), encoding="utf-8")
+        r = subprocess.run([sys.executable, stack.__file__, "ended", str(cfg), self.dir, self.repo], capture_output=True, text=True)
+        self.assertEqual(json.loads(r.stdout or "0"), {"ended": True}, r.stderr)
+        with mock.patch.object(stack, "ended", side_effect=lambda _d, _p, seconds: seconds):
+            self.assertEqual([stack.over(self.cfg(start="x", **more), self.dir, self.repo)["ended"] for more in ({}, {"stop": "y"})], [5, 190])
 
     def test_running_is_whether_its_address_answers(self):
         with socket.socket() as s:
@@ -133,6 +144,13 @@ class Stack(unittest.TestCase):
             self.assertEqual(serve.call_args[0][0]["start"], "true")
         self.assertEqual(Path(self.tree, "setup.txt").read_text(), serve.call_args[0][2]["CANOPY_PORT"] + "\n")
         self.assertFalse(stack.state(cfg, self.dir)["stacks"][self.tree]["setup"])
+
+    def test_a_second_start_in_the_same_worktree_is_refused(self):
+        holding = stack.system.hold(stack.mark(self.dir, self.tree))
+        self.addCleanup(os.close, holding)
+        with mock.patch.object(stack, "serve") as serve, self.assertRaisesRegex(SystemExit, "another terminal"):
+            stack.run(self.cfg(), self.dir, self.tree)
+        serve.assert_not_called()
 
     def test_a_failed_setup_is_tried_again(self):
         with redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):

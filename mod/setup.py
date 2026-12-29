@@ -2,27 +2,23 @@
 """BranchCanopy's setup: `setup.py <mode> <config.json> <state dir> [...]`. Python 3.9 stdlib only.
 
 state              prints what is set up and signed in; asks nobody but the tools themselves
-pick               asks for repository folders with the Mac's own picker, and adds them
+add <path>         adds the repository a folder is in
 drop <path>        takes a repository off the list; nothing on disk changes
 set <key> <json>   changes "agent", "tickets", "jira.site" or "azure.project"
-open <what>        opens Terminal with `connect`, for one of: claude, codex, gemini, github, azure, jira
+open <what>        opens a terminal window with `connect`, for one of: claude, codex, gemini, github, azure, jira
 connect <what>     for a terminal: installs the tool if you agree, then runs its own sign-in
 
-Passwords and tokens are typed into that terminal, never into BranchCanopy. Jira and Azure DevOps tokens go to the login keychain, the rest is
-kept by each tool itself.
+Passwords and tokens are typed into that terminal, never into BranchCanopy. Jira and Azure DevOps tokens go to the system's own password store (see
+system.py), the rest is kept by each tool itself.
 """
-import base64
 import getpass
 import json
 import os
 import re
-import shlex
-import shutil
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -30,43 +26,30 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import azure
 import boards
 import status
+import system
 
 TOOLS = {  # command: (name, ways to install it, its page)
-    "claude": ("Claude Code", (("brew", "install", "--cask", "claude-code"), ("npm", "install", "-g", "@anthropic-ai/claude-code")), "https://code.claude.com/docs/en/setup"),
-    "codex": ("Codex", (("brew", "install", "--cask", "codex"), ("npm", "install", "-g", "@openai/codex")), "https://developers.openai.com/codex/cli"),
+    "claude": ("Claude Code", (("brew", "install", "--cask", "claude-code"), ("winget", "install", "--id", "Anthropic.ClaudeCode", "-e"), ("npm", "install", "-g", "@anthropic-ai/claude-code")), "https://code.claude.com/docs/en/setup"),
+    "codex": ("Codex", (("brew", "install", "--cask", "codex"), ("winget", "install", "--id", "OpenAI.Codex", "-e"), ("npm", "install", "-g", "@openai/codex")), "https://developers.openai.com/codex/cli"),
     "gemini": ("Gemini CLI", (("brew", "install", "gemini-cli"), ("npm", "install", "-g", "@google/gemini-cli")), "https://geminicli.com/docs/get-started/installation/"),
-    "gh": ("GitHub CLI", (("brew", "install", "gh"),), "https://cli.github.com"),
+    "gh": ("GitHub CLI", (("brew", "install", "gh"), ("winget", "install", "--id", "GitHub.cli", "-e")), "https://cli.github.com"),
 }
 AGENTS = ("claude", "codex", "gemini")
 
 
 def write(path, cfg):
     """Your canopy.json keeps everything BranchCanopy doesn't know."""
-    tmp = f"{path}.{os.getpid()}"
-    Path(tmp).write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
-    os.replace(tmp, path)
-
-
-def quiet(args, timeout=20):
-    """Whether a command says yes, by its exit code."""
-    try:
-        return subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=timeout).returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-
-
-def saved(service, account=None):
-    return quiet(["/usr/bin/security", "find-generic-password", "-s", service] + (["-a", account] if account else []))
+    system.write_whole(path, json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
 
 
 def signed(tool):
     """True, False, or None when the tool can't tell before it starts."""
     if tool == "claude":
-        return quiet(["claude", "auth", "status"])
+        return system.works(["claude", "auth", "status"])
     if tool == "codex":
-        return quiet(["codex", "login", "status"])
+        return system.works(["codex", "login", "status"])
     if tool == "gh":
-        return quiet(["gh", "auth", "token", "--hostname", "github.com"])
+        return system.works(["gh", "auth", "token", "--hostname", "github.com"])
     return None
 
 
@@ -75,20 +58,23 @@ def widen(state_dir):
     file = Path(state_dir) / "path.json"
     known = status.load(file, {})
     if time.time() - known.get("at", 0) < 120:
-        os.environ["PATH"] += ":" + known["path"]
-        return
-    try:
-        out = subprocess.run([os.environ.get("SHELL") or "/bin/zsh", "-lic", 'echo "PATH<$PATH>"'], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10).stdout
-        found = re.search(r"PATH<(.*)>", out).group(1)
-        status.save(file, {"at": time.time(), "path": found})
-        os.environ["PATH"] += ":" + found
-    except (OSError, subprocess.TimeoutExpired, AttributeError):
-        pass
+        return system.add_path(known["path"].split(os.pathsep))
+    found = system.login_path()
+    if found:
+        status.save(file, {"at": time.time(), "path": os.pathsep.join(found)})
+        system.add_path(found)
 
 
 def tool(name):
-    there = bool(shutil.which(name))
+    there = bool(system.find(name))
     return {"installed": there, "signed": signed(name) if there else False}
+
+
+def jira_saved():
+    try:
+        return bool(status.jira_login())
+    except system.Locked:
+        return True
 
 
 def orgs(repos):
@@ -120,17 +106,17 @@ def board_ok(org):
 def state(cfg, state_dir):
     repos = [{k: r.get(k) for k in ("path", "name", "host", "slug", "error")} for r in status.local(cfg, count=False)["repos"]]
     needs = orgs(repos)
-    if not all(shutil.which(n) for n in AGENTS + ("gh",)):
+    if not all(system.find(n) for n in AGENTS + ("gh",)):
         widen(state_dir)
     with ThreadPoolExecutor(8) as pool:
         tools = {n: pool.submit(tool, n) for n in AGENTS + ("gh",)}
         ado = {o: pool.submit(azure_ok, o) for o in needs}
         items = {o: pool.submit(board_ok, o) for o in board_orgs(cfg, repos)}
-        jira = pool.submit(saved, "canopy-jira")
+        jira = pool.submit(jira_saved)
         done = {n: f.result() for n, f in tools.items()}
         return {"repos": repos, "agents": {n: done[n] for n in AGENTS}, "github": done["gh"], "azure": {o: f.result() for o, f in ado.items()},
                 "boards": {o: f.result() for o, f in items.items()}, "unplaced": [r["name"] for r in repos if not boards.board_of(cfg, r)],
-                "tickets": status.tracker(cfg), "site": (cfg.get("jira") or {}).get("site") or "", "jira_token": jira.result(), "by_agent": status.by_agent(cfg)}
+                "tickets": status.tracker(cfg), "site": (cfg.get("jira") or {}).get("site") or "", "jira_token": jira.result(), "store": system.STORE, "by_agent": status.by_agent(cfg)}
 
 
 # --- changing the settings ------------------------------------------------------------
@@ -140,7 +126,7 @@ def main_checkout(folder):
     try:
         out = status.sh(["git", "worktree", "list", "--porcelain"], folder)
     except (RuntimeError, OSError):
-        raise SystemExit(f"{os.path.basename(folder.rstrip('/'))} isn't a git repository")
+        raise SystemExit(f"{os.path.basename(system.tidy(folder).rstrip('/'))} isn't a git repository")
     return out.split("\n", 1)[0][len("worktree "):]
 
 
@@ -150,18 +136,9 @@ def add(cfg, folders):
         path = main_checkout(folder)
         if os.path.realpath(path) not in have:
             have.append(os.path.realpath(path))
-            home = os.path.expanduser("~") + "/"
+            home = system.tidy(os.path.expanduser("~")) + "/"
             cfg.setdefault("repos", []).append("~/" + path[len(home):] if path.startswith(home) else path)
     return cfg
-
-
-def pick():
-    script = ['on run', 'activate', 'set picked to choose folder with prompt "Choose the repositories you work in" with multiple selections allowed', 'set out to ""',
-              'repeat with f in picked', 'set out to out & POSIX path of f & linefeed', 'end repeat', 'return out', 'end run']
-    r = subprocess.run(["/usr/bin/osascript"] + [a for line in script for a in ("-e", line)], capture_output=True, text=True)
-    if r.returncode and "-128" not in r.stderr:  # -128: you pressed Cancel
-        raise SystemExit(r.stderr.strip() or "The folder picker didn't open")
-    return [p for p in r.stdout.split("\n") if p]
 
 
 def site_of(text):
@@ -172,9 +149,16 @@ def site_of(text):
     return "https://" + m.group(1).lower()
 
 
+def words(command):
+    try:
+        return system.words(command)
+    except ValueError:
+        raise SystemExit("A quote in that command is never closed")
+
+
 def change(cfg, key, value):
     if key == "agent":
-        args = shlex.split(value) if isinstance(value, str) else value
+        args = words(value) if isinstance(value, str) else value
         if not args:
             raise SystemExit("Type the command that starts your AI tool")
         cfg["agent"] = args
@@ -204,29 +188,31 @@ def head(text):
 
 def install(name):
     title, ways, page = TOOLS[name]
-    if shutil.which(name):
+    if system.find(name):
         return
-    way = next((w for w in ways if shutil.which(w[0])), None)
+    way = next((w for w in ways if system.find(w[0])), None)
     if not way:
         raise SystemExit(f"{title} isn't installed. Install it from {page}, then press the button in BranchCanopy again.")
     head(f"{title} isn't installed. This installs it:")
     say("  " + " ".join(way))
     input("\nPress Enter to run it, or Ctrl+C to stop. ")
-    if subprocess.call(way) or not shutil.which(name):
+    code = system.call(way)
+    system.add_path(system.usual_path())  # it may have put itself in a folder that is new on the PATH
+    if code or not system.find(name):
         raise SystemExit(f"\nThat didn't install it. See {page}")
 
 
 def keep(service, account, secret, label):
-    """Into the login keychain, by way of its standard input: arguments can be seen by other programs."""
+    """Into the system's password store."""
     if not re.fullmatch(r"[\x21\x23-\x5b\x5d-\x7e]+", secret) or not re.fullmatch(r"[^\s\"\\]+", account):  # no spaces, quotes or backslashes
         raise SystemExit("That doesn't look right: it has a space or a quote in it. Nothing was saved.")
-    r = subprocess.run(["/usr/bin/security", "-i"], input=f'add-generic-password -U -s {service} -a "{account}" -l "{label}" -w "{secret}"\n', capture_output=True, text=True)
-    if r.returncode or not saved(service, account):
-        raise SystemExit("The keychain didn't take it. Nothing was saved.")
+    if not system.keep_secret(service, account, secret, label):
+        raise SystemExit(f"Couldn't save it in {system.STORE}. Nothing was saved.")
 
 
-def forget(service, account):
-    subprocess.run(["/usr/bin/security", "delete-generic-password", "-s", service, "-a", account], capture_output=True)
+def browse(page):
+    import webbrowser
+    webbrowser.open(page)
 
 
 def ask_secret(text):
@@ -238,11 +224,10 @@ def ask_secret(text):
 
 def jira_name(site, email, token):
     """Who the token signs in as. Asked before it is saved."""
-    req = urllib.request.Request(site + "/rest/api/3/myself", headers={"Accept": "application/json", "Authorization": "Basic " + base64.b64encode(f"{email}:{token}".encode()).decode()})
+    import web
     try:
-        with urllib.request.build_opener(azure.NoRedirect).open(req, timeout=20) as r:
-            return json.loads(r.read().decode())["displayName"]
-    except urllib.error.HTTPError as e:
+        return status.jira_get(site, (email, token), "/rest/api/3/myself")["displayName"]
+    except web.Refused as e:
         raise SystemExit("Jira refused that email and token. Nothing was saved." if e.code in (401, 403) else f"{site} answered {e.code}. Is the address right?")
     except (OSError, ValueError, KeyError):
         raise SystemExit(f"Couldn't reach Jira at {site}. Is the address right?")
@@ -254,7 +239,7 @@ def connect_jira(cfg, path):
     if not site:
         site = site_of(input("Your Jira address, like yourcompany.atlassian.net: "))
     say(f"Site: {site}\n\nMake an API token on the page that opens, then come back here.\n  https://id.atlassian.com/manage-profile/security/api-tokens")
-    subprocess.call(["/usr/bin/open", "https://id.atlassian.com/manage-profile/security/api-tokens"])
+    browse("https://id.atlassian.com/manage-profile/security/api-tokens")
     email = input("\nYour Atlassian email: ").strip()
     token = ask_secret("API token")
     who = jira_name(site, email, token)
@@ -263,7 +248,7 @@ def connect_jira(cfg, path):
         old = status.jira_login()
         if not old or old[0] == email:
             break
-        forget("canopy-jira", old[0])
+        system.forget_secret("canopy-jira", old[0])
     write(path, change(change(status.config(path), "tickets", "jira"), "jira.site", site))
     return f"Signed in to Jira as {who}"
 
@@ -276,22 +261,23 @@ def connect_azure(cfg):
     if not needs:
         raise SystemExit("BranchCanopy doesn't know your organization yet. Add a repository from Azure DevOps, or the project of your tickets, in its setup first.")
     say("Organization: " + ", ".join(needs))
-    if shutil.which("az") and input("\nSign in with your browser (Enter), or paste a personal access token (t)? ").strip().lower() != "t":
-        if subprocess.call(["az", "login", "--allow-no-subscriptions", "--output", "none"]):
+    if system.find("az") and input("\nSign in with your browser (Enter), or paste a personal access token (t)? ").strip().lower() != "t":
+        if system.call(["az", "login", "--allow-no-subscriptions", "--output", "none"]):
             raise SystemExit("\nThe sign-in didn't finish.")
         auth = azure.browser_token(status.sh)
         names = dict.fromkeys(azure.whoami(auth, org)["name"] for org in needs)
         for org in needs:  # a saved token would win over the browser's sign-in, which works by now
-            forget(azure.KEYCHAIN, org)
+            system.forget_secret(azure.KEYCHAIN, org)
         return "Signed in to Azure DevOps as " + ", ".join(names)
+    import web
     names = []
     for org in needs:
         page = f"https://dev.azure.com/{org}/_usersSettings/tokens"
         scopes = " and ".join(["Code: Read & write"] * (org in code) + ["Work Items: Read"] * (org in items))
         say(f"\nMake a personal access token for {org} on the page that opens, with {scopes}.\n  {page}")
-        subprocess.call(["/usr/bin/open", page])
+        browse(page)
         token = ask_secret("Token")
-        auth = "Basic " + base64.b64encode(f":{token}".encode()).decode()
+        auth = web.basic("", token)
         names.append(azure.whoami(auth, org)["name"])
         if org in items:
             try:
@@ -315,42 +301,58 @@ def connect(cfg, path, what):
     head(f"{title}: signing in")
     if name == "gemini":
         say("Gemini CLI asks how you want to sign in when it starts. Once it answers you, type /quit.")
-        subprocess.call(["gemini"])
+        system.call(["gemini"])
         return "Done"
-    subprocess.call({"claude": ["claude", "auth", "login"], "codex": ["codex", "login"], "gh": ["gh", "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web"]}[name])
+    system.call({"claude": ["claude", "auth", "login"], "codex": ["codex", "login"], "gh": ["gh", "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web"]}[name])
     if not signed(name):
         raise SystemExit("\nThe sign-in didn't finish. Press the button in BranchCanopy to try again.")
     if name == "gh":
-        subprocess.call(["gh", "auth", "setup-git", "--hostname", "github.com"])  # so that pushing works too
+        system.call(["gh", "auth", "setup-git", "--hostname", "github.com"])  # so that pushing works too
     return f"{title} is signed in"
+
+
+def linger():
+    """Keeps the window open until you have read it. What went wrong is printed first: it would come after this, and be gone at once."""
+    why = sys.exc_info()[1]
+    if isinstance(why, SystemExit) and isinstance(why.code, str):
+        say(why.code)
+        why.code = 1
+    elif why:
+        traceback.print_exc()
+    try:
+        input("\nPress Enter to close this window. ")
+    except (KeyboardInterrupt, EOFError):
+        pass
 
 
 def open_terminal(config, state_dir, what):
     if what not in AGENTS + ("github", "azure", "jira"):
         raise SystemExit(f"Can't connect {what}")
-    file = Path(state_dir) / f"connect-{what}.command"
-    file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(f"#!/bin/zsh -l\nclear\nexec /usr/bin/python3 {' '.join(shlex.quote(a) for a in (os.path.abspath(__file__), 'connect', config, state_dir, what))}\n")
-    file.chmod(0o700)
-    status.sh(["/usr/bin/open", "-a", "Terminal", str(file)])
+    try:
+        system.open_terminal([*system.PYTHON, os.path.abspath(__file__), "connect", config, state_dir, what], Path(state_dir) / f"connect-{what}")
+    except RuntimeError as e:
+        raise SystemExit(str(e))
 
 
 def main():
     mode, path, state_dir = sys.argv[1:4]
     args = sys.argv[4:]
     if mode == "connect":
+        system.colors()
         try:
             say(f"\n\033[1;32m✓ {connect(status.config(path), path, args[0])}.\033[0m Close this window and go back to BranchCanopy.")
         except (KeyboardInterrupt, EOFError):
             say("\nStopped. Nothing was changed.")
-        except RuntimeError as e:
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:  # OSError: also when there is no network
             raise SystemExit(f"\nThat didn't work: {e}")
+        finally:
+            if not system.KEEPS_WINDOW:
+                linger()
         return
     if mode == "open":
         open_terminal(path, state_dir, args[0])
-    elif mode == "pick":
-        picked = pick()  # the settings are read after it: they may change while the picker is open
-        write(path, add(status.config(path), picked))
+    elif mode == "add":
+        write(path, add(status.config(path), args))
     elif mode == "drop":
         cfg = status.config(path)
         write(path, {**cfg, "repos": [p for p in cfg.get("repos") or [] if os.path.realpath(os.path.expanduser(p)) != os.path.realpath(args[0])]})

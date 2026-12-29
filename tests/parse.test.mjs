@@ -1,9 +1,10 @@
 // Run: node --test tests/*.mjs
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { carry, drawable, tabbed } from "../mod/columns.js";
 import { MAX_HITS, PER_FILE, ancestors, diffRows, find, parseHits, parseStatus, untab } from "../mod/parse.js";
-import { ago, checksOf, holding, prPage, reviewOf, stateOf, ticketName } from "../mod/pulls.js";
+import { ago, checksOf, forGitSh, holding, parts, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "../mod/pulls.js";
 
 test("git status: staged, unstaged, new, deleted and conflicts, with their line counts", () => {
   const got = parseStatus("M  a\0 M b\0MM c\0?? new file\0 D gone\0UU both\0", "3\t1\ta\0-\t-\tb\0");
@@ -39,6 +40,26 @@ test("an edit keeps the colors of the lines around it", () => {
 test("the deepest worktree around a folder holds it", () => {
   const all = [{ path: "/r" }, { path: "/r/trees/a" }, { path: "/r/trees/ab" }];
   assert.deepEqual([holding("/r/trees/a/src", all), holding("/r/src", all), holding("/other", all), holding(null, all)], [all[1], all[0], null, null]);
+});
+test("on Windows a folder is the same with either slash and any capitals, elsewhere it isn't", () => {
+  const all = [{ path: "C:/Code/App" }, { path: "/Code/App" }];
+  assert.deepEqual(["c:\\code\\app\\src", "C:/Code/App", "C:\\Code\\Apple", "/code/app", "/Code/App\\x"].map(p => holding(p, all)), [all[0], all[0], null, null, null]);
+});
+test("a tool is known by its name, wherever it is", () => {
+  assert.deepEqual(["claude", "/usr/local/bin/claude", "C:\\Tools\\claude.exe", "C:/x/codex.CMD"].map(programName), ["claude", "claude", "claude", "codex"]);
+});
+test("a script gets its arguments as they are", () => {
+  const sent = text => process.platform === "win32" ? forGitSh(text) : text;
+  const args = ["*.md", "a\\\\b", "\\\\d+\\.x", "\\\\", 'a\\\\"b', "it\\'s", "/foo", "~", 'a"b', "@README.md", "C:\\x", "a'b", "{a,b}", "\\", 'x\\"y', "$HOME `ls`", "a\nb", "é→", "%PATH%", "[slug]", "-e", ""];
+  const r = spawnSync(process.env.CANOPY_SH ?? "sh", ["-c", sent(scriptWith('printf "%s\\0" "$@"', args))], { encoding: "utf8" });
+  assert.deepEqual(r.stdout.split("\0").slice(0, -1), args, r.stderr);
+});
+test("a long list goes in parts that a command can take", () => {
+  const long = Array.from({ length: 450 }, (_, i) => `${"x".repeat(150)}${i}`), short = Array.from({ length: 450 }, (_, i) => String(i));
+  assert.deepEqual(parts(long).flat(), long);
+  assert.ok(parts(long).every(p => p.join('" "').length < 21000));
+  assert.deepEqual(parts(short).map(p => p.length), [200, 200, 50]);
+  assert.deepEqual([parts([]), parts(["y".repeat(30000), "z"]).length], [[], 2]);
 });
 test("what is said first about a pull request is what blocks it", () => {
   assert.equal(stateOf({ conflict: true, ci: "FAILURE" })[0], "Conflicts");

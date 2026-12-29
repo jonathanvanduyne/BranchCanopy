@@ -56,7 +56,7 @@ export class Status {
   /** Icon by where it comes from, a title, where, when, and up to two lines of what was said. */
   line(n, tone, t, pr = null) {
     const [mark, color] = this.from(n.from), ask = this.asker(n, pr, t);
-    return press(h_flex().id(n.id).mx(6).px(8).py(5).gap(9).items_start().rounded(7).hover(s => s.bg(t.hover)).tooltip(n.from === "ticket" ? `Open in ${trackerName()}` : `Open on ${pr ? HOSTS[pr.host] ?? "GitHub" : "the web"}`), () => openUrl(n.url))
+    return press(h_flex().id(n.id).mx(6).px(8).py(5).gap(9).items_start().rounded(7).hover(s => s.bg(t.hover)).tooltip(n.from === "ticket" ? `Open in ${trackerName()}` : `Open on ${pr ? HOSTS[pr.host] ?? "GitHub" : "the web"}`), (_e, cx) => openUrl(cx, n.url))
       .child(h_flex().flex_none().w(20).h(20).items_center().justify_center().rounded(5).bg(color + TINT.soft).child(icon(mark, 12, color)))
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(h_flex().h(20).gap(6).items_center().text_size(12)
@@ -75,7 +75,7 @@ export class Status {
 
   tile(id, tone, tip, url, t) {
     return press(this.side(v_flex().id(id)).min_w(0).h(76).pl(12).pr(8).py(8).gap(4).justify_center().rounded(8).overflow_hidden().relative().bg(tone + TINT.wash).border_1().border_color(tone + TINT.line)
-      .hover(s => s.bg(tone + TINT.soft)).tooltip(tip), () => openUrl(url))
+      .hover(s => s.bg(tone + TINT.soft)).tooltip(tip), (_e, cx) => openUrl(cx, url))
       .child(div().absolute().left(0).top(0).bottom(0).w(3).bg(tone));
   }
   /** "Jira ABC-1 ↗" or "GitHub #1 ↗", in its source's color. */
@@ -155,7 +155,7 @@ export class Status {
     const row = (id, label, value, color = t.foreground, url = null) => {
       const el = h_flex().id(`detail-${id}`).mx(6).px(8).h(24).gap(8).items_center().rounded(6).text_size(12).child(div().flex_none().w(84).text_color(t.dim).child(label))
         .child(div().flex_shrink_1().min_w(0).truncate().text_color(color).child(value)).when(Boolean(url), e => e.child(icon(OUT, 11, color)));
-      return url ? press(el.hover(s => s.bg(t.hover)), () => openUrl(url)) : el;
+      return url ? press(el.hover(s => s.bg(t.hover)), (_e, cx) => openUrl(cx, url)) : el;
     };
     const out = [];
     for (const [key, k] of tickets) {

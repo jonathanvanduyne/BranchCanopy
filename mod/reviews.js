@@ -24,7 +24,7 @@ export class Reviews {
   row(r, w, t) {
     const checks = CHECKS[r.ci];
     // A fork's branch isn't in this repository, so it can only be read on the code host.
-    return press(h_flex().id(`review-${r.repo}-${r.number}`).mx(8).px(10).py(8).gap(10).items_center().rounded(8).border_1().border_color(r.yours ? t.accent + TINT.line : t.popover).when(Boolean(r.yours), el => el.my(2).bg(t.accent + TINT.soft)).hover(s => s.bg(r.yours ? t.accent + TINT.medium : t.hover)).tooltip(r.fork ? `From a fork: opens on ${hostName(r.repo)}` : w ? "Go to its worktree" : "Check it out in its own worktree"), () => r.fork ? openUrl(r.url) : this.open(r, w))
+    return press(h_flex().id(`review-${r.repo}-${r.number}`).mx(8).px(10).py(8).gap(10).items_center().rounded(8).border_1().border_color(r.yours ? t.accent + TINT.line : t.popover).when(Boolean(r.yours), el => el.my(2).bg(t.accent + TINT.soft)).hover(s => s.bg(r.yours ? t.accent + TINT.medium : t.hover)).tooltip(r.fork ? `From a fork: opens on ${hostName(r.repo)}` : w ? "Go to its worktree" : "Check it out in its own worktree"), (_e, cx) => r.fork ? openUrl(cx, r.url) : this.open(r, w))
       .child(v_flex().flex_1().min_w(0).gap(3)
         .child(div().truncate().text_size(13).text_color(t.foreground).child(r.title))
         .child(h_flex().gap(8).items_center().text_size(11.5).text_color(t.dim).overflow_hidden()
@@ -36,7 +36,7 @@ export class Reviews {
       .when(Boolean(checks), el => el.child(chip(checks?.[0] ?? "", t[checks?.[1] ?? "dim"], t)))
       .when(Boolean(w), el => el.child(chip("Checked out", INK.review, t)))
       .child(press(h_flex().id(`review-web-${r.number}`).flex_none().w(26).h(26).items_center().justify_center().rounded(6).hover(s => s.bg(t.selected)).tooltip(`Open on ${hostName(r.repo)}`)
-        .child(icon("mods/canopy/external.svg", 13, t.dim)), (_e, cx) => { cx.stop_propagation(); openUrl(r.url); }));
+        .child(icon("mods/canopy/external.svg", 13, t.dim)), (_e, cx) => { cx.stop_propagation(); openUrl(cx, r.url); }));
   }
 
   render() {

@@ -172,16 +172,28 @@ class Status(unittest.TestCase):
             threading.Thread(target=s.serve_forever, args=(0.02,), daemon=True).start()
             self.addCleanup(s.server_close); self.addCleanup(s.shutdown)
         with self.assertRaises(Exception):
-            status.jira_get(f"http://127.0.0.1:{jira.server_port}", "Basic x", "/")
+            status.jira_get(f"http://127.0.0.1:{jira.server_port}", ("x", "y"), "/")
         self.assertEqual(got, [])
 
     def test_slow_tickets_are_given_up_and_the_others_kept(self):
         stop = threading.Event()
         self.addCleanup(stop.set)
-        began = time.monotonic()
-        got = status.in_time(lambda k: stop.wait(5) if k == "slow" else 1 / 0 if k == "bad" else k, ["slow", "bad", "good"], 0.3)
-        self.assertLess(time.monotonic() - began, 2)
-        self.assertEqual((sorted(got), got["good"], type(got["bad"])), (["bad", "good"], "good", ZeroDivisionError))
+        cfg = {**CFG, "tickets": "jira", "jira": {"site": "https://x.atlassian.net"}}
+        with mock.patch.object(status, "jira_login", return_value=("a", "b")), mock.patch.object(status, "jira_get", return_value={"accountId": "1"}), mock.patch.object(status, "JIRA_SECONDS", 0.3), \
+                mock.patch.object(status, "by_token", lambda _s, _a, key, _m: stop.wait(20) if key == "A-1" else {"k": key}):
+            state, got = status.jira(cfg, ["A-1", "A-2"])
+        self.assertEqual(got, {"A-2": {"k": "A-2"}})
+        self.assertIn("1 of 2 tickets", state)
+
+    def test_a_locked_keyring_is_said_and_not_taken_for_a_missing_token(self):
+        with mock.patch.object(status, "jira_login", side_effect=status.system.Locked):
+            self.assertIn("locked", status.jira({**CFG, "tickets": "jira", "jira": {"site": "https://x.atlassian.net"}}, [])[0])
+
+    def test_a_repo_keeps_its_worktrees_when_something_else_about_it_fails(self):
+        tree = {"path": "/r", "branch": "main", "main": True}
+        with mock.patch.object(status, "trees_of", side_effect=lambda _: [dict(tree)]), mock.patch.object(status, "place_of", side_effect=OSError("too slow")), mock.patch.object(status, "default_of", return_value="main"):
+            repo = status.local({"repos": ["/r"], "ticket": "x"}, count=False)["repos"][0]
+        self.assertEqual(([w["path"] for w in repo["worktrees"]], repo["default"], repo["error"]), (["/r"], "main", "too slow"))
 
     def test_a_repo_that_fails_is_named_and_the_others_answer(self):
         repo = lambda name: {"path": "/" + name, "host": "github", "slug": "o/" + name, "worktrees": [], "error": None}
@@ -204,7 +216,7 @@ class Status(unittest.TestCase):
 
     def test_what_went_wrong_is_told_not_the_hint_after_it(self):
         with self.assertRaisesRegex(RuntimeError, "fatal: no such branch"):
-            status.sh(["/bin/sh", "-c", "echo 'fatal: no such branch\nhint: try again' >&2; exit 1"])
+            status.sh([status.system.script_shell(), "-c", "echo 'fatal: no such branch\nhint: try again' >&2; exit 1"])
 
     def test_the_default_branch_is_what_the_clone_noted(self):
         with tempfile.TemporaryDirectory() as d:

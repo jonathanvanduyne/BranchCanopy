@@ -53,16 +53,18 @@ class Azure(unittest.TestCase):
         self.assertEqual(mine[0]["failing"], [{"name": "CI", "url": "https://dev.azure.com/org/proj/_build/results?buildId=5"}])
         self.assertTrue(status.asked(waiting[0], "/r", me)["yours"])
 
-    def test_the_token_is_a_keychain_token_or_the_clis(self):
-        self.assertEqual(azure.token(lambda a: "pat\n", "org"), "Basic OnBhdA==")
+    def test_the_token_is_a_saved_one_or_the_clis(self):
+        with mock.patch.object(azure.system, "secret", return_value=("org", "pat")):
+            self.assertEqual(azure.token(None, "org"), "Basic OnBhdA==")
 
         def only_az(args):
             if args[0] == "az":
                 return "jwt\n"
             raise RuntimeError
-        self.assertEqual(azure.token(only_az, "org"), "Bearer jwt")
-        with self.assertRaisesRegex(RuntimeError, "not signed in"):
-            azure.token(mock.Mock(side_effect=OSError), "org")
+        with mock.patch.object(azure.system, "secret", return_value=None):
+            self.assertEqual(azure.token(only_az, "org"), "Bearer jwt")
+            with self.assertRaisesRegex(RuntimeError, "not signed in"):
+                azure.token(mock.Mock(side_effect=OSError), "org")
 
 
 if __name__ == "__main__":

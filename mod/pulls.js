@@ -1,9 +1,40 @@
 // What is said about worktrees, tickets and pull requests. Without Herdr's modules, so that Node can test it.
 
+/** To compare folders: on Windows, Herdr writes them with \ and git with /, and capitals don't count. */
+const plain = p => {
+  if (!plains.has(p)) {
+    if (plains.size > 2000) plains.clear();
+    plains.set(p, /^[a-z]:[\\/]|^\\\\/i.test(p) ? p.replaceAll("\\", "/").toLowerCase() : p);
+  }
+  return plains.get(p);
+};
+const plains = new Map(); // every card asks for the same few folders at every draw
 const inside = (p, dir) => p === dir || p.startsWith(dir + "/");
 
 /** The worktree a folder is in (the deepest wins: worktrees may sit inside the main checkout). */
-export const holding = (folder, all) => all.filter(w => folder && inside(folder, w.path)).sort((a, b) => b.path.length - a.path.length)[0] ?? null;
+export const holding = (folder, all) => all.filter(w => folder && inside(plain(folder), plain(w.path))).sort((a, b) => b.path.length - a.path.length)[0] ?? null;
+
+/** What a command starts: "claude" for /usr/local/bin/claude and for C:\Tools\claude.exe. */
+export const programName = command => command.split(/[\\/]/).pop().replace(/\.(exe|cmd|bat)$/i, "");
+
+const quoted = text => `'${text.replaceAll("'", "'\\''")}'`;
+/** Lines for `sh -c` with their arguments written into them. Given apart, Git's sh on Windows would change them: it takes *.md for the files with that name,
+ *  and @file for what is in it. MSYS_NO_PATHCONV: nor may it make a Windows path of an argument like /foo. */
+export const scriptWith = (lines, args) => `export MSYS_NO_PATHCONV=1; set -- ${args.map(quoted).join(" ")}\n${lines}`;
+/** What that sh has to be given to find the same text: it makes \ of \\, except before a " (as in system.py's `shell`). */
+export const forGitSh = text => text.replace(/\\+(?![\\"])/g, m => m + m);
+
+/** A long list in parts that fit in a command each: Windows allows about 32,000 characters. */
+export function parts(list, most = 200, size = 20000) {
+  const out = [];
+  let room = 0;
+  for (const x of list) {
+    if (!out.length || out.at(-1).length >= most || room < x.length + 3) { out.push([]); room = size; }
+    out.at(-1).push(x);
+    room -= x.length + 3;
+  }
+  return out;
+}
 
 export const ticketName = key => key.includes("#") ? key.slice(key.indexOf("#")) : key;
 /** A pull request's own pages. Azure DevOps shows its checks and conflicts on the first one. */

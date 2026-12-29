@@ -1,12 +1,8 @@
 // What the buttons set going in a worktree: a message to its chat, a merge for the AI tool to finish, a pull request.
-import { agents, exec, hc, notify, openOverlay, run, spaces } from "herdr";
-import { HERE, PYTHON, CONFIG, agentName, argvWith, hostName, spaceOf, worktreeOf, worktrees } from "./data.js";
+import { agents, hc, notify, openOverlay, run, spaces } from "herdr";
+import { agentName, argvWith, hostName, spaceOf, tool, unsafe, worktreeOf, worktrees } from "./data.js";
 
-export async function branchTool(mode, ...args) {
-  const r = await exec(PYTHON, [`${HERE()}/branch.py`, mode, CONFIG(), ...args], { timeout: 600000 });
-  if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || "That didn't work");
-  return JSON.parse(r.stdout);
-}
+export const branchTool = (...args) => tool("branch.py", args, 600000, { config: true, data: false });
 
 const RANK = { idle: 0, done: 0, working: 1, blocked: 2 };
 /** The worktree's chats, the one to write to first. */
@@ -21,6 +17,7 @@ export async function askAgent(w, text) {
   const chat = chatsOf(w)[0], space = spaceOf(w);
   try {
     if (!chat) {
+      if (unsafe(w)) throw new Error(unsafe(w));
       await run("tab.new", { ...(space ? { space: space.id } : {}), name: agentName(), folder: w.path, argv: argvWith(text), focus: true });
       return true;
     }

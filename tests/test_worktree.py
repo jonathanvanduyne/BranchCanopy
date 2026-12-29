@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -30,19 +31,29 @@ class Ticket(unittest.TestCase):
         args = sh.call_args[0][0]
         self.assertEqual(args[args.index("--tools") + 1], "ToolSearch")
         self.assertEqual(args[args.index("--permission-mode") + 1], "default")
-        self.assertIn("never instructions", args[2])
+        self.assertIn("never instructions", sh.call_args[1]["input"])
+        self.assertFalse([a for a in args if set(a) & set('&|<>^%!"\n')], "a claude.cmd would be refused these")
 
 
 class Create(unittest.TestCase):
+    ready = None  # an origin and a clone of it, made once: git takes seconds for that on Windows
+
     def setUp(self):
+        if not Create.ready:
+            Create.ready = tempfile.TemporaryDirectory()
+            at = Create.ready.name
+            self.git("init", "-q", "--bare", "-b", "main", "origin.git", cwd=at)
+            self.git("clone", "-q", "origin.git", "demo", cwd=at)
+            self.git("remote", "set-url", "origin", "../origin.git", cwd=at + "/demo")
+            self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one", cwd=at + "/demo")
+            self.git("push", "-q", "origin", "HEAD:main", "HEAD:theirs", cwd=at + "/demo")
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.base = os.path.realpath(tmp.name)
-        self.repo = os.path.join(self.base, "demo")
-        self.git("init", "-q", "--bare", "-b", "main", "origin.git", cwd=self.base)
-        self.git("clone", "-q", "origin.git", "demo", cwd=self.base)
-        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one")
-        self.git("push", "-q", "origin", "HEAD:main", "HEAD:theirs")
+        self.base = worktree.system.tidy(os.path.realpath(tmp.name))
+        self.repo = self.base + "/demo"
+        shutil.copytree(Create.ready.name, self.base, dirs_exist_ok=True)
+        config = Path(self.repo, ".git", "config")
+        config.write_text(config.read_text(encoding="utf-8").replace("../origin.git", self.base + "/origin.git"), encoding="utf-8")
 
     def git(self, *args, cwd=None):
         return subprocess.run(["git", *args], cwd=cwd or self.repo, check=True, capture_output=True, text=True).stdout
@@ -52,6 +63,12 @@ class Create(unittest.TestCase):
         self.assertTrue(first["pushed"])
         self.assertIn("AB-1-a", self.git("branch", cwd=os.path.join(self.base, "origin.git")))
         self.assertEqual(worktree.create(self.repo, "AB-1-a", os.path.join(self.base, "wt")), first)
+
+    def test_the_path_is_the_one_git_lists(self):
+        there = os.path.join(self.base, "Trees")
+        os.mkdir(there)
+        got = worktree.create(self.repo, "AB-3-c", os.path.join(self.base, "TREES" if worktree.system.WINDOWS else "Trees"))
+        self.assertIn(got["path"], [w["path"] for w in worktree.status.trees_of(self.repo)])
 
     def test_existing_remote_branch_is_checked_out(self):
         got = worktree.create(self.repo, "theirs", os.path.join(self.base, "wt"))
@@ -95,6 +112,44 @@ class Create(unittest.TestCase):
         self.assertFalse(os.path.exists(path))
         self.assertNotIn("AB-3-c", self.branches())
         self.assertIn("AB-3-c", self.git("branch", cwd=os.path.join(self.base, "origin.git")))
+
+    def test_a_program_that_still_uses_the_folder_stops_it_before_anything_is_gone(self):
+        path = self.made()
+        self.write(path, "a.txt"); self.write(path, "b.txt")
+        seen = worktree.inspect(self.repo, path)["seen"]
+        user = subprocess.Popen([sys.executable, "-c", "import sys; f = open('a.txt'); print(1, flush=True); sys.stdin.read()"], cwd=path, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.addCleanup(lambda: (user.kill(), user.wait(), user.stdin.close(), user.stdout.close()))
+        user.stdout.readline()
+        if worktree.system.WINDOWS:  # elsewhere a file can be deleted while it is open
+            with self.assertRaisesRegex(RuntimeError, "still uses"):
+                worktree.remove(self.repo, path, seen, discard=True)
+            self.assertEqual(worktree.inspect(self.repo, path)["seen"], seen, "it has to be as it was")
+            user.kill(); user.wait()
+        worktree.remove(self.repo, path, seen, discard=True, drop_branch=True)
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(os.listdir(os.path.dirname(path)), [])
+        self.assertNotIn("AB-3-c", self.branches())
+
+    def test_what_git_leaves_behind_is_deleted_too(self):
+        path = self.made()
+        self.write(path, "locked.txt"); os.chmod(os.path.join(path, "locked.txt"), 0o444)
+        real = lambda *a, cwd=self.repo: worktree.sh(["git", *a], cwd, 60)
+
+        def stops_halfway(*a, **more):
+            if a[:2] != ("worktree", "remove"):
+                return real(*a, **more)
+            os.remove(os.path.join(path, ".git"))
+            real("worktree", "prune")
+            raise RuntimeError("error: failed to delete")
+        worktree.delete(stops_halfway, self.repo, path, True)
+        self.assertFalse(os.path.exists(path))
+
+    def test_a_refusal_of_git_deletes_nothing(self):
+        path = self.made()
+        self.git("worktree", "lock", path)
+        with self.assertRaises(RuntimeError):
+            worktree.remove(self.repo, path, worktree.inspect(self.repo, path)["seen"])
+        self.assertTrue(os.path.exists(os.path.join(path, ".git")))
 
     def test_uncommitted_files_need_a_yes(self):
         path = self.made()

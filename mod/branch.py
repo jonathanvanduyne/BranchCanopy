@@ -11,13 +11,13 @@ The default branch is never pushed. Python 3.9 stdlib only.
 import json
 import os
 import re
-import subprocess
 import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 import azure
 import status
+import system
 import worktree
 
 NOISE = re.compile(r"^(To |hint:|Everything up-to-date|remote:\s*$|\s*$)")
@@ -31,7 +31,7 @@ def said(text):
 
 
 def git(path, *args):
-    r = subprocess.run(["git", *args], cwd=path, capture_output=True, text=True, timeout=570, stdin=subprocess.DEVNULL)
+    r = system.run(["git", *args], cwd=path, timeout=570)
     if r.returncode:
         raise RuntimeError(said(r.stderr or r.stdout) or f"git {args[0]} failed")
     return r.stdout
@@ -49,7 +49,7 @@ def base_of(path):
 
 
 def merging(path):
-    return subprocess.run(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd=path, capture_output=True).returncode == 0
+    return system.run(["git", "rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd=path).returncode == 0
 
 
 def conflicts(path):
@@ -100,7 +100,7 @@ def template(path):
         there = Path(path) / folder
         for f in sorted(there.iterdir()) if there.is_dir() else []:
             if f.name.lower() == "pull_request_template.md":
-                return f.read_text()
+                return f.read_text(encoding="utf-8", errors="replace")
     return "## Description\n"
 
 

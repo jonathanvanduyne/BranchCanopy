@@ -24,9 +24,9 @@ sys.dont_write_bytecode = True
 import boards
 import issues
 import status
+import system
 from status import sh
 
-os.environ["PATH"] += ":" + os.path.expanduser("~/.local/bin")
 os.environ["GIT_TERMINAL_PROMPT"] = "0"  # nobody sees a prompt here: fail and say why
 SMALL = set("a an and are as at be by can for from has in into is it not of on or so that the their then this to we when with should add update fix make".split())
 
@@ -124,7 +124,7 @@ def free_path(path, trees):
 
 
 def has(repo, ref):
-    return subprocess.run(["git", "show-ref", "--verify", "--quiet", ref], cwd=repo).returncode == 0
+    return system.run(["git", "show-ref", "--verify", "--quiet", ref], cwd=repo).returncode == 0
 
 
 def default_ref(git):
@@ -144,15 +144,15 @@ def default_ref(git):
 
 def create(repo, branch, base_dir, say=lambda step: None, existing=False):
     git = lambda *a, cwd=repo: sh(["git", *a], cwd, 600)
-    if subprocess.run(["git", "check-ref-format", "--branch", branch], capture_output=True).returncode or branch.startswith("-"):
+    if system.run(["git", "check-ref-format", "--branch", branch]).returncode or branch.startswith("-"):
         raise RuntimeError(f"“{branch}” can't be a branch name")
-    trees = status.parse_worktrees(git("worktree", "list", "--porcelain"))
+    trees = status.trees_of(repo)
     say("Getting the latest")
     git("fetch", "origin", "--quiet")
     say("Checking out the files")
     remote = f"refs/remotes/origin/{branch}"
     there = next((w["path"] for w in trees if w["branch"] == branch), None)
-    path = there or free_path(str(Path(base_dir) / os.path.basename(trees[0]["path"]) / folder_of(branch)), trees)
+    path = there or system.tidy(free_path(str(Path(base_dir) / os.path.basename(trees[0]["path"]) / folder_of(branch)), trees))
     if there:
         pass
     elif has(repo, f"refs/heads/{branch}"):
@@ -163,6 +163,7 @@ def create(repo, branch, base_dir, say=lambda step: None, existing=False):
         raise RuntimeError(f"The remote has no branch “{branch}” in this repository. It may be merged, or in a fork.")
     else:
         git("worktree", "add", "--no-track", "-b", branch, path, default_ref(git))
+    path = next((w["path"] for w in status.trees_of(repo) if w["branch"] == branch), path)  # as git writes it, which is how everything here finds it again
     if has(repo, remote):
         return {"path": path, "pushed": True, "error": None}
     say("Pushing the branch")
@@ -230,6 +231,17 @@ def check_submodules(git, path):
         raise RuntimeError("A submodule in it has commits that were never pushed. Push them first.")
 
 
+def delete(git, repo, path, force):
+    """Deletes a worktree, all of it or nothing. When git stops halfway all the same, it may no longer know the folder as a worktree: then the rest goes here."""
+    system.check_free(path)
+    try:
+        git("worktree", "remove", *(["--force"] if force else []), path)
+    except RuntimeError:
+        if any(w["path"] == path for w in status.trees_of(repo)):
+            raise  # it refused, and deleted nothing
+        system.delete_rest(path)
+
+
 def remove(repo, path, seen, discard=False, drop_branch=False):
     git = lambda *a, cwd=repo: sh(["git", *a], cwd, 600)
     now = inspect(repo, path)
@@ -257,7 +269,7 @@ def remove(repo, path, seen, discard=False, drop_branch=False):
         nested = has_submodules(git, path)
         if nested:
             check_submodules(git, path)
-        git("worktree", "remove", *(["--force"] if now["files"] or nested else []), path)
+        delete(git, repo, path, bool(now["files"]) or nested)
     gone = False
     if drop_branch and now["droppable"]:
         try:
@@ -277,7 +289,7 @@ def main():
         elif mode == "create":
             steps = Path(config).parent / "canopy-data" / "step"  # what the window shows meanwhile
             steps.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            out = create(args[0], args[1], root(), steps.write_text, "existing" in args[2:])
+            out = create(args[0], args[1], root(), lambda step: steps.write_text(step, encoding="utf-8"), "existing" in args[2:])
         elif mode == "inspect":
             out = inspect(args[0], args[1])
         else:

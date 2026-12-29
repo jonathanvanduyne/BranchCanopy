@@ -12,22 +12,28 @@ Every worktree gets its own color, and all of them are in one window of the Herd
 
 ## Install
 
-You need a Mac, the Herdr app (start it once), and Apple's command line tools (`xcode-select --install`).
+It runs on macOS, Linux and Windows. You need the Herdr app (start it once), git, and:
+
+| | |
+|---|---|
+| macOS | Apple's command line tools: `xcode-select --install` |
+| Linux | Python 3.9 or later. To save a Jira or Azure DevOps token: `secret-tool` (Debian and Ubuntu: `libsecret-tools`, Fedora and Arch: `libsecret`) and a keyring, which GNOME and KDE have. For notifications: `notify-send`. The folder picker needs a desktop portal (`xdg-desktop-portal`) |
+| Windows | [Python](https://www.python.org/downloads/) 3.9 or later, and [Git for Windows](https://git-scm.com/download/win) with its Git Bash |
 
     git clone https://github.com/jonathanvanduyne/BranchCanopy
     cd BranchCanopy
-    ./install.sh
+    ./install.sh          # on Windows: python install.py
 
 BranchCanopy opens and asks for what it needs, in four steps:
 
-1. **Repositories**: choose the folders you cloned them into.
+1. **Repositories**: choose the folders you cloned them into, one at a time.
 2. **AI tool**: pick one. If it isn't installed or signed in, a button does that.
 3. **Code host**: found from your repositories. `Sign in` opens your browser.
 4. **Tickets**: pick Jira, GitHub Issues or Azure DevOps. GitHub Issues uses the sign-in from step 3. Azure DevOps reads the work items of the repository's own project. If yours are in another one, or your code is on GitHub, paste that project's address.
 
-Sign-ins run in a Terminal window, through each tool's own sign-in. The dialog notices by itself when you are done. The gear at the top right opens it again.
+Sign-ins run in a terminal window, through each tool's own sign-in. The dialog notices by itself when you are done. The gear at the top right opens it again.
 
-To update: `git pull`, then `./install.sh`. Your settings are kept.
+To update: `git pull`, then install again the same way. Your settings are kept. Do that too when you have removed or moved the Python it was installed with.
 
 Inside Herdr it goes by the short name `canopy`: in the list of layouts, for its folder and for its settings (`canopy.json`).
 
@@ -36,9 +42,11 @@ Inside Herdr it goes by the short name `canopy`: in the list of layouts, for its
 | | Sign-in | Kept in |
 |---|---|---|
 | GitHub | GitHub CLI (`gh auth login`) | by `gh` |
-| Azure DevOps | Azure CLI (`az login`), or a personal access token with *Code: Read & write* for pull requests and *Work Items: Read* for tickets | by `az`, or your macOS keychain |
-| Jira | An API token from your Atlassian account | your macOS keychain |
+| Azure DevOps | Azure CLI (`az login`), or a personal access token with *Code: Read & write* for pull requests and *Work Items: Read* for tickets | by `az`, or your system's password store |
+| Jira | An API token from your Atlassian account | your system's password store |
 | Claude Code, Codex, Gemini CLI | Their own | by the tool |
+
+The password store is the login keychain on macOS, your desktop's keyring on Linux, and the Credential Manager on Windows. Without one, a token isn't saved: BranchCanopy never writes it to a file.
 
 With Claude Code, Jira also works without a token if you have added Claude's Atlassian connector: a short `claude -p` run reads your tickets every 15 minutes. It may only read, and it counts towards your Claude usage. A token is faster and costs nothing.
 
@@ -50,7 +58,7 @@ BranchCanopy has no server and sends nothing anywhere else.
 - **Reviews**, beside `+ Ticket`: teammates' pull requests that wait for your review, those that ask you by name first. A click checks one out. Work that isn't yours is silver with an eye and its author's name, and committing and pushing are off there.
 - **Updates**, top left: where the ticket and the pull request stand. `Details` has the facts, `To do` only what is yours to act on, `Unresolved comments` what still needs an answer. A button on a line hands it to the AI chat, which drafts and posts nothing by itself.
 - **AI chat and terminals**, below it, in the selected worktree.
-- **Code**, on the right: files, source control and search beside an editor. Click and type, save with `⌘S`. If the AI changed the same file meanwhile, you choose which version to keep.
+- **Code**, on the right: files, source control and search beside an editor. Click and type, save with `⌘S` or `Ctrl+S`. If the AI changed the same file meanwhile, you choose which version to keep.
 
 Drag the gap between two islands to resize them.
 
@@ -85,9 +93,11 @@ It runs in a tab named “Dev stack”. Ctrl+C there, or closing the tab, ends i
 
 If an app can only use one port, give that as the `url`. Then one worktree at a time can run it, and the others show that the address is taken.
 
+When you close the tab, BranchCanopy presses Ctrl+C in it and waits for `stop`. On Windows the commands run in Git Bash, so the same ones work for everybody on a project. If Herdr itself is ended by force there, `stop` doesn't run: use *Stop* on the card afterwards.
+
 ## Settings
 
-The setup dialog covers the usual ones. All are in `~/.config/herdr-app/canopy.json`:
+The setup dialog covers the usual ones. All are in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` on every system:
 
 | Key | |
 |---|---|
@@ -108,11 +118,16 @@ The setup dialog covers the usual ones. All are in `~/.config/herdr-app/canopy.j
 
 - Comments are only watched while Herdr is open with this layout.
 - Used so far with GitHub, Jira and Claude Code. Azure DevOps, Codex and Gemini CLI are written from their documentation and new: please open an issue if something is off.
+- It began on macOS. Linux and Windows are new: the automatic tests run on all three. The window itself has been tried out on Windows, and not yet on Linux. Please open an issue if something is off.
+- On Windows, a worktree can't be removed while a program still uses it, such as an editor. BranchCanopy says so and leaves it whole. An AI tool installed through npm can't be given every text there: the installer from its own page has no such limit.
+- On Windows, notifications show inside Herdr. To get the system's own, choose that in Herdr under Settings, Alerts. Herdr on Windows can also run terminals in WSL: BranchCanopy doesn't work with those.
 - With a free Google account, Google has replaced Gemini CLI by Antigravity CLI. Choose *Other* in the setup and type its command.
 
 Colors: the theme's are in `theme.json`, and every other one has a name in `mod/colors.js`. The tests fail on a color written anywhere else.
 
-Tests: `python3 -m unittest discover -s tests` and, with Node 22 or later, `node --test tests/*.mjs`
+What differs between macOS, Linux and Windows is in `mod/system.py`, and the tests fail on such code in the other Python files. In the `.js` files only a few may ask which system it is: see `tests/test_guard.py`.
+
+Tests: `python3 tests/run.py` and, with Node 22 or later, `node --test tests/*.mjs`. Some need Herdr, and are skipped without it: `python3 tests/get_herdr.py <folder>` downloads it without installing it, and prints the variables to set. GitHub runs all of them on the three systems for every change, and once a week with the newest Herdr.
 
 ## License
 

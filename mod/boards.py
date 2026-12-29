@@ -1,6 +1,5 @@
 """Azure DevOps work items as tickets, with azure.py's sign-in. A ticket's key is "organization/project#123". Python 3.9 stdlib only."""
 import re
-from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote, unquote
 
 import azure
@@ -122,6 +121,7 @@ def tickets(sh, keys, waiting):
             project = quote(w["fields"]["System.TeamProject"])
             return azure.call(auth, f"{quote(org)}/{project}/_apis/wit/workItems/{w['id']}/comments?$top=20&order=desc&api-version=7.1-preview.4").get("comments") or []
 
+        from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(6) as pool:
             talks = dict(zip(found, pool.map(talk, found.values())))
         for key in wanted:

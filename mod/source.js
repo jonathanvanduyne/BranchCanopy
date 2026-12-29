@@ -3,8 +3,9 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, notify, setShared } from "herdr";
 import { TINT } from "./colors.js";
-import { MARK, agentName, current, icon, press, prOf } from "./data.js";
+import { MARK, agentName, current, icon, press, prOf, script } from "./data.js";
 import { git } from "./git.js";
+import { parts } from "./pulls.js";
 import { branchTool, fixConflicts, openPr } from "./work.js";
 
 export const ROW = 25;
@@ -61,15 +62,17 @@ export class Source {
   stage(paths, cx) {
     this.go("stage", cx, async (root, d) => {
       // Staging a file with a conflict tells git it is resolved.
-      for (const f of d.files) if (f.conflict && paths.includes(f.path) && (await exec("grep", ["-q", "^<<<<<<< ", "--", f.path], { cwd: root })).code === 0)
-        throw new Error(`${f.path.split("/").pop()} still has conflict markers in it`);
-      for (let i = 0; i < paths.length; i += 200) await this.git(root, ["add", "-A", "--", ...paths.slice(i, i + 200)]);
+      for (const some of parts(d.files.filter(f => f.conflict && paths.includes(f.path)).map(f => f.path))) {
+        const marked = (await script('grep -l "^<<<<<<< " -- "$@"', some, { cwd: root })).stdout.split("\n")[0];
+        if (marked) throw new Error(`${marked.split("/").pop()} still has conflict markers in it`);
+      }
+      for (const some of parts(paths)) await this.git(root, ["add", "-A", "--", ...some]);
     });
   }
   unstage(paths, cx) {
     this.go("unstage", cx, async (root, d) => {
       const how = d.hasHead ? ["restore", "--staged", "--"] : ["rm", "--cached", "-q", "--"];
-      for (let i = 0; i < paths.length; i += 200) await this.git(root, [...how, ...paths.slice(i, i + 200)]);
+      for (const some of parts(paths)) await this.git(root, [...how, ...some]);
     });
   }
 

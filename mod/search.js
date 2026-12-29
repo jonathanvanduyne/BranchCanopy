@@ -1,9 +1,8 @@
 // The explorer's Search tab: text search in the shown worktree (git grep: tracked and new files, nothing ignored).
 import { div } from "gpui-kit";
 import { Input, InputState, Scrollbar, h_flex, v_flex, v_virtual_list } from "gpui-base";
-import { exec } from "herdr";
 import { TINT } from "./colors.js";
-import { press } from "./data.js";
+import { press, script } from "./data.js";
 import { MAX_HITS, PER_FILE, parseHits } from "./parse.js";
 
 const MAX_BYTES = 600000, ROW = 24;
@@ -37,7 +36,7 @@ export class Search {
         await cx.sleep(wait);
         if (id !== this.run) return;
         const flags = ["-n", "-z", "-I", "--no-color", "--untracked", "-m", String(PER_FILE), this.regex ? "-E" : "-F", ...(this.matchCase ? [] : ["-i"]), "-e", query];
-        const r = await exec("sh", ["-c", SCRIPT, "search", ...flags], { cwd });
+        const r = await script(SCRIPT, flags, { cwd });
         if (id !== this.run) return;
         const err = r.stderr.trim().split("\n"), code = Number(err.pop());
         if (code > 1 && code !== 141) throw new Error(/not a git repository/i.test(r.stderr) ? "Open a worktree to search in it" : err.join(" ").replace(/^fatal: /, "") || "Search failed");
