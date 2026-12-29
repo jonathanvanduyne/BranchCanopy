@@ -1,7 +1,7 @@
 // The dev stack of a worktree: is it up, start it in a tab where you can watch it, open the app, and which commands do that.
 import { div } from "gpui-kit";
 import { InputState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, notify, panes, props, readTextFile, run, setShared, shared, spaces } from "herdr";
+import { checking, closeOverlay, panes, props, readTextFile, run, setShared, shared, spaces } from "herdr";
 import { button, option, otherOptions } from "./button.js";
 import { dot } from "./chip.js";
 import { closeTab } from "./close.js";
@@ -19,6 +19,7 @@ export const stackTool = (...args) => tool("stack.py", args, 200000, { config: t
 /** [words, theme color] for a stack. The tab that starts it is where its output shows. */
 export function stackState(s, tab) {
   if (!s.set) return ["Set up its dev stack", "neutral"];
+  if (s.stopping) return ["Stopping…", "warning"];
   if (s.running) return ["Running", "positive"];
   if (s.taken) return ["Its address is taken by another worktree or program", "warning"];
   if (s.alive) return ["Starting, or waiting in its terminal", "warning"];
@@ -37,11 +38,32 @@ export async function stopStack(w) {
   setShared("canopy.stacksAsk", Date.now());
   return Boolean(tab) || command;
 }
+/** Asks the header, which is always there, to stop a worktree's app: the menu or the dialog that asks may be gone before it has ended. */
+export const askStop = w => setShared("canopy.stopAsk", { path: w.path, at: Date.now() });
+/** How stopping it goes or went: { busy } or { error, at }, or null. */
+export const stopOf = w => shared("canopy.stops")?.[w?.path] ?? null;
+/** Stops it, and makes sure of it. `pause`: waits so many milliseconds. Throws what to do when it still runs. */
+export async function stopForSure(w, pause) {
+  const put = how => { const { [w.path]: _before, ...rest } = shared("canopy.stops") ?? {}; setShared("canopy.stops", how ? { ...rest, [w.path]: how } : rest); };
+  put({ busy: true });
+  try {
+    if (!await stopStack(w)) throw new Error("It was started outside BranchCanopy, and this project has no stop command. Stop it where you started it.");
+    let s = null;
+    for (const until = Date.now() + 8000; ; await pause(500)) { // it may take a moment to let go of its address
+      const now = await stackTool("state");
+      setShared("canopy.stacks", now);
+      s = now.stacks[w.path];
+      if (!s?.running || Date.now() >= until) break;
+    }
+    if (s?.running) throw new Error(`Something still answers at ${s.url}. If the app runs in the background, it needs a stop command, under “Change commands”.`);
+    put(null);
+  } catch (e) { put({ error: String(e.message ?? e), at: Date.now() }); throw e; }
+}
 
 export class Stack {
   init(_props, cx) {
     this.handle = cx.focus_handle();
-    this.error = null; this.options = null; this.menu = false;
+    this.error = null; this.options = null; this.menu = false; this.since = Date.now();
     this.inputs = Object.fromEntries(FIELDS.map(([key, , hint]) => [key, InputState.new({ placeholder: hint, value: "" })]));
     for (const [key, input] of Object.entries(this.inputs)) {
       input.on("focus", (_e, cx) => { this.typing = key; cx.notify(); });
@@ -106,16 +128,6 @@ export class Stack {
     });
   }
 
-  stop(w, cx) {
-    if (this.busy) return;
-    this.busy = "Stopping"; this.error = null;
-    cx.spawn(async cx => {
-      try { await stopStack(w); notify({ title: "Dev stack stopped", body: w.branch, level: "success" }); }
-      catch (e) { this.error = String(e.message ?? e); }
-      finally { this.busy = null; cx.notify(); }
-    });
-  }
-
   /** What starts the app: suggestions to pick from, and the commands themselves to change. */
   form(s, color, t) {
     const now = this.inputs.start.value();
@@ -130,32 +142,32 @@ export class Stack {
     const t = theme(), w = worktrees().find(w => w.path === props()?.path), s = w && stackOf(w), color = w ? colorOf(w) : t.dim;
     const root = backdrop(this, "canopy-stack", t);
     if (!s) return root.child(gone(w ? "Looking at its dev stack…" : "This worktree is gone.", t));
-    const tab = stackTab(w), closed = !spaceOf(w), [words, tone] = stackState(s, tab), up = s.running, served = up, form = !up && (!s.set || this.editing);
+    const tab = stackTab(w), closed = !spaceOf(w), [words, tone] = stackState(s, tab), up = s.running, form = !s.stopping && (!up && !s.set || this.editing);
     const terminal = () => { run("tab.select", { id: tab.id }); this.close(); };
-    const open = () => button("stack-open", "Open app", "main", t, (_e, cx) => { openUrl(cx, s.url); this.close(); }, { on: served, tip: served ? null : "It opens once the app is up" });
+    const open = () => button("stack-open", "Open app", "main", t, (_e, cx) => { openUrl(cx, s.url); this.close(); }, { on: up && !s.stopping, tip: s.stopping ? "It is stopping" : up ? null : "It opens once the app is up" });
     const quiet = (id, text, fn) => button(id, text, "quiet", t, fn), main = (id, text, fn) => button(id, text, "main", t, fn);
     const start = closed ? "Open the worktree first" : s.setup ? "Set up and start" : tab ? "Start again" : "Start";
-    const lesser = [
+    const stop = stopOf(w), busy = s.stopping ? "Stopping" : this.busy, error = this.error ?? (stop?.at > this.since ? stop.error : null);
+    const lesser = s.stopping ? [] : [
       tab && { id: "stack-terminal", text: "Show its terminal", fn: terminal },
-      !up && !s.alive && { id: "stack-edit", text: "Change commands", fn: (_e, cx) => { this.editing = true; cx.notify(); } },
-      !up && (tab && (s.alive || s.stop) || s.taken && s.stop) && { id: "stack-stop", text: "Stop", danger: true, fn: (_e, cx) => this.stop(w, cx) },
+      !s.alive && (!up || error) && { id: "stack-edit", text: "Change commands", fn: (_e, cx) => { this.editing = true; cx.notify(); } },
+      (up || tab && (s.alive || s.stop) || s.taken && s.stop) && { id: "stack-stop", text: "Stop", danger: true, fn: () => { this.error = null; askStop(w); } },
     ].filter(Boolean);
     return root.child(sheet(this, {
       id: "stack", mark: "server", title: "Dev stack", w, color, tip: up ? "Close. The dev stack keeps running." : "Close",
       rows: v_flex().gap(12)
-        .when(!form || Boolean(this.busy), el => el.child(h_flex().gap(8).items_center().child(this.busy ? icon("spinner", 13, t.accent).spin(900) : dot(t[tone])).child(div().flex_1().min_w(0).truncate().child(this.busy ? `${this.busy}…` : words))
+        .when(!form || Boolean(busy), el => el.child(h_flex().gap(8).items_center().child(busy ? icon("spinner", 13, t.accent).spin(900) : dot(t[tone])).child(div().flex_1().min_w(0).truncate().child(busy ? `${busy}…` : words))
           .child(div().flex_none().text_size(TEXT.body).text_color(t.dim).child(s.url.replace(/^https?:\/\//, "")))))
         .when(form, el => el.child(this.form(s, color, t)))
         .when(!form && s.setup && !up, el => el.child(div().text_size(TEXT.body).line_height("18px").text_color(t.dim).child("The first start also runs this repository's setup command. You see its output in a terminal tab.")))
-        .when(up && Boolean(tab), el => el.child(div().text_size(TEXT.body).line_height("18px").text_color(t.dim).child("To stop it, press Ctrl+C in its “Dev stack” tab.")))
-        .when(Boolean(this.error), el => el.child(wrong(this.error, t))),
+        .when(Boolean(error), el => el.child(wrong(error ?? "", t))),
       foot: h_flex()
         .when(!form, el => el.child(otherOptions("stack-options", lesser, this.menu, (open, cx) => { this.menu = open; cx.notify(); }, t)))
         .child(div().flex_1())
         .when(form && s.set, el => el.child(quiet("stack-back", "Cancel", (_e, cx) => { this.editing = false; this.error = null; this.suggest(cx); })))
         .when(form, el => el.child(main("stack-save", s.set || closed ? "Save" : "Save and start", (_e, cx) => this.save(w, cx, !s.set && !closed))))
-        .when(!form && (up || s.alive), el => el.child(open()))
-        .when(!form && !up && !s.alive, el => el.child(main("stack-start", start, (_e, cx) => { if (closed) { this.close(); openWorktree(w); } else this.start(w, cx); }))),
+        .when(!form && (up || s.alive || s.stopping), el => el.child(open()))
+        .when(!form && !up && !s.alive && !s.stopping, el => el.child(main("stack-start", start, (_e, cx) => { if (closed) { this.close(); openWorktree(w); } else this.start(w, cx); }))),
     }, t));
   }
 }

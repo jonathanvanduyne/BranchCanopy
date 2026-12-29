@@ -11,7 +11,7 @@ import { noteLines } from "./notes.js";
 import { legible } from "./palette.js";
 import { tile } from "./row.js";
 import { ROUND, TEXT } from "./sizes.js";
-import { stackState, stackTab } from "./stack.js";
+import { askStop, stackState, stackTab } from "./stack.js";
 import { theme } from "./theme.js";
 
 const HEADER = 49 /* layout.json's strip */, WIDTH = 336, ROW = 54, SPARE = 24 /* of the menu, always behind the header: its spring may swing past */;
@@ -20,7 +20,7 @@ const OUT = 160; // how long it takes to go
 /** What a worktree's menu is made from. */
 export function about(w) {
   const pr = prOf(w), s = stackOf(w), keys = [...new Set([...(w.tickets ?? []), ...(pr?.tickets ?? [])])];
-  return { on: prefers("card_icons"), tickets: keys.map(k => [k, ticketOf(k)]), pr, stack: s && stackState(s, stackTab(w)), tests: testsOf(w), stamp: w.stamp, notes: noteLines(w), tracker: trackerName(), host: hostName(w.repo), ticketUrl };
+  return { on: prefers("card_icons"), tickets: keys.map(k => [k, ticketOf(k)]), pr, stack: s && stackState(s, stackTab(w)), stoppable: Boolean(s?.running && !s.stopping), stopping: Boolean(s?.stopping), tests: testsOf(w), stamp: w.stamp, notes: noteLines(w), tracker: trackerName(), host: hostName(w.repo), ticketUrl };
 }
 
 export class Menu {
@@ -48,6 +48,7 @@ export class Menu {
     const w = this.w;
     if (!w || !row) return;
     if (row.id === "stack") return this.close(cx, () => openStack(w));
+    if (row.id === "stop") askStop(w);
     if (row.id === "notes") return this.close(cx, () => openNotes(w));
     if (row.id === "tests") return this.close(cx, () => openTests(w));
     if (row.url) openUrl(cx, row.url);
