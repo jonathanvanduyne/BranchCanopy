@@ -1,5 +1,6 @@
 """Run: python3 -m unittest discover -s tests. Nothing here signs in, opens a window or touches the password store."""
 import json
+import re
 import os
 import subprocess
 import sys
@@ -116,6 +117,21 @@ class Setup(unittest.TestCase):
         Path(path).write_text('{"repos": ["é"], "mine": 1}', encoding="utf-8")
         setup.write(path, setup.change(setup.status.load(path, {}), "tickets", "none"))
         self.assertEqual(json.loads(Path(path).read_text(encoding="utf-8")), {"repos": ["é"], "mine": 1, "tickets": "none"})
+
+    def test_settings_saved_at_the_same_time_are_all_kept(self):
+        path = self.dir + "/canopy.json"
+        Path(path).write_text('{"repos": []}', encoding="utf-8")
+        wanted = {"notes": False, "code_size": 14, "indent_rainbow": False, "stale_days": 3, "review_bots": True}
+        real = setup.status.config
+        with mock.patch.object(setup.status, "config", lambda p: (real(p), setup.time.sleep(0.05))[0]):  # long enough for the others to read it too
+            setup.system.together([lambda k=k, v=v: setup.edit(path, lambda cfg: setup.change(cfg, k, v)) for k, v in wanted.items()])
+        saved = json.loads(Path(path).read_text(encoding="utf-8"))
+        self.assertEqual({k: saved.get(k) for k in wanted}, wanted)
+
+    def test_only_edit_writes_the_settings(self):
+        mod = Path(setup.__file__).parent
+        found = [f"{f.name}:{i}" for f in mod.glob("*.py") for i, line in enumerate(f.read_text(encoding="utf-8").split("\n"), 1) if re.search(r"(?<![\w.])write\((?:path|file),", line)]
+        self.assertEqual(len(found), 2, f"its definition and the one in edit: {found}")
 
     def test_a_secret_that_cannot_be_one_is_not_saved(self):
         with mock.patch.object(setup.system, "keep_secret", return_value=True) as kept:

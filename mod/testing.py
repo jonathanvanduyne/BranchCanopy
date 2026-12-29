@@ -225,7 +225,7 @@ def suggest(cfg, path):
 
 def change(file, path, given):
     """Writes a repo's suites. Anything else in canopy.json stays as it is."""
-    from setup import write
+    from setup import edit
     cfg = config(file)
     repo, suites = repo_of(cfg, path)["path"], []
     for s in json.loads(given):
@@ -235,10 +235,10 @@ def change(file, path, given):
         if ".." in folder.split("/") or os.path.isabs(folder) or not os.path.isdir(os.path.join(path, folder)):
             raise SystemExit(f"There is no folder {folder} in this project")
         suites.append({"folder": folder, "command": command})
-    raw = load(file, {})
-    tests = {k: v for k, v in (raw.get("tests") or {}).items() if k != key_of(raw, repo, "tests")}
-    raw["tests"] = {**tests, **({repo: suites} if suites else {})}
-    write(file, raw)
+    def changed(raw):
+        others = {k: v for k, v in (raw.get("tests") or {}).items() if k != key_of(raw, repo, "tests")}
+        return {**raw, "tests": {**others, **({repo: suites} if suites else {})}}
+    edit(file, changed, lambda f: load(f, {}))
     return {}
 
 

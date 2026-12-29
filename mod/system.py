@@ -306,7 +306,7 @@ def write_whole(path, text):
 def hold(path, seconds=3):
     """Marks something as running: returns a handle to keep, or None if another program holds it. The system lets go of it when this program ends, however
     it ends."""
-    os.makedirs(os.path.dirname(path), exist_ok=True)
+    os.makedirs(os.path.dirname(path), exist_ok=True, mode=0o700)
     handle, end = os.open(path, os.O_RDWR | os.O_CREAT), time.monotonic() + seconds
     while True:  # somebody may just be looking (see `held`)
         try:

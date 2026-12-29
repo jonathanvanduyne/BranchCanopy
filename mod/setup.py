@@ -50,6 +50,18 @@ def write(path, cfg):
     system.write_whole(path, json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
 
 
+def edit(path, how, read=None):
+    """Changes canopy.json: `how` gets the settings as they are and returns the new ones. One at a time, or two that were read together would each undo the
+    other's change. Everything that writes that file goes through here."""
+    lock = system.hold(os.path.join(os.path.dirname(os.path.abspath(path)), "canopy-data", "settings.lock"), 15)
+    if lock is None:
+        raise SystemExit("The settings are being saved by something else. Try again in a moment.")
+    try:
+        write(path, how((read or status.config)(path)))
+    finally:
+        os.close(lock)
+
+
 ASKS = {"claude": ["claude", "auth", "status"], "codex": ["codex", "login", "status"], "gh": ["gh", "auth", "token", "--hostname", "github.com"]}
 
 
@@ -444,7 +456,10 @@ def connect_jira(cfg, path, what="jira"):
     forget(service, email)  # another email's could be found first. Only now that the new one is saved
     for old in before:
         forget(old)
-    write(path, new)
+    def signed_in(now):  # what else changed while you typed stays
+        now = change(now, "tickets", "jira")
+        return change(now, "jira.site", site) if what == "jira" else now
+    edit(path, signed_in)
     return f"Signed in to Jira as {who}"
 
 
@@ -545,23 +560,26 @@ def main():
                 linger()
         return
     if mode == "prefer":  # nothing about the sign-ins changes, so it doesn't wait for them
-        write(path, change(status.config(path), args[0], json.loads(args[1])))
+        edit(path, lambda cfg: change(cfg, args[0], json.loads(args[1])))
         return print("null")
     if mode == "find":
         return print(json.dumps(find(status.config(path), args[0])))
     if mode == "open":
         open_terminal(path, state_dir, args[0])
     elif mode == "add":
-        write(path, add(status.config(path), args))
+        edit(path, lambda cfg: add(cfg, args))
     elif mode == "drop":
-        cfg = without_site(status.config(path), args[0])
-        write(path, {**cfg, "repos": [p for p in cfg.get("repos") or [] if os.path.realpath(os.path.expanduser(p)) != os.path.realpath(args[0])]})
+        def without(cfg):
+            cfg = without_site(cfg, args[0])
+            return {**cfg, "repos": [p for p in cfg.get("repos") or [] if os.path.realpath(os.path.expanduser(p)) != os.path.realpath(args[0])]}
+        edit(path, without)
     elif mode == "set":
-        cfg = status.config(path)
-        new = change(cfg, args[0], json.loads(args[1]))
-        if args[0] == "jira.site":
-            name_the_old_login(cfg, new)
-        write(path, new)
+        def changed(cfg):
+            new = change(json.loads(json.dumps(cfg)), args[0], json.loads(args[1]))  # a copy: the old site is still needed
+            if args[0] == "jira.site":
+                name_the_old_login(cfg, new)
+            return new
+        edit(path, changed)
     elif mode == "leave":
         cfg = status.config(path)  # also finds the tools that only your login shell knows
         try:
