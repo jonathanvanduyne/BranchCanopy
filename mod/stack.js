@@ -15,7 +15,7 @@ import { theme } from "./theme.js";
 
 const FIELDS = [["start", "Start", "The command that starts the app"], ["setup", "Set up, once per worktree", "Optional, like npm install"], ["stop", "Stop", "Optional, if Ctrl+C isn't enough"], ["url", "Address", "http://localhost:$CANOPY_PORT"]];
 
-export const stackTool = (...args) => tool("stack.py", args, 200000, { config: true });
+const stackTool = (...args) => tool("stack.py", args, 200000, { config: true });
 
 /** [words, theme color] for a stack. The tab that starts it is where its output shows. */
 export function stackState(s, tab) {
