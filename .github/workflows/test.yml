@@ -1,6 +1,7 @@
 name: Tests
 on:
   push: # a pull request shows the result of its last push: running for both would do everything twice
+  pull_request: # only for forks, whose pushes don't run here: see the job's `if`
   workflow_dispatch:
   schedule:
     - cron: "17 5 * * 1" # every Monday, with the newest Herdr: to hear early when it changes something BranchCanopy uses
@@ -14,6 +15,7 @@ concurrency:
 jobs:
   test:
     name: ${{ matrix.os }}, Python ${{ matrix.python || 'from Apple' }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
