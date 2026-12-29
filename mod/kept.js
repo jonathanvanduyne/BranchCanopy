@@ -73,7 +73,7 @@ export const kept = {
   setup: part("setup", ["setup.js", "viewer.js"]),
   /** Palettes that you gave a name */
   palettes: part("palettes", ["setup.js"]),
-  /** How wide the window is, for dragging the lines between the islands */
+  /** How wide the window is, in pixels of the screen, for dragging the lines between the islands */
   wide: part("wide", ["seam.js"]),
   /** How high the islands are together, for the same */
   high: part("high", ["seam.js"]),

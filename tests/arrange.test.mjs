@@ -37,15 +37,17 @@ test("a line drags one of them, and nobody gets smaller than their smallest size
   assert.deepEqual([wide(-9999), wide(9999)], [320, 1080]);
   assert.deepEqual([high(-9999), high(9999)], [120, 740]);
   assert.equal(measured({ id: "root" }, 1, 1), null);
+  assert.equal(measured(own, 0, HIGH), null); // the window wasn't measured yet
 });
 test("the mouse is followed until its button is up, in the pixels of the window's zoom", () => {
   const cx = { notify() {}, stop_propagation() {} }, drag = new Drag(["rows"]), move = (y, pressed_button) => drag.move({ position: { x: 0, y }, pressed_button }, cx);
-  state.shared = new Map([["canopy.wide", WIDE], ["canopy.high", HIGH]]); state.ran = [];
+  state.shared = new Map([["canopy.wide", WIDE * 2], ["canopy.high", HIGH * 2]]); state.ran = []; state.zoom = 2;
   move(5, "left");
   drag.start({ position: { x: 0, y: 100 } }, cx);
   move(90, "left"); move(90, "left"); move(60, undefined); move(10, "left");
-  assert.deepEqual(state.ran, [["layout.resize", { id: "updates-island", px: 310 }]]);
+  assert.deepEqual(state.ran, [["layout.resize", { id: "updates-island", px: 315 }]]);
   assert.equal(drag.on, false);
+  state.zoom = 1;
 });
 test("a click on the button puts the other order into the layout's file", async () => {
   for (const [side, order] of [["columns", { swapped: true, flipped: false }], ["rows", { swapped: false, flipped: true }]]) {

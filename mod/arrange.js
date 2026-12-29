@@ -22,7 +22,7 @@ const weight = node => node.size?.weight ?? 1, clamp = (n, low, high) => Math.ma
 /** The sizes at the start of a drag. `wide` and `high`: the room the two columns, and the two rows, have together with the line between them. */
 export function measured(tree, wide, high) {
   const [chat, files, summary, talk, across, down] = ["left-side", "right-side", "updates-island", "chat-column", "seam-columns", "seam-rows"].map(id => find(tree, id));
-  if (!chat || !files || !summary || !talk) return null;
+  if (!chat || !files || !summary || !talk || !(wide > 0 && high > 0)) return null; // not this layout, or not measured yet
   const room = { wide: wide - (across?.size?.px ?? 0), high: high - (down?.size?.px ?? 0) }, share = weight(chat) + weight(files);
   const limit = { wide: [chat.min ?? 0, room.wide - (files.min ?? 0)], high: [talk.min ?? 0, room.high - (summary.min ?? 0)] };
   return { room, limit, share, wide: clamp(room.wide * weight(chat) / share, ...limit.wide), high: clamp(room.high - (summary.size?.px ?? 0), ...limit.high), ...orderOf(tree) };
