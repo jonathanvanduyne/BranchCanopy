@@ -23,7 +23,7 @@ export const SKILL_GROUPS = { repo: "This repository", own: "Yours, in every rep
 export const CODE_SIZES = [9, 18];
 
 export const DEFAULTS = {
-  theme: "proton", colored_frames: true, card_icons: CARD_ICONS, notes: true, note_font: "handwritten", code_size: 11, indent_rainbow: true,
+  theme: "proton", logo: true, colored_frames: true, card_icons: CARD_ICONS, notes: true, note_font: "handwritten", code_size: 11, indent_rainbow: true,
   editor: "vscode", editor_command: "",
   stuck_labels: ["do not merge", "dnm", "blocked", "on hold"], stale_days: 14,
   skills_hidden: [], skill_groups_hidden: [],

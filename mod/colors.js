@@ -21,8 +21,8 @@ export const INK = {
   clear: "#00000000",
 };
 
-/** The stripes of the logo's awning, from left to right, for a dark and for a light background. They are the brand's, so no theme and no palette changes them: see brand/README.md. */
-export const LOGO = { dark: ["#44E1F9", "#BDDA49", "#EC8EF4", "#F0772D"], light: ["#22B8D1", "#8DB520", "#C95BD3", "#F0772D"] };
+/** The logo for a dark and for a light background: the stripes of its awning from left to right, and the rest of it. They are the brand's, so no theme and no palette changes them: see brand/README.md. */
+export const LOGO = { dark: { stripes: ["#44E1F9", "#BDDA49", "#EC8EF4", "#F0772D"], ink: "#F4F6FA" }, light: { stripes: ["#22B8D1", "#8DB520", "#C95BD3", "#F0772D"], ink: "#15171C" } };
 
 /** What is written on a button in your own main color: the one of the two that reads better on it. */
 export const ON_SOLID = { light: "#FFFFFF", dark: "#14171C" };

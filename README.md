@@ -134,7 +134,7 @@ Whatever you discard can come back: see *Looking back*. BranchCanopy never force
 
 ### Code
 
-Click into a file and type. `⌘S` or `Ctrl+S` saves, and the `×` beside its name, `⌘W` or `Ctrl+W` closes it. Edits you didn't save are still there when you open it again. If the AI changed the same file meanwhile, you choose which version to keep.
+Click into a file and type. `⌘S` or `Ctrl+S` saves, and the `×` beside its name, or `Ctrl+W`, closes it. Edits you didn't save are still there when you open it again. If the AI changed the same file meanwhile, you choose which version to keep.
 
 `Diff` shows what you changed, and `History` every commit that touched the file. Put the cursor on a line to see who last changed it, and why.
 
@@ -223,7 +223,7 @@ When you close the tab, BranchCanopy presses Ctrl+C in it and waits for `stop`. 
 The gear at the top right. Changes show right away.
 
 - **Connections**: repositories, AI tool, code host and tickets.
-- **Look**: Proton, Light or Dark, or colors of your own. Give it a file that has your colors in it (CSS, design tokens, a Tailwind file, a VS Code theme, a GIMP palette), or copy some and paste them. A color that would be hard to read is adjusted, in its own hue, so every text meets the WCAG AA contrast. Also here: the icons on cards, the colored frames, the notes, the code's size and indentation, and the editor your files open in.
+- **Look**: Proton, Light or Dark, or colors of your own. Give it a file that has your colors in it (CSS, design tokens, a Tailwind file, a VS Code theme, a GIMP palette), or copy some and paste them. A color that would be hard to read is adjusted, in its own hue, so every text meets the WCAG AA contrast. Also here: the logo in the corner, the icons on cards, the colored frames, the notes, the code's size and indentation, and the editor your files open in.
 - **Notifications**: what you want to hear about. People's comments always reach you.
 
 Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` on every system:
@@ -242,6 +242,7 @@ Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` 
 | `theme` | `"proton"`, `"light"` or `"dark"` |
 | `palette` | your own colors on top of it, as the Look tab saves them |
 | `card_icons` | which of `"ticket"`, `"pull"`, `"stack"` and `"tests"` the menu on a card has |
+| `logo` | the logo in the top left corner (true) |
 | `colored_frames` | frames in the worktree's color (true) |
 | `notes`, `note_font` | sticky notes (true), and their font: `handwritten` (default), `app`, `comic`, `arial`, `verdana`, `georgia`, `times` or `courier` |
 | `code_size`, `indent_rainbow` | text size (11) and colored indentation (true) in the editor |

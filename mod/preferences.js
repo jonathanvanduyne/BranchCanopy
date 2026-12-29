@@ -104,6 +104,7 @@ export const lookTab = (dialog, t) => [
   colors(dialog, t),
   group("Worktree cards", "What you want in the menu behind the three dots", t, cards(dialog, t)),
   group("Window", "", t,
+    setting(dialog, "logo", "Logo in the corner", "Off, your worktrees get its room", t),
     setting(dialog, "colored_frames", "Frames in the worktree's color", "Shows at a glance which worktree you are in", t),
     setting(dialog, "notes", "Sticky notes", "The little papers on a worktree's card", t),
     row("Sticky note font", null, t, noteFont(dialog, t))),

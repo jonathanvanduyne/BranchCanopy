@@ -1,14 +1,14 @@
 // The top row: a card per worktree that isn't on hold, then your open pull requests that have none yet, then +.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, checking, notify, playSound, readTextFile, run, setShared, shared, window, writeTextFile } from "herdr";
+import { agents, checking, notify, playSound, readTextFile, run, setShared, settings, shared, window, writeTextFile } from "herdr";
 import { button, closeX } from "./button.js";
 import { badge } from "./chip.js";
 import { hint } from "./choices.js";
 import { INK, TINT } from "./colors.js";
 import { CONFIG, EYE, HERE, agentName, asideOf, assignColors, busy, calls, colorOf, current, icon, job, keepOwners, keepTheme, needsOf, newWorktree, nextColor, onMac, onWindows, openMenu, openOn, openReviews, openSetup, openStuck, openUrl, openWorktree, ownerOf, prOf, prefers, press, prs, removeWorktree, reviews, spaceOf, stateOf, testsOf, ticketOf, tidyAside, tool, tracker, worktrees, zoomed } from "./data.js";
 import { Jobs } from "./jobs.js";
-import { logo } from "./logo.js";
+import { logo, logoWidth } from "./logo.js";
 import { mergeLook } from "./look.js";
 import { about } from "./menu.js";
 import { noteRoom, noteTabs } from "./notes.js";
@@ -22,8 +22,8 @@ import { theme } from "./theme.js";
 import { testState } from "./todo.js";
 import * as herdr from "herdr";
 
-const LIGHTS = 84, BUTTON = 34, GAP = 8, CARD = 32, TOP = 8, PLUS = 132, ASKED = 104, STUCK = 92, GEAR = 30, LOGO = 26, LEAST = 190, MOST = 440; // LIGHTS clears the Mac's window buttons
-const DOT = 3.5, HOP = 4.5, BEAT = 90; // the dots on a card: how large, how high they hop, and how long each is up
+const LIGHTS = 78, BUTTON = 34, GAP = 8, CARD = 32, TOP = 8, PLUS = 132, ASKED = 104, STUCK = 92, GEAR = 30, LOGO = 28.8 /* so that its stripes are whole pixels apart */, WORDS = 900 /* the narrowest header with its name in it */, LEAST = 190, MOST = 440; // LIGHTS clears the Mac's window buttons, which are as large at every zoom
+const DOT = 3.5, APART = 2.5; // the dots on a card: how large, and how far apart
 const STATUS = { working: "working", blocked: "blocked", done: "done", idle: "idle" };
 
 const short = text => text.length > 160 ? text.slice(0, 160).replace(/\s+\S*$/, "") + "…" : text;
@@ -44,6 +44,7 @@ export class Strip {
     this.testing = new Set(); this.testAsked = shared("canopy.testAsk")?.at;
     if (!checking()) this.testsAre();
     cx.timer.every(500, cx => this.tests(cx));
+    cx.timer.every(60, cx => this.menus(cx));
     this.was = new Map();
     this.requests = new Requests();
     cx.timer.every(1000, () => { this.chats(); this.requests.look(); });
@@ -274,21 +275,19 @@ export class Strip {
     return div().absolute().left(x).top(TOP).w(width).h(CARD).opacity(faded ? 0.4 : 1).child(card).when(alert, el => el.child(this.corner(count, color, t)));
   }
 
-  /** The three dots at the end of a card's badge: everything else you can do with the worktree. They take the color of what is going on, and hop one after the other as their menu opens. */
+  /** The three dots at the end of a card's badge: everything else you can do with the worktree. They take the color of what is going on. While their menu is open they are one line: the middle dot reaches out to the other two, and draws back when it closes. */
   dots(w, x, color) {
-    const what = about(w), told = hint(what), t = theme(), tone = told ? t[told[0]] : color, up = this.hopping?.path === w.path ? this.hopping.dot : null;
-    return press(h_flex().id(`menu-${w.path}`).flex_none().w(26).h(17).gap(2.5).items_center().justify_center().rounded(ROUND.item).when(Boolean(told), el => el.bg(tone + TINT.soft)).hover(s => s.bg(tone + TINT.strong)).tooltip([...(told ? [told[1]] : []), "Everything else for this worktree"].join("\n")),
-      (_e, cx) => { cx.stop_propagation(); this.hop(w, cx); openMenu(w, x); })
-      .children(what.tests?.running ? [icon("spinner", 11, tone).spin(900)] : [0, 1, 2].map(i => div().id(`dot-${w.path}-${i}`).relative().flex_none().w(DOT).h(DOT).rounded(circle(DOT)).bg(tone).top(up === i ? -HOP : 0).transition("top", { duration: BEAT, easing: "ease-out" })));
+    const what = about(w), told = hint(what), t = theme(), tone = told ? t[told[0]] : color, open = this.menuOf === w.path, all = 3 * DOT + 2 * APART, from = (26 - all) / 2;
+    const dot = (id, left, width) => div().id(`dot-${w.path}-${id}`).absolute().top((17 - DOT) / 2).left(left).w(width).h(DOT).rounded(circle(DOT)).bg(tone), reach = { duration: 240, easing: "ease-in-out" };
+    return press(h_flex().id(`menu-${w.path}`).relative().flex_none().w(26).h(17).items_center().justify_center().rounded(ROUND.item).when(Boolean(told) || open, el => el.bg(tone + TINT.soft)).hover(s => s.bg(tone + TINT.strong)).tooltip([...(told ? [told[1]] : []), "Everything else for this worktree"].join("\n")),
+      (_e, cx) => { cx.stop_propagation(); this.menuOf = w.path; openMenu(w, x); })
+      .children(what.tests?.running ? [icon("spinner", 11, tone).spin(900)]
+        : [dot(0, from, DOT), dot(2, from + 2 * (DOT + APART), DOT), dot(1, open ? from : from + DOT + APART, open ? all : DOT).transition("left", reach).transition("width", reach)]);
   }
-  /** Each dot goes up as the one before it comes down, twice along the row. Another click starts it again. */
-  hop(w, cx) {
-    const mine = this.hopping = { path: w.path, dot: 0 };
-    for (let n = 1; n <= 6; n++) cx.timer.after(n * BEAT, cx => {
-      if (this.hopping !== mine) return;
-      if (n === 6) this.hopping = null; else mine.dot = n % 3;
-      cx.notify();
-    });
+  /** Notices that the menu is gone, however it was closed: it says that it is there as long as it is. */
+  menus(cx) {
+    const now = shared("canopy.menu"), path = now && Date.now() - now.at < 1500 ? now.path : null;
+    if (path) this.menuSeen = path; else if (this.menuOf && this.menuSeen === this.menuOf) { this.menuOf = this.menuSeen = null; cx.notify(); }
   }
 
   /** How wide a card would like to be: its branch name in full, next to what else it shows. */
@@ -343,7 +342,7 @@ export class Strip {
   }
 
   render() {
-    const buttons = Boolean(window()?.buttons), AT = onMac() ? LIGHTS : 10, LEFT = AT + LOGO + 12, side = buttons ? 3 * BUTTON : 0;
+    const buttons = Boolean(window()?.buttons), AT = onMac() && !window()?.fullscreen ? LIGHTS / (settings().zoom || 1) : 10 /* like the islands below */, branded = prefers("logo"), words = this.width >= WORDS, LEFT = Math.ceil(AT) + (branded ? logoWidth(LOGO, words) + 14 : 0), side = buttons ? 3 * BUTTON : 0;
     const t = theme(), every = worktrees(), sel = current(every), here = every.filter(w => !asideOf(w) || w.path === sel?.path), all = [...here.filter(w => !ownerOf(w)), ...here.filter(ownerOf)],
       aside = every.filter(asideOf), hold = aside.length, calling = aside.filter(calls).length, asked = reviews().length, yours = reviews().filter(r => r.yours).length, repo = shared("canopy.local")?.repos?.[0]?.path;
     const now = busy() ? job() : null, coming = now?.kind === "create" && !every.some(w => w.repo === now.repo && w.branch === now.branch) ? now : null;
@@ -364,7 +363,7 @@ export class Strip {
     return div().id("canopy-strip").relative().size_full().overflow_hidden().bg(INK.header).border_b(1).border_color(t.input)
       .on_size_change((size, cx) => { this.width = zoomed(size).w; cx.notify(); })
       .on_scroll_wheel((e, cx) => { this.offset -= Math.abs(e.delta.x) > Math.abs(e.delta.y) ? e.delta.x : e.delta.y; cx.notify(); })
-      .child(div().absolute().left(AT).top(TOP + (CARD - LOGO) / 2).child(logo(LOGO, t)))
+      .when(branded, el => el.child(div().absolute().left(AT).top(TOP + (CARD - LOGO) / 2).child(logo(LOGO, t, words))))
       .child(div().absolute().left(LEFT).top(0).w(room).h(TOP + CARD).overflow_hidden()
         .children(all.map((w, n) => this.card(w, at[n] - this.offset, widths[n], n === i, t)))
         .children(loose.map((p, n) => this.ghost(p, at[all.length + n] - this.offset, widths[all.length + n], t)))

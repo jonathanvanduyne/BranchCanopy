@@ -33,7 +33,7 @@ const PARTS = (t, color) => {
   const text = (words, tone) => div().text_size(TEXT.control).text_color(tone).child(words), typed = InputState.new({ value: "AB-12-one-menu" }), empty = InputState.new({ placeholder: "Branch name" });
   const job = { kind: "create", state: "running", steps: ["Getting the latest", "Checking out the files"], times: [1000, 4000] };
   return [
-    ["Logo", "logo.js", "At the left of the header", line(logo(26, t), logo(48, t))],
+    ["Logo", "logo.js", "In the top left corner; without its name in a narrow window", line(logo(28.8, t, true), logo(28.8, t), logo(48, t))],
     ["Colors that mean something", "colors.js", "By role, never by hue", line(...Object.keys(ROLES).map(role => chip(role, t[role], t)), h_flex().h(18).px(SPACE.close).rounded(ROUND.chip).bg(INK.holdFill).border_1().border_color(INK.holdLine).text_size(TEXT.badge).text_color(INK.hold).child("hold"))],
     ["Colors of worktrees", "colors.js", "To tell worktrees apart, nothing else", line(...worktreeColors(state.shared.get("canopy.config")).map(c => dot(c, 18)))],
     ["Text", "sizes.js", "body for sentences, control for what you press", stack(...Object.entries(TEXT).map(([name, size]) => div().text_size(size).text_color(t.foreground).child(`${name} ${size}`)))],
@@ -53,7 +53,7 @@ const PARTS = (t, color) => {
 };
 
 /** The header, and then every part, as they are in PARTS. */
-export const everything = (settings, t) => [["Header", "strip.js", "", part({ part: "strip" }, s => { s.width = 1080; })], ...PARTS(t, worktreeColors(settings)[0])];
+export const everything = (settings, t) => [["Header", "strip.js", "", part({ part: "strip" }, s => { s.width = 1200; })], ...PARTS(t, worktreeColors(settings)[0])];
 
 /** What has to be read on what, and how well that goes: at least 4.5 for text, 3 for icons and for the edge of what you type in. */
 export function contrasts(t) {
@@ -77,7 +77,7 @@ export function page() {
   const all = looks((name, settings, t) => {
     const [strip, ...drawn] = everything(settings, t), parts = drawn.map(([title, file, use, drawn]) => `<h3>${title} <span>${file} · ${use}</span></h3>\n${drawn.html()}`).join("\n");
     const rows = contrasts(t).map(({ ink, ground, ratio, needs }) => `<tr><td>${ink} on ${ground}</td><td>${ratio.toFixed(1)}</td><td>needs ${needs}</td></tr>`).join("");
-    return `<section style="background:${t.popover};color:${t.foreground}"><h2>${name}</h2>\n<div class="strip"><div style="width:1080px;height:49px">${strip[3].html()}</div></div>\n${parts}\n<h3>Contrast</h3>\n<table>${rows}</table></section>`;
+    return `<section style="background:${t.popover};color:${t.foreground}"><h2>${name}</h2>\n<div class="strip"><div style="width:1200px;height:49px">${strip[3].html()}</div></div>\n${parts}\n<h3>Contrast</h3>\n<table>${rows}</table></section>`;
   });
   wear(undefined);
   return `<!doctype html>\n<!-- Written by design/components.mjs from the code in mod/. Don't edit it: change the component, and run that again. -->\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>BranchCanopy's components</title><style>${css}</style></head><body>\n<header><h1>BranchCanopy's components</h1>Drawn from the code in <code>mod/</code>, in every theme and in a palette of your own. When to use which is in <code>design/README.md</code>.</header>\n<main>${all.join("\n")}</main></body></html>\n`;

@@ -118,7 +118,7 @@ Every icon without words has one. It says what happens, not what the icon is. On
 
 ### Movement
 
-Something moves because you did something, for 90 to 400 ms, and ends where it began or where it belongs: the menu drops, its rows follow, the dots on the card hop once along. Nothing moves under the pointer alone.
+Something moves because you did something, for 90 to 400 ms, and ends where it belongs: the menu drops, its rows follow, and the dots on the card become one line for as long as it is open. Nothing bounces. Nothing moves under the pointer alone.
 
 ### Icons
 

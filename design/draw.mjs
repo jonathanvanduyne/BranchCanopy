@@ -6,7 +6,7 @@ import { over } from "../mod/palette.js";
 
 const mod = new URL("../mod/", import.meta.url), HERDRS = JSON.parse(readFileSync(new URL("herdr-icons.json", import.meta.url), "utf8")).icons;
 const text = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"), px = v => typeof v === "number" ? `${v}px` : v;
-export const state = globalThis.__canopy = { shared: new Map(), props: {}, theme: {}, spaces: [], agents: [], platform: "macos", unfolded: false }; // unfolded: also draw what is in a menu that is closed
+export const state = globalThis.__canopy = { shared: new Map(), props: {}, theme: {}, spaces: [], agents: [], platform: "macos", unfolded: false, fullscreen: false }; // unfolded: also draw what is in a menu that is closed
 
 const sides = (name, ...at) => v => Object.fromEntries(at.map(side => [`${name}-${side}`, px(v)]));
 const line = (...at) => v => Object.fromEntries(at.map(side => [`border-${side}-width`, px(v)]));
@@ -61,7 +61,7 @@ state.base = { h_flex: flex("row"), v_flex: flex("column"), v_virtual_list: (_id
   InputState: { new: input }, TextareaState: { new: input }, EditorState: { new: input }, VirtualListScrollHandle: { new: input } };
 const none = () => null, later = async () => null;
 state.herdr = { checking: () => false, props: () => state.props, shared: key => state.shared.get(key), setShared: (key, value) => { state.shared.set(key, value); }, theme: () => state.theme, agents: () => state.agents, spaces: () => state.spaces, panes: () => [], terminals: () => [], focused: none,
-  window: () => ({ platform: state.platform, active: true, buttons: false }), settings: () => ({ zoom: 1 }), appHome: () => "/app", closeOverlay: none, openOverlay: none, run: none, notify: none, playSound: none, systemNotify: none, exec: async () => ({ code: 0, stdout: "null", stderr: "" }),
+  window: () => ({ platform: state.platform, active: true, buttons: false, fullscreen: state.fullscreen }), settings: () => ({ zoom: 1 }), appHome: () => "/app", closeOverlay: none, openOverlay: none, run: none, notify: none, playSound: none, systemNotify: none, exec: async () => ({ code: 0, stdout: "null", stderr: "" }),
   readTextFile: later, writeTextFile: later, readFile: later, listDir: async () => [], openTab: later, pickFolder: later, pickFiles: later, watchFolder: later, hc: later };
 
 const STANDS_IN = { "gpui-kit": "kit", "gpui-base": "base", herdr: "herdr" };

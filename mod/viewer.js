@@ -346,7 +346,7 @@ export class Viewer {
     const t = theme(), repo = shared("canopy.git"), open = repo && opened(repo.root), f = open && repo.files.find(f => f.path === open.path);
     const root = v_flex().id("canopy-viewer").size_full().min_h(0).overflow_hidden().border_t(2).border_r(2).border_b(2).rounded_tr(ROUND.card).rounded_br(ROUND.card).border_color(frameColor(t)).text_color(t.foreground)
       .track_focus(this.keys).on_key_down((e, cx) => {
-        const save = e.keystroke === "cmd-s" || e.keystroke === "ctrl-s", close = open && e.keystroke === (onMac() ? "cmd-w" : "ctrl-w");
+        const save = e.keystroke === "cmd-s" || e.keystroke === "ctrl-s", close = open && e.keystroke === "ctrl-w" /* Herdr's own Cmd+W closes a tab of the chat */;
         if (save) this.save(cx); else if (close) this.close(repo.root, cx); else return;
         cx.stop_propagation(); cx.notify();
       });
@@ -360,7 +360,7 @@ export class Viewer {
       .child(h_flex().flex_none().h(38).pl(14).pr(8).gap(8).items_center().border_b(1).border_color(t.input).text_size(TEXT.control)
         .child(icon("mods/files/file.svg", 14, f ? t[MARK[f.status]] : t.dim))
         .child(div().flex_none().max_w(320).truncate().font_medium().child(open.path.slice(at + 1)))
-        .child(closeX("viewer-close", 20, `Close this file (${onMac() ? "⌘W" : "Ctrl+W"})${this.unsaved ? "\nYour unsaved edits are kept for when you open it again" : ""}`, t, (_e, cx) => this.close(repo.root, cx)))
+        .child(closeX("viewer-close", 20, `Close this file (Ctrl+W)${this.unsaved ? "\nYour unsaved edits are kept for when you open it again" : ""}`, t, (_e, cx) => this.close(repo.root, cx)))
         .child(div().flex_1().min_w(0).truncate().text_size(TEXT.small).text_color(t.dim).child(open.path.slice(0, Math.max(0, at))))
         .when(Boolean(f?.add), el => el.child(chip(`+${f.add}`, t.positive, t))).when(Boolean(f?.del), el => el.child(chip(`−${f.del}`, t.negative, t)))
         .when(this.unsaved, el => el.child(button("viewer-save", this.saving ? "Saving…" : `Save  ${onMac() ? "⌘S" : "Ctrl+S"}`, "main", t, (_e, cx) => this.save(cx), { size: "compact", tip: "Save this file" })))

@@ -58,10 +58,11 @@ test("the page with the components is up to date", () => {
 });
 test("the logo in the window is the one in the brand kit", () => {
   const kit = name => readFileSync(new URL(`../brand/logo/${name}.svg`, import.meta.url), "utf8"), stripes = svg => [...svg.matchAll(/<path d="M[\d.]+ 27\.5[^"]*" fill="([^"]+)"/g)].map(m => m[1]);
-  assert.deepEqual(stripes(kit("mark-on-dark")), LOGO.dark);
-  assert.deepEqual(stripes(kit("mark")), LOGO.light);
-  assert.deepEqual(stripes(kit("BranchCanopy")), LOGO.light);
-  assert.deepEqual(stripes(kit("icon")), LOGO.dark);
+  assert.deepEqual(stripes(kit("mark-on-dark")), LOGO.dark.stripes);
+  assert.deepEqual(stripes(kit("mark")), LOGO.light.stripes);
+  assert.deepEqual(stripes(kit("BranchCanopy")), LOGO.light.stripes);
+  assert.deepEqual(stripes(kit("icon")), LOGO.dark.stripes);
+  for (const [name, { ink }] of [["BranchCanopy-on-dark", LOGO.dark], ["BranchCanopy", LOGO.light]]) assert.ok(kit(name).includes(`fill="${ink}" d="${/ d="([^"]+)"/.exec(read("logo-word.svg"))[1]}"`), name);
 });
 test("every picture that the code names is there", () => {
   const own = new Set(readdirSync(mod)), named = files.flatMap(({ text }) => [...text.matchAll(/mods\/canopy\/([\w-]+\.svg)/g)].map(m => m[1]));

@@ -34,5 +34,38 @@ test("edits that weren't saved are kept when the file is closed", () => {
   assert.equal(v.full, null);
 });
 test("the × is there for every way to look at a file, and the key closes it too", () => {
-  for (const mode of ["file", "diff", "history"]) assert.match(viewer(mode).render().html(), /title="Close this file \(⌘W\)/);
+  for (const mode of ["file", "diff", "history"]) assert.match(viewer(mode).render().html(), /title="Close this file \(Ctrl\+W\)/);
+});
+test("the logo keeps clear of the Mac's window buttons, which aren't there in full screen, and drops its name when it is narrow", async () => {
+  const { Strip } = await import("../mod/strip.js"), at = (width, more) => {
+    viewer(); Object.assign(state, { platform: "macos", fullscreen: false }, more);
+    const s = new Strip(); s.width = width; s.offset = 0; s.error = null;
+    const html = s.render().html();
+    return [Number(/left:([\d.]+)px;top:[\d.]+px"><div title="Many branches/.exec(html)[1]), html.includes("viewBox=\"112 0 368 96\""), s.left];
+  };
+  const [left, words, cards] = at(1400), full = at(1400, { fullscreen: true });
+  assert.deepEqual([left, words], [78, true]);
+  assert.deepEqual([full[0], full[1], cards - full[2]], [10, true, 68]);
+  assert.deepEqual(at(800).slice(0, 2), [78, false]);
+  assert.equal(at(1400, { platform: "windows" })[0], 10);
+  viewer(); state.shared.set("canopy.config", { repos: ["/shop"], logo: false });
+  const s = new Strip(); Object.assign(s, { width: 1400, offset: 0, error: null });
+  Object.assign(state, { platform: "macos", fullscreen: false });
+  assert.ok(!s.render().html().includes("Many branches"));
+  assert.equal(s.left, 78); // the cards take its place
+  Object.assign(state, { platform: "macos", fullscreen: false });
+});
+test("the dots on a card are a line while their menu is open, and dots again however it is closed", async () => {
+  const { Strip } = await import("../mod/strip.js");
+  viewer();
+  const s = new Strip(), color = "#44E1F9", w = { path: ROOT, repo: "/shop", branch: "a", tickets: [] }, wide = () => s.dots(w, 0, color).html().includes("width:15.5px"), was = Date.now;
+  assert.equal(wide(), false);
+  s.menuOf = ROOT; s.menus(cx);
+  assert.equal(wide(), true); // clicked, and the menu is still on its way
+  state.shared.set("canopy.menu", { path: ROOT, at: Date.now() }); s.menus(cx);
+  assert.equal(wide(), true);
+  try { Date.now = () => was() + 2000; s.menus(cx); } finally { Date.now = was; } // gone without a word
+  assert.equal(wide(), false);
+  s.menuOf = ROOT; state.shared.set("canopy.menu", { path: ROOT, at: Date.now() }); s.menus(cx); state.shared.set("canopy.menu", null); s.menus(cx);
+  assert.equal(wide(), false);
 });

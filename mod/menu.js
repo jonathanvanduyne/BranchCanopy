@@ -2,7 +2,7 @@
 // By mouse, or with the arrows and Enter, or by the number of a row.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, notify, props } from "herdr";
+import { checking, closeOverlay, notify, props, setShared } from "herdr";
 import { dot } from "./chip.js";
 import { choices } from "./choices.js";
 import { INK, TINT } from "./colors.js";
@@ -29,6 +29,8 @@ export class Menu {
     this.down = checking(); this.at = -1; this.shown = checking() ? 99 : 0;
     if (checking()) return;
     this.handle.focus();
+    const here = () => { if (!this.leaving) setShared("canopy.menu", { path: this.path, at: Date.now() }); };
+    here(); cx.timer.every(700, here); // for the dots on its card
     cx.timer.after(20, cx => { this.down = true; cx.notify(); });
     for (let i = 1; i <= 8; i++) cx.timer.after(60 + i * 35, cx => { this.shown = i; cx.notify(); }); // one row after the other
   }
@@ -37,7 +39,7 @@ export class Menu {
 
   close(cx, then) {
     if (this.leaving) return;
-    this.leaving = true; this.down = false; cx.notify();
+    this.leaving = true; this.down = false; setShared("canopy.menu", null); cx.notify();
     // What it opens comes at once; only without that it slides away.
     if (then) { closeOverlay(props().overlay); then(); } else cx.timer.after(OUT, () => closeOverlay(props().overlay));
   }
