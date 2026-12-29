@@ -297,7 +297,7 @@ Still stuck? Open an issue, with what `Copy` gives you in the `Errors` tab. Read
 - It began on macOS. Linux and Windows are new too: the automatic tests run on all three. The window itself has been tried out on Windows, and not yet on Linux.
 - On Windows, an AI tool installed through npm can't be given every text: the installer from its own page has no such limit. Notifications show inside Herdr; to get the system's own, choose that in Herdr under Settings, Alerts. Herdr can also run terminals in WSL there: BranchCanopy doesn't work with those.
 - With a free Google account, Google has replaced Gemini CLI by Antigravity CLI. Choose *Other* in the setup and type its command.
-- Inside Herdr it goes by the short name `canopy`: in the list of layouts, for its folder and for its settings.
+- Herdr lists the layout as `BranchCanopy`. Its folder and its settings file go by the short name `canopy`.
 
 ## Working on BranchCanopy
 

@@ -1,4 +1,4 @@
-// BranchCanopy: one mod, drawn in several places of layouts/canopy.json by its `part` prop.
+// BranchCanopy: one mod, drawn in several places of layouts/BranchCanopy.json by its `part` prop.
 import { View } from "gpui-kit";
 import { props, shared } from "herdr";
 import { Chat } from "./chat.js";
