@@ -26,7 +26,7 @@ It runs on macOS, Linux and Windows. You need the Herdr app (start it once), git
 
 BranchCanopy opens and asks for what it needs, in four steps:
 
-1. **Repositories**: choose the folders you cloned them into, one at a time.
+1. **Repositories**: choose the folder you cloned one into. If it holds several, such as a workspace with other repositories inside, BranchCanopy lists them and you tick the ones you want. Each keeps its own card, and its pull requests go to its own remote. Submodules are left out.
 2. **AI tool**: pick one. If it isn't installed or signed in, a button does that.
 3. **Code host**: found from your repositories. `Sign in` opens your browser.
 4. **Tickets**: pick Jira, GitHub Issues or Azure DevOps. GitHub Issues uses the sign-in from step 3. Azure DevOps reads the work items of the repository's own project. If yours are in another one, or your code is on GitHub, paste that project's address.
