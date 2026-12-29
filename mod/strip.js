@@ -278,7 +278,7 @@ export class Strip {
   stack(w, t) {
     const s = stackOf(w);
     if (!s) return null;
-    const [words] = stackState(s, stackTab(w)), lit = s.running ? t.done : null;
+    const [words, tone] = stackState(s, stackTab(w)), lit = tone === "done" ? t.done : null;
     return this.mark(`stack-${w.path}`, icon("server", 11, lit ?? colorOf(w)), lit, colorOf(w), `Dev stack: ${words}`, () => openStack(w));
   }
 
