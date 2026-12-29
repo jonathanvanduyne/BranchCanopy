@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { carry, drawable, tabbed } from "../mod/columns.js";
-import { LOG, MAX_HITS, PER_FILE, ancestors, diffRows, find, parseBlame, parseHits, parseLog, parseStatus, untab } from "../mod/parse.js";
-import { ago, checksOf, forGitSh, holding, parts, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "../mod/pulls.js";
+import { LOG, MAX_HITS, PER_FILE, ancestors, diffRows, find, parseBlame, parseHits, parseLog, parseStatus, treeRows, untab } from "../mod/parse.js";
+import { ago, bareTitle, checksOf, forGitSh, holding, parts, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "../mod/pulls.js";
 
 test("git status: staged, unstaged, new, deleted and conflicts, with their line counts", () => {
   const got = parseStatus("M  a\0 M b\0MM c\0?? new file\0 D gone\0UU both\0", "3\t1\ta\0-\t-\tb\0");
@@ -71,6 +71,21 @@ test("what is said first about a pull request is what blocks it", () => {
   assert.equal(stateOf({})[0], "Open");
   assert.equal(reviewOf({ review: "CHANGES_REQUESTED", reviewers: [{ state: "AGAIN" }] })[0], "In review again");
   assert.equal(reviewOf({ review: "CHANGES_REQUESTED", reviewers: [{ state: "AGAIN" }, { state: "CHANGES_REQUESTED" }] })[0], "Changes requested");
+});
+test("a pull request's title without its ticket", () => {
+  const bare = (title, ...keys) => bareTitle(title, keys);
+  assert.equal(bare("AB-1: Fix the lists", "y.atlassian.net/AB-1"), "Fix the lists");
+  assert.equal(bare("[ab-1] Fix the lists", "AB-1"), "Fix the lists");
+  assert.equal(bare("#12 - Dark mode", "me/app#12"), "Dark mode");
+  for (const same of ["AB-10: Fix", "AB-1", "Fix AB-1", "feat(AB-1): fix"]) assert.equal(bare(same, "AB-1"), same);
+  assert.equal(bare("AB-1: Fix"), "AB-1: Fix");
+});
+test("changed files as a tree", () => {
+  const files = ["z.txt", "src/ui/deep/b.js", "src/ui/deep/a.js", "src/ui/deep/x/c.js", "docs/a.md", "a/b/c/d"].map(path => ({ path }));
+  const draw = closed => treeRows(files, closed).map(r => `${"  ".repeat(r.depth)}${r.dir ? `${r.name}/ ${r.files.length}` : r.file.path}`);
+  assert.deepEqual(draw(), ["a/b/c/ 1", "  a/b/c/d", "docs/ 1", "  docs/a.md", "src/ui/deep/ 3", "  x/ 1", "    src/ui/deep/x/c.js", "  src/ui/deep/a.js", "  src/ui/deep/b.js", "z.txt"]);
+  assert.deepEqual(draw(dir => dir === "src/ui/deep"), ["a/b/c/ 1", "  a/b/c/d", "docs/ 1", "  docs/a.md", "src/ui/deep/ 3", "z.txt"]);
+  assert.deepEqual(treeRows([]), []);
 });
 test("pages, names and ages", () => {
   assert.equal(prPage({ host: "github", url: "u" }, "files"), "u/files");

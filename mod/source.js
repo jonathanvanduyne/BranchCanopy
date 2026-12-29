@@ -1,63 +1,83 @@
-// The Source Control tab: what goes into the next commit, and getting the branch to and from the remote. Staging is git's own.
-import { div } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
-import { exec, notify, setShared } from "herdr";
-import { TINT } from "./colors.js";
-import { MARK, agentName, current, icon, nothingYet, press, prOf, report, script } from "./data.js";
+// The Source Control tab: what goes into the next commit, and getting the branch to and from the remote. This is what it does; source-view.js draws it.
+import { TextareaState } from "gpui-base";
+import { exec, setShared } from "herdr";
+import { agentName, current, ownerOf, report, script, tool } from "./data.js";
 import { git } from "./git.js";
-import { parts } from "./pulls.js";
-import { branchTool, fixConflicts, openPr } from "./work.js";
+import { counted, parts } from "./pulls.js";
+import { drawSource } from "./source-view.js";
+import { askAgent, branchTool, fixConflicts } from "./work.js";
 
-export const ROW = 25;
-const SHOWN = 300;
-const files = n => `${n} file${n === 1 ? "" : "s"}`;
-
-/** A file row by path: the name first, so a long folder is what gets cut. */
-export function pathRow(path, t, shown, color = t.foreground, id = `row-${path}`) {
-  const at = path.lastIndexOf("/");
-  return h_flex().id(id).cursor_pointer().w_full().h(ROW).px(12).gap(7).items_center().text_size(12.5).bg(shown === path ? t.selected : t.background).hover(s => s.bg(t.hover))
-    .child(icon("mods/files/file.svg", 14, t.dim))
-    .child(div().flex_none().max_w(230).truncate().text_color(color).child(path.slice(at + 1)))
-    .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(path.slice(0, Math.max(0, at))));
-}
+const names = (paths, most = 3) => paths.slice(0, most).map(p => p.split("/").pop()).join(", ") + (paths.length > most ? ` and ${paths.length - most} more` : "");
 
 export class Source {
   constructor(explorer) {
     this.explorer = explorer;
-    this.message = explorer.field("Commit message", "writing", () => null);
-    this.message.on("submit", (_e, cx) => this.commit(cx));
+    this.message = TextareaState.new({ placeholder: "What changed?", rows: 1 });
+    this.message.set_auto_grow(1, 8);
+    this.message.on("change", (_e, cx) => cx.notify());
+    this.message.on("focus", (_e, cx) => { this.writing = true; cx.notify(); });
+    this.message.on("blur", (_e, cx) => { this.writing = false; cx.notify(); });
+    this.message.on("submit", (e, cx) => { if (e.secondary) this.commit(cx); }); // Enter alone starts a new line
+    this.branch = explorer.field("Find a branch, or name a new one", "naming", () => null);
     this.messages = new Map(); // folder -> the message being written there
-    this.doing = null; this.note = null;
+    this.open = new Set(); // the folded sections that are open, and the folders of the tree that are closed
+    this.clear();
+  }
+  clear() {
+    this.doing = this.note = this.asking = this.menu = this.over = this.seen = null;
+    this.past = { commits: [], stashes: [], branches: [] }; this.picking = false;
   }
   /** Another worktree is shown: its own unfinished message comes back. */
   visit(from, to) {
     if (from) this.messages.set(from, this.message.value());
-    this.note = null;
+    this.clear();
     this.message.set_value(this.messages.get(to) ?? "");
   }
   get data() { return this.explorer.repo?.data ?? null; }
+  /** A teammate's branch can be looked at and pulled, nothing else. */
+  get mine() { const w = current(); return !(w && ownerOf(w)); }
+
+  /** Reads the commits, stashes and branches again once the branch or the stashes have moved. */
+  look(cx) {
+    const d = this.data, seen = d?.repo && [d.root, d.head, d.branch, d.ahead, d.stash].join("\n");
+    if (!seen || seen === this.seen) return;
+    this.seen = seen;
+    cx.spawn(async cx => {
+      try { const past = await this.source("state", d.root); if (this.seen === seen) this.past = past; }
+      catch (e) { if (this.seen === seen) this.note = { text: String(e.message ?? e), bad: true }; }
+      cx.notify();
+    });
+  }
+  source(mode, root, ...args) { return tool("source.py", [mode, root, ...args], 600000, { data: true }); }
 
   /** One thing at a time. `fn` returns what to say about it; what goes wrong is said in red, unless you moved on to another worktree. */
   go(what, cx, fn) {
     if (this.doing || !this.data?.root) return;
     const folder = this.explorer.folder, d = this.data;
-    this.doing = what; this.note = null;
+    this.doing = what; this.note = this.asking = null;
     cx.notify();
     cx.spawn(async cx => {
       let note;
       try { note = await fn(d.root, d); }
       catch (e) { note = { text: String(e.message ?? e), bad: true }; }
-      this.doing = null;
-      if (this.explorer.folder === folder) this.note = typeof note === "string" ? { text: note } : note ?? null;
       if (note?.bad) report(`Couldn't ${what}`, note.text, { path: d.root, branch: d.branch });
+      if (this.explorer.folder === folder) {
+        this.doing = this.seen = null;
+        if (note?.lost) this.remove(note.lost, cx, true);
+        else this.note = typeof note === "string" ? { text: note } : note ?? null;
+      }
       this.explorer.repo.now();
       cx.notify();
     });
   }
+  /** Something that takes work away waits for a second click. */
+  ask(text, yes, cx, fn) { this.asking = { text, yes, fn }; this.note = null; cx.notify(); }
   async git(root, args) {
     const r = await exec("git", ["--literal-pathspecs", ...args], { cwd: root, timeout: 300000 });
     if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n").slice(-4).join("\n"));
   }
+
+  // --- the changes ---
 
   stage(paths, cx) {
     this.go("stage", cx, async (root, d) => {
@@ -75,11 +95,24 @@ export class Source {
       for (const some of parts(paths)) await this.git(root, [...how, ...some]);
     });
   }
+  /** `paths` is null for every change that isn't staged. */
+  discard(paths, cx) {
+    const some = paths ?? this.data.files.filter(f => f.unstaged && !f.conflict).map(f => f.path), fresh = this.data.files.filter(f => f.fresh && some.includes(f.path)).length;
+    this.ask(`Discard ${paths ? `the changes in ${names(some)}` : "every change that isn't staged"}?${fresh ? ` ${fresh === some.length ? some.length === 1 ? "It is new and gets deleted" : "They are new and get deleted" : `${counted(fresh, "new file")} will be deleted`}.` : ""} You can bring them back under Looking back.`, "Discard", cx, cx =>
+      this.go("discard", cx, async root => {
+        // One call for all of them, so that Looking back lists it once. A very long list doesn't fit in a command.
+        const lists = paths ? parts(paths) : [[]];
+        if (lists.length > 1) throw new Error("Too many files for one step. Discard all changes, or a smaller folder.");
+        return `Discarded ${counted((await this.source("discard", root, ...lists[0])).files, "file")}`;
+      }));
+  }
+
+  // --- commits ---
 
   /** What is staged, or everything when nothing is. An open merge brings its own message. */
-  commit(cx) {
-    const d = this.data, folder = this.explorer.folder, message = this.message.value().trim();
-    if (!this.ready(d)) return;
+  commit(cx, push = false) {
+    const folder = this.explorer.folder, message = this.message.value().trim();
+    if (!this.ready(this.data)) return;
     this.go("commit", cx, async (root, d) => {
       const now = await git(root, ["ls-files", "--unmerged"]);
       if (now.stdout.trim()) throw new Error("Some files still have conflicts. Resolve and stage them first.");
@@ -87,81 +120,83 @@ export class Source {
       await this.git(root, ["commit", ...(message ? ["-m", message] : ["--no-edit"])]);
       if (this.explorer.folder === folder) this.message.set_value("");
       else this.messages.delete(folder);
+      return push ? this.send(root) : null;
     });
   }
   ready(d) { return Boolean(d?.repo && !this.doing && !d.files.some(f => f.conflict) && (d.merging || (d.files.length && this.message.value().trim()))); }
+  /** The last commit, while it is only here. */
+  get last() { const c = this.past.commits[0]; return c?.here && !this.data?.merging ? c : null; }
+  undo(cx) {
+    const { hash } = this.last;
+    this.go("undo the commit", cx, async root => {
+      const { message } = await this.source("undo", root, hash);
+      if (!this.message.value().trim()) this.message.set_value(message);
+      return "The last commit is undone. Its changes are staged.";
+    });
+  }
+  amend(cx) {
+    const { hash } = this.last, folder = this.explorer.folder;
+    this.go("amend", cx, async root => {
+      await this.source("amend", root, hash, this.message.value());
+      if (this.explorer.folder === folder) this.message.set_value("");
+      return "Added to the last commit";
+    });
+  }
+  /** The chat knows why the code changed, so it can write a better message than one made from the diff alone. */
+  delegate(cx) {
+    const w = current(), staged = this.data.files.some(f => f.staged);
+    if (w) this.go("ask", cx, async () => await askAgent(w, `Commit ${staged ? "the staged changes only" : "the uncommitted changes in this worktree"}. Look at the recent commits for how messages are written here, and write one that says what changed and why. Don't push.`) ? `${agentName()} is on it` : null);
+  }
 
-  push(cx) { this.go("push", cx, async root => { const r = await branchTool("push", root); setShared("canopy.refresh", Date.now()); return `Pushed ${r.branch}`; }); }
+  // --- the remote ---
+
+  async send(root) { const r = await branchTool("push", root); setShared("canopy.refresh", Date.now()); return `Pushed ${r.branch}`; }
+  push(cx) { this.go("push", cx, root => this.send(root)); }
+  fetch(cx) { this.go("fetch", cx, async root => { await this.source("fetch", root); setShared("canopy.refresh", Date.now()); return "Up to date with what is on the remote"; }); }
   update(from, cx) {
     this.go("update", cx, async root => {
       const r = await branchTool("update", root, from, "0");
-      if (r.state === "conflicts") return { text: `${from} conflicts with this branch in ${files(r.files.length)}: ${r.files.map(f => f.split("/").pop()).join(", ")}. Nothing was changed.`, bad: true, fix: from };
+      if (r.state === "conflicts") return { text: `${from} conflicts with this branch in ${counted(r.files.length, "file")}: ${names(r.files, 6)}. Nothing was changed.`, bad: true, fix: from };
       return r.state === "current" ? `Already up to date with ${from}` : `Merged ${from} in. Push it to share that.`;
     });
   }
   fix(from, cx) { const w = current(); if (w) this.go("merge", cx, () => fixConflicts(w, from)); }
+  abort(cx) { this.ask("Give up on this merge? The files go back to how they were before it.", "Give up", cx, cx => this.go("give up on the merge", cx, async root => { await this.source("abort", root); return "The merge is gone"; })); }
 
-  // --- drawing ---
+  // --- stashes and branches ---
 
-  row(f, group, t, shown) {
-    const staged = group === "staged", act = staged ? "Unstage" : f.conflict ? "Mark as resolved" : "Stage";
-    return press(pathRow(f.path, t, shown, t[MARK[f.status]], `${group}-${f.path}`).pr(6), () => this.explorer.open(f.path, "diff"))
-      .when(f.add > 0, el => el.child(div().flex_none().text_size(11).text_color(t.done).child(`+${f.add}`))).when(f.del > 0, el => el.child(div().flex_none().text_size(11).text_color(t.blocked).child(`−${f.del}`)))
-      .child(div().flex_none().w(10).text_size(11).text_color(t[MARK[f.status]]).child(f.status))
-      .child(this.small(`${group}-act-${f.path}`, staged ? "minus" : f.conflict ? "check" : "plus", act, t, cx => staged ? this.unstage([f.path], cx) : this.stage([f.path], cx)));
+  /** The message being written names the stash. */
+  stash(cx) {
+    this.go("stash", cx, async root => {
+      const words = this.message.value().trim().split("\n")[0];
+      await this.source("stash", root, words);
+      this.open.add("stashes");
+      return "Your changes are put away under Stashes";
+    });
   }
-  small(id, mark, tip, t, fn) {
-    return press(h_flex().id(id).flex_none().w(20).h(20).items_center().justify_center().rounded(5).hover(s => s.bg(t.raised)).tooltip(tip), (_e, cx) => { cx.stop_propagation(); fn(cx); }).child(icon(mark, 12, t.muted));
+  unstash(s, keep, cx) {
+    this.go("bring the stash back", cx, async root => {
+      const r = await this.source("unstash", root, s.hash, keep ? "1" : "0");
+      return r.conflicts.length ? { text: `Some of it conflicts, in ${names(r.conflicts)}. The stash is still there too.`, bad: true } : "The changes are back";
+    });
   }
-  group(id, words, some, color, t, shown, all) {
-    if (!some.length) return [];
-    return [
-      h_flex().flex_none().h(26).pl(12).pr(6).gap(6).items_center().text_size(11).font_semibold().text_color(color).child(words).child(div().text_color(t.dim).child(String(some.length))).child(div().flex_1()).when(Boolean(all), el => el.child(all)),
-      ...some.slice(0, SHOWN).map(f => this.row(f, id, t, shown)),
-      ...(some.length > SHOWN ? [div().flex_none().px(12).py(5).text_size(11.5).text_color(t.dim).child(`And ${some.length - SHOWN} more`)] : []),
-    ];
-  }
+  drop(s, cx) { this.ask(`Delete the stash "${s.text}" for good?`, "Delete", cx, cx => this.go("delete the stash", cx, async root => { await this.source("drop", root, s.hash); return "The stash is deleted"; })); }
 
-  button(id, label, what, t, tip, fn, strong = false) {
-    const on = this.doing === what;
-    return press(h_flex().id(id).flex_none().h(26).px(9).gap(6).items_center().rounded(7).text_size(11.5).font_medium().whitespace_nowrap().bg(strong ? t.accent + TINT.soft : t.raised).text_color(strong ? t.accent : t.muted).hover(s => s.opacity(0.8)).tooltip(tip),
-      (_e, cx) => { if (!this.doing) fn(cx); }).when(on, el => el.child(icon("spinner", 11, t.accent).spin(900))).child(label);
+  pick(cx) { this.picking = !this.picking; this.branch.set_value(""); if (this.picking) this.branch.focus(); cx.notify(); }
+  /** mode: switch, create or rename. */
+  turn(mode, name, cx) {
+    this.go(`${mode} ${mode === "switch" ? "to " : ""}the branch`, cx, async root => {
+      await this.source(mode, root, name);
+      this.picking = false;
+      setShared("canopy.refresh", Date.now());
+      return mode === "rename" ? `The branch is now called ${name}` : `You are on ${name}`;
+    });
   }
-
-  /** The branch's own row: to the remote, from it, and its pull request. */
-  branch(d, w, pr, t) {
-    if (!d.branch) return null;
-    const home = d.branch === d.home, out = [];
-    if (d.theirs > 0) out.push(this.button("pull", `Pull ${d.theirs}`, "update", t, "The remote has commits on this branch that aren't here", cx => this.update(d.branch, cx), true));
-    else if (!home && (d.ahead === null || d.ahead > 0)) out.push(this.button("push", d.ahead === null ? "Publish branch" : `Push ${d.ahead}`, "push", t, d.ahead === null ? "Push the branch for the first time" : `Send ${d.ahead} ${d.ahead === 1 ? "commit" : "commits"}`, cx => this.push(cx), true));
-    out.push(this.button("update", `${home ? "Pull" : "Update from"} ${d.base}${d.behind ? ` (${d.behind})` : ""}`, d.theirs ? "" : "update", t, `Merges the latest ${d.base} into this branch`, cx => this.update(d.base, cx)));
-    if (!home && w && !pr) out.push(this.button("open-pr", "Open PR", "", t, "Write the pull request here, and open it", () => openPr(w)));
-    return h_flex().flex_wrap().gap(6).children(out);
+  remove(b, cx, force = false) {
+    this.ask(force ? `${b.name} has commits that are nowhere else. Delete them too, for good?` : `Delete the branch ${b.name} on this computer?`, "Delete", cx, cx => this.go("delete the branch", cx, async root => {
+      return (await this.source("delete", root, b.name, force ? "1" : "0")).lost ? { lost: b } : `${b.name} is deleted`;
+    }));
   }
 
-  render(t, shown) {
-    if (!this.explorer.folder) return div().p(14).text_size(12).line_height("17px").text_color(t.muted).child(nothingYet());
-    const d = this.data, all = d?.files ?? [], sum = k => all.reduce((n, f) => n + f[k], 0), w = current(), pr = prOf(w), ready = this.ready(d);
-    const staged = all.filter(f => f.staged), rest = all.filter(f => f.unstaged), conflicts = all.filter(f => f.conflict), theirs = pr?.mine === false;
-    const note = d?.error ?? (!d ? "Loading changes…" : !d.repo ? "Not a git repository" : !all.length ? d.merging ? "The merge is resolved. Commit it to finish." : "Nothing changed since the last commit" : null);
-    const label = this.doing === "commit" ? "Committing…" : d?.merging ? "Finish the merge" : staged.length ? `Commit ${staged.length} staged` : all.length ? `Commit all ${files(all.length)}` : "Commit";
-    const body = v_flex().id(`source-${this.explorer.folder}`).flex_1().min_h(0).overflow_y_scrollbar().pb(6)
-      .children(this.group("conflict", "Conflicts", conflicts, t.blocked, t, shown))
-      .children(this.group("staged", "Staged", staged, t.done, t, shown, this.small("unstage-all", "minus", "Unstage all", t, cx => this.unstage(staged.map(f => f.path), cx))))
-      .children(this.group("changed", "Changes", rest, t.muted, t, shown, this.small("stage-all", "plus", "Stage all", t, cx => this.stage(rest.map(f => f.path), cx))));
-    return v_flex().flex_1().min_h(0)
-      .child(h_flex().flex_none().h(32).px(12).gap(8).items_center().text_size(11.5).text_color(t.dim)
-        .child(div().flex_1().min_w(0).truncate().text_color(note ? d?.error ? t.blocked : t.dim : t.muted).child(note ?? `${all.length}${d.limited ? "+" : ""} file${all.length === 1 ? "" : "s"} not committed`))
-        .when(sum("add") > 0, el => el.child(div().flex_none().text_color(t.done).child(`+${sum("add")}`))).when(sum("del") > 0, el => el.child(div().flex_none().text_color(t.blocked).child(`−${sum("del")}`))))
-      .child(body)
-      .when(Boolean(d?.repo), el => el.child(v_flex().flex_none().p(10).gap(8).border_t(1).border_color(t.input)
-        .when(Boolean(this.note), el => el.child(div().max_h(70).overflow_hidden().text_size(11.5).text_color(this.note.bad ? t.blocked : t.done).child(this.note.text))
-          .when(Boolean(this.note.fix), el => el.child(h_flex().child(this.button("fix-conflicts", `Merge and have ${agentName()} fix them`, "merge", t, `Merges again, leaves the conflicts open, and asks ${agentName()} to resolve them`, cx => this.fix(this.note.fix, cx), true)))))
-        .when(theirs, el => el.child(div().text_size(12).line_height("17px").text_color(t.dim).child(`This is ${pr.author ?? "a teammate"}'s branch, so there is nothing to commit or push from here.`)))
-        .when(!theirs, el => el
-          .child(this.explorer.box(this.message, this.explorer.writing, t))
-          .child(press(h_flex().id("commit").h(28).items_center().justify_center().rounded(7).text_size(12).font_medium().bg(ready ? t.solid : t.raised).text_color(ready ? t.solid_foreground : t.dim)
-            .tooltip(staged.length ? "Commits only what is staged" : "Nothing is staged, so this commits every change").child(label), (_e, cx) => this.commit(cx)))
-          .children([this.branch(d, w, pr, t)].filter(Boolean)))));
-  }
+  render(t, shown) { return drawSource(this, t, shown); }
 }

@@ -111,6 +111,18 @@ Click one to go there. On it are small icons for its ticket, pull request, dev s
 
 A button on a line hands it to the AI chat, which drafts and posts nothing by itself.
 
+### Source Control
+
+Everything between a change and its pull request, in the order you need it:
+
+- **At the top**: the branch, where it stands, and one button with the next step: publish, push, pull, or open the pull request. Click the branch's name to switch, create, rename or delete one.
+- **In the middle**: your message and `Commit`. `⌘Enter` or `Ctrl+Enter` commits too. The arrow beside it commits and pushes, lets the AI tool commit, adds to the last commit or takes it back.
+- **Below**: conflicts, what is staged, what isn't. Click a file for its diff, `+` to stage it, `−` to take it out again. Nothing staged? Then `Commit` takes everything.
+- **Folded away**: your stashes and the recent commits.
+- **`…`**: everything for all files at once, and the same files as folders.
+
+Whatever you discard can come back: see *Looking back*. BranchCanopy never force-pushes. A branch whose commits are nowhere else is deleted only after you confirm it.
+
 ### Code
 
 Click into a file and type. `⌘S` or `Ctrl+S` saves. If the AI changed the same file meanwhile, you choose which version to keep.

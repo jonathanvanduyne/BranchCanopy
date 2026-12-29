@@ -62,3 +62,15 @@ export function ago(iso) {
   const m = Math.max(0, (Date.now() - new Date(iso).getTime()) / 60000);
   return m < 1 ? "now" : m < 60 ? `${Math.floor(m)}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
 }
+
+export const counted = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+/** A pull request's title without the ticket it starts with: that ticket's own card is right beside it. */
+export function bareTitle(title, keys) {
+  for (const key of keys) {
+    const name = ticketName(key), rest = title.trimStart().replace(/^\[/, "");
+    if (!rest.toLowerCase().startsWith(name.toLowerCase())) continue;
+    const after = rest.slice(name.length), bare = after.replace(/^\]?\s*[:\-–—|]?\s*/, "");
+    if (bare && !/^[\w]/.test(after)) return bare;
+  }
+  return title;
+}

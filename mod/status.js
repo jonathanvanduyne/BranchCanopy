@@ -4,8 +4,9 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { notify, setShared, shared, theme } from "herdr";
 import { INK, TINT } from "./colors.js";
-import { EYE, HOSTS, agentName, agentOf, ago, checksOf, chip, current, frameColor, hostName, icon, isDefault, mono, nothingYet, openOn, openSetup, openUrl, ownerOf, press, prOf, prPage, report, reviewOf, ticketName, ticketOf, ticketUrl, tool, tracker, trackerName, zoomed } from "./data.js";
+import { EYE, HOSTS, agentName, agentOf, ago, checksOf, current, frameColor, hostName, icon, isDefault, mono, nothingYet, openOn, openSetup, openUrl, ownerOf, press, prOf, prPage, report, reviewOf, ticketName, ticketOf, ticketUrl, tool, tracker, trackerName, zoomed } from "./data.js";
 import { Errors, mistakes } from "./errors.js";
+import { bareTitle, counted } from "./pulls.js";
 import { promptFor, todoColor } from "./todo.js";
 import { askAgent, fixConflicts, openPr } from "./work.js";
 
@@ -95,63 +96,63 @@ export class Status {
       .children(ask ? [ask] : []);
   }
 
-  // --- the two tiles ---
+  // --- the two cards ---
 
   get narrow() { return this.width < 440; } // then one below the other
   side(el) { return this.narrow ? el.flex_none().w_full() : el.flex_1().flex_basis(0); }
 
-  tile(id, tone, tip, url, t) {
-    return press(this.side(v_flex().id(id)).min_w(0).h(76).pl(12).pr(8).py(8).gap(4).justify_center().rounded(8).overflow_hidden().relative().bg(tone + TINT.wash).border_1().border_color(tone + TINT.line)
-      .hover(s => s.bg(tone + TINT.soft)).tooltip(tip), (_e, cx) => openUrl(cx, url))
-      .child(div().absolute().left(0).top(0).bottom(0).w(3).bg(tone));
+  /** One quiet card, the same three rows for both: where it lives and its state, its title, then the facts that matter. Only the state has a strong color. */
+  tile(id, tip, url, t) {
+    return press(this.side(v_flex().id(id)).min_w(0).h(98).px(11).py(9).gap(5).rounded(9).overflow_hidden().bg(t.raised).border_1().border_color(t.input)
+      .hover(s => s.border_color(t.dim)).tooltip(tip), (_e, cx) => openUrl(cx, url));
   }
-  /** "Jira ABC-1 ↗" or "GitHub #1 ↗", in its source's color. */
-  source(from, key, name) {
+  head(from, name, key, state, tone, t, more = []) {
     const [mark, color] = this.from(from);
-    return h_flex().flex_none().gap(6).items_center().text_size(12.5).text_color(color).whitespace_nowrap().child(icon(mark, 13, color))
-      .child(div().font_semibold().child(name)).child(key).child(icon(OUT, 11, color));
+    return h_flex().flex_none().h(18).gap(6).items_center().text_size(12).whitespace_nowrap().child(icon(mark, 13, color))
+      .child(div().flex_none().text_color(color).font_medium().child(name)).child(div().flex_none().font_semibold().text_color(t.foreground).child(key)).children(more).child(div().flex_1())
+      .when(Boolean(state), el => el.child(h_flex().flex_shrink_1().min_w(0).h(18).px(8).gap(5).items_center().rounded(9).bg(tone + TINT.soft).text_size(11).font_semibold().text_color(tone)
+        .child(div().flex_none().w(6).h(6).rounded(3).bg(tone)).child(div().min_w(0).truncate().child(state))));
   }
-  head(from, name, key, state, tone, t, ...more) {
-    return h_flex().h(18).gap(6).items_center().child(this.source(from, key, name)).children(more).child(div().flex_1())
-      .child(h_flex().flex_shrink_1().min_w(0).h(18).px(8).items_center().rounded(9).bg(tone).text_size(10.5).font_semibold().text_color(t.chrome).child(div().min_w(0).truncate().child(state)));
+  /** Up to two lines, cut at a word: the toolkit can only shorten one line itself. About 6.2 px a letter. */
+  title(text, t) {
+    const room = Math.floor((this.narrow ? this.width - 45 : (this.width - 77) / 2) / 6.2) * 2 - 6, short = text.length <= room ? text : `${text.slice(0, room).replace(/\s+\S*$/, "")}…`;
+    return div().flex_1().min_h(0).overflow_hidden().text_size(12.5).line_height("17px").text_color(t.foreground).child(short);
   }
-  title(text, t) { return div().h(17).truncate().text_size(12).text_color(t.foreground).child(text); }
+  /** The last row: [words, color] each, the most important first, since what doesn't fit wraps out of sight. `right` stays. */
+  facts(all, right, t) {
+    return h_flex().flex_none().h(16).gap(10).items_center().text_size(11).whitespace_nowrap()
+      .child(h_flex().flex_1().min_w(0).h(16).gap_x(10).flex_wrap().items_start().line_height("16px").overflow_hidden().children(all.filter(Boolean).map(([words, color]) => div().flex_none().text_color(color ?? t.muted).child(words))))
+      .child(h_flex().flex_none().gap(5).text_color(t.dim).children(right));
+  }
 
   ticket(keys, t) {
     const key = keys.includes(this.key) ? this.key : keys[0], k = ticketOf(key), jira = shared("canopy.jira"), known = Boolean(k?.status), state = shared("canopy.remote")?.tracker, app = trackerName(), short = app.replace(" DevOps", ""); // the status needs the room
     if (!known && state === "connect") return this.empty("no-tracker", "file-text", `${ticketName(key)} in ${app}`, `Connect ${app} to see its status`, openSetup, t);
     const others = keys.filter(o => o !== key).map(o => press(h_flex().id(`key-${o}`).flex_none().h(16).px(5).items_center().rounded(4).bg(t.raised).text_size(10).text_color(t.muted).hover(s => s.text_color(t.foreground)).tooltip(`Show ${ticketName(o)}`).child(ticketName(o)),
       (_e, cx) => { cx.stop_propagation(); this.key = o; }));
-    if (!known) return this.tile("tile-ticket", t.dim, `Open in ${app}`, ticketUrl(key), t)
-      .child(h_flex().h(18).gap(6).items_center().child(this.source("ticket", ticketName(key), short)).children(others))
+    if (!known) return this.tile("tile-ticket", `Open in ${app}`, ticketUrl(key), t)
+      .child(this.head("ticket", short, ticketName(key), null, null, t, others))
       .child(h_flex().h(17).gap(6).items_center().text_size(12).text_color(t.dim).when(Boolean(jira?.asking), el => el.child(icon("spinner", 11, t.dim).spin(900)))
         .child(div().min_w(0).truncate().child(jira?.asking ? `Asking ${app}…` : k?.error ?? jira?.error ?? (!state || ["ok", "off", "login"].includes(state) ? "Not read yet" : state))));
-    const tone = toneOf(k, t), stage = { new: 1, indeterminate: 2, done: 3 }[k.category] ?? 2;
-    return this.tile("tile-ticket", tone, `${k.summary}\nOpen in ${app}`, ticketUrl(key), t)
-      .child(this.head("ticket", short, ticketName(key), k.status, tone, t, ...others))
-      .child(this.title(k.summary, t))
-      .child(h_flex().h(16).gap(7).items_center().overflow_hidden().text_size(11).text_color(t.muted).whitespace_nowrap()
-        .child(h_flex().flex_none().gap(2).children([1, 2, 3].map(n => div().w(12).h(4).rounded(2).bg(n <= stage ? tone : t.input))))
-        .child(div().flex_none().text_color(k.mine ? t.muted : t.working).child(k.mine ? "Yours" : k.assignee ?? "Unassigned"))
-        .when(Boolean(k.priority), el => el.child(div().flex_none().text_color(/high/i.test(k.priority) ? t.working : t.muted).child(k.priority)))
-        .when(k.talk?.length > 0, el => el.child(div().flex_none().child(`${k.talk.length} ${k.talk.length === 1 ? "comment" : "comments"}`)))
-        .child(div().flex_1()).when(Boolean(k.updated), el => el.child(div().flex_none().text_color(t.dim).child(ago(k.updated)))));
+    const stops = (k.blockers ?? []).length, talk = k.talk?.length ?? 0, title = k.summary || "No title";
+    return this.tile("tile-ticket", `${title}\nOpen in ${app}`, ticketUrl(key), t)
+      .child(this.head("ticket", short, ticketName(key), k.status, toneOf(k, t), t, others))
+      .child(this.title(title, t))
+      .child(this.facts([stops > 0 && [`Blocked by ${stops}`, t.blocked], k.mine ? ["Yours"] : [k.assignee ?? "Unassigned", t.working], k.priority && [/^\d+$/.test(k.priority) ? `Priority ${k.priority}` : `${k.priority} priority`, /high|critical|urgent/i.test(k.priority) ? t.working : t.muted], talk > 0 && [counted(talk, "comment")]],
+        k.updated ? [ago(k.updated) === "now" ? "Updated now" : `Updated ${ago(k.updated)} ago`] : [], t));
   }
 
-  pull(pr, t) {
-    const [words, rc] = pr.draft ? ["Draft", "muted"] : reviewOf(pr), [checks, cc] = checksOf(pr), tone = t[rc], host = HOSTS[pr.host] ?? "GitHub";
-    return this.tile("tile-pr", tone, `${pr.title}\nOpen on ${host}`, pr.url, t)
-      .child(this.head("pr", host, `#${pr.number}`, words, tone, t))
-      .child(this.title(pr.title, t))
-      .child(h_flex().h(18).gap(5).items_center().overflow_hidden()
-        .child(chip(pr.checks?.bad ? `${pr.checks.bad} failing` : checks, t[cc], t))
-        .when(pr.conflict, el => el.child(chip("Conflicts", t.blocked, t)))
-        .child(div().flex_1())
-        .when((this.narrow || this.width > 480) && pr.files > 0, el => el.child(h_flex().flex_none().gap(5).text_size(11).child(div().text_color(t.done).child(`+${pr.add}`)).child(div().text_color(t.blocked).child(`−${pr.del}`)))));
+  pull(pr, keys, t) {
+    const [words, rc] = pr.draft ? ["Draft", "muted"] : reviewOf(pr), [checks, cc] = checksOf(pr), host = HOSTS[pr.host] ?? "GitHub", open = pr.threads?.open ?? 0, bad = pr.checks?.bad;
+    return this.tile("tile-pr", `${pr.title}\nOpen on ${host}`, pr.url, t)
+      .child(this.head("pr", host, `#${pr.number}`, words, t[rc], t))
+      .child(this.title(bareTitle(pr.title, keys), t))
+      .child(this.facts([pr.conflict && ["Conflicts", t.blocked], [bad ? `${counted(bad, "check")} failing` : checks, t[cc]], open > 0 && [`${open} unresolved`, INK.talk], pr.mine === false && [`By ${pr.author}`]],
+        pr.files > 0 ? [div().text_color(t.done).child(`+${pr.add}`), div().text_color(t.blocked).child(`−${pr.del}`)] : [], t));
   }
 
   empty(id, mark, words, link, go, t) {
-    const box = this.side(v_flex().id(id)).min_w(0).h(76).px(12).gap(4).justify_center().rounded(8).border_1().border_dashed().border_color(t.input).overflow_hidden()
+    const box = this.side(v_flex().id(id)).min_w(0).h(98).px(12).gap(5).justify_center().rounded(9).border_1().border_dashed().border_color(t.input).overflow_hidden()
       .child(h_flex().gap(6).items_center().text_size(12).text_color(t.dim).child(icon(mark, 13, t.dim)).child(div().min_w(0).truncate().child(words)))
       .when(Boolean(go), el => el.child(div().text_size(11.5).text_color(t.accent).child(link)));
     return go ? press(box.hover(s => s.bg(t.hover)), go) : box;
@@ -230,7 +231,7 @@ export class Status {
         .child(div().min_w(0).truncate().child(`${owner}'s work. You are reviewing it.`))))
       .child((this.narrow ? v_flex() : h_flex()).flex_none().p(8).pb(6).gap(8)
         .when(tracker() !== "none", el => el.child(keys.length ? this.ticket(keys, t) : this.empty("no-ticket", "file-text", `${unplaced ? "No Azure DevOps project" : `No ${{ github: "issue", azure: "work item" }[tracker()] ?? "ticket"} in branch name`}`, unplaced ? "Set it" : "", unplaced ? openSetup : null, t)))
-        .child(pr ? this.pull(pr, t) : !data ? this.empty("no-pr", PR, "Loading…", "", null, t) : data.failed?.includes(sel.repo) ? this.empty("no-pr", PR, "Couldn't read pull requests", "Check the sign-in", openSetup, t)
+        .child(pr ? this.pull(pr, keys, t) : !data ? this.empty("no-pr", PR, "Loading…", "", null, t) : data.failed?.includes(sel.repo) ? this.empty("no-pr", PR, "Couldn't read pull requests", "Check the sign-in", openSetup, t)
           : this.empty("no-pr", PR, "No open pull request", "Open one", sel.branch && !isDefault(sel) ? () => openPr(sel) : null, t)))
       .child(h_flex().flex_none().h(32).px(8).gap(2).items_center().border_b(1).border_color(t.input)
         .child(pick("details", "Details", 0, t.dim)).child(pick("todo", "To do", rows.length, todoColor(rows, t))).child(pick("talk", this.width < 520 ? "Comments" : "Unresolved comments", open.length, INK.talk)).child(pick("errors", "Errors", mistakes().length, t.blocked))

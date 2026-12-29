@@ -30,8 +30,8 @@ def said(text):
     return "\n".join((telling or lines)[:4])[:400]
 
 
-def git(path, *args):
-    r = system.run(["git", *args], cwd=path, timeout=570)
+def git(path, *args, **more):
+    r = system.run(["git", *args], cwd=path, timeout=570, **more)
     if r.returncode:
         raise RuntimeError(said(r.stderr or r.stdout) or f"git {args[0]} failed")
     return r.stdout

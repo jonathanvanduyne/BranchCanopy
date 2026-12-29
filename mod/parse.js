@@ -61,6 +61,32 @@ export function find(paths, query, most) {
 /** The folders above a path, the outermost first. */
 export const ancestors = path => path.split("/").slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join("/"));
 
+/** Changed files as a tree, in drawing order: a folder {dir, name, depth, files: everything in it} comes before its folders and then its files {file, depth}.
+ *  Folders that hold nothing but one folder share a row. `closed` tells whether a folder is folded away. */
+export function treeRows(files, closed = () => false) {
+  const out = [], walk = (some, prefix, depth) => {
+    const inside = new Map(), here = [];
+    for (const f of some) {
+      const rest = f.path.slice(prefix.length), at = rest.indexOf("/");
+      if (at < 0) here.push(f);
+      else { const name = rest.slice(0, at); inside.set(name, [...(inside.get(name) ?? []), f]); }
+    }
+    for (let [name, mine] of [...inside].sort((a, b) => a[0].localeCompare(b[0]))) {
+      for (;;) {
+        const under = mine.map(f => f.path.slice(prefix.length + name.length + 1).split("/"));
+        if (under.some(p => p.length < 2 || p[0] !== under[0][0])) break;
+        name += `/${under[0][0]}`;
+      }
+      const dir = prefix + name;
+      out.push({ dir, name, depth, files: mine });
+      if (!closed(dir)) walk(mine, `${dir}/`, depth + 1);
+    }
+    out.push(...here.sort((a, b) => a.path.localeCompare(b.path)).map(file => ({ file, depth })));
+  };
+  walk(files, "", 0);
+  return out;
+}
+
 /** What git log is asked for, and its answer: a file's commits, newest first, with the name the file had in each. */
 export const LOG = ["log", "--follow", "--no-merges", "--name-only", "-z", "--format=%x1e%H%x1f%an%x1f%at%x1f%s%x1f"];
 export function parseLog(out) {

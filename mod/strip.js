@@ -319,7 +319,7 @@ export class Strip {
           .tooltip(`#${pr.number} ${pr.title}\n${stateOf(pr)[0]}\nOpen on ${hostName(w.repo)}`).child(icon("mods/canopy/pull-request.svg", 11, color)), (_e, cx) => { cx.stop_propagation(); openUrl(cx, pr.url); })))
         .when(Boolean(stack), el => el.child(stack)).when(Boolean(test), el => el.child(test)))
       .when(Boolean(owner), el => el.child(div().flex_none().max_w(110).truncate().text_size(11).text_color(INK.review).child(owner)))
-      .child(div().flex_1()).children(notes ? [notes] : [])
+      .children(notes ? [notes] : []).child(div().flex_1())
       .when(w.dirty > 0, el => el.child(div().flex_none().text_size(10.5).text_color(t.working).child(`±${w.dirty}`)))
       .child(closeX(`remove-${w.path}`, 17, w.main ? "Done with this branch…" : "Remove this worktree…", t, () => removeWorktree(w))));
   }

@@ -8,7 +8,8 @@ import { Repo, git } from "./git.js";
 import { ancestors, find } from "./parse.js";
 import { parts } from "./pulls.js";
 import { Search } from "./search.js";
-import { ROW, Source, pathRow } from "./source.js";
+import { Source } from "./source.js";
+import { ROW, pathRow } from "./source-view.js";
 
 const TABS = [["files", "files", "Files"], ["changes", "git-branch", "Source Control"], ["search", "search", "Search"]];
 const PER_FOLDER = 500, FOUND = 300;
@@ -45,6 +46,7 @@ export class Explorer {
     if (checking()) return;
     this.repo = new Repo();
     this.repo.start(cx, (folder, cx) => this.visit(folder, cx), (_data, cx) => this.reload(cx));
+    cx.timer.every(300, cx => { if (this.tab === "changes") this.source.look(cx); });
   }
 
   field(placeholder, flag, change) {
