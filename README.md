@@ -49,7 +49,7 @@ You work with **one code host at a time**, so you never see GitHub's settings wh
 
 Now plant your first branch:
 
-1. Click `+ Ticket` at the top right and paste a ticket's link. (Working without tickets? It says `+ Task`: describe it in your own words.)
+1. Click `+ New Worktree` at the top right and paste a ticket's link. (Working without tickets? Describe it in your own words.)
 2. Check the branch name it suggests, and create it. **This also pushes the new branch.**
 3. The AI tool reads the ticket and proposes a plan. It changes nothing before you say so.
 
@@ -75,7 +75,7 @@ Then do it again with a second ticket. That is where it gets good.
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│  your worktrees, one card each         Reviews  + Ticket │
+│  your worktrees         Reviews  On hold  + New Worktree │
 ├───────────────────────────┬──────────────────────────────┤
 │  Updates                  │                              │
 │  ticket, pull request,    │  Code                        │
@@ -100,12 +100,13 @@ Click one to go there. On it are small icons for its ticket, pull request, dev s
 | A green server icon | this worktree's app is running |
 | A dashed card | your open pull request without a worktree here. A click checks it out |
 
-**Reviews**, beside `+ Ticket`, lists teammates' pull requests that wait for a review, those that ask you by name first. A click checks one out. Work that isn't yours is silver, with an eye and its author's name, and committing and pushing are off there.
+**Reviews**, at the right, lists teammates' pull requests that wait for a review, those that ask you by name first. A click checks one out. Work that isn't yours is silver, with an eye and its author's name, and committing and pushing are off there.
 
-**On hold**, the hand beside it, is there when a worktree can't move on or you stopped working on it:
+**On hold**, the hand between it and `+ New Worktree`, is there when a worktree can't move on or you stopped working on it:
 
 - **Seem stuck**: a label like `do not merge` on the pull request, conflicts, a ticket that is blocked or on hold, or two weeks without any change. BranchCanopy only suggests: `Put on hold` takes the card out of the header, `Keep` leaves it there until something else comes up.
-- **On hold**: their cards are out of the header, and nothing else about them changes. Comments and questions still reach you, and a red number on the button says how many wait for your answer. Click one to go there, or press `Resume` to have its card back.
+- **On hold**: their cards are out of the header, and nothing else about them changes. Comments and questions still reach you, and a red number on the button says how many wait for your answer. Click one to go there, or press `Return to header`.
+- **Kept in the header**: those you said `Keep` to. Change your mind any time.
 
 Any other worktree can be put on hold too, with the `×` on its card.
 
@@ -183,7 +184,7 @@ Click the papers on a card and the drawer comes down. Peel one off the pad, writ
 
 ### Worktrees from tickets
 
-`+ Ticket` takes a link, a key or number, or the ticket's text. The branch starts from the latest default branch and is named like `ABC-123-three-telling-words`, or `123-three-telling-words` for an issue.
+`+ New Worktree` takes a link, a key or number, or the ticket's text. The branch starts from the latest default branch and is named like `ABC-123-three-telling-words`, or `123-three-telling-words` for an issue.
 
 A ticket belongs to a worktree by its branch name: the key for Jira, the number at the start for GitHub Issues and Azure DevOps.
 
@@ -308,4 +309,4 @@ Two rules that the tests check:
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). Some icons are from Lucide: see [THIRD-PARTY.md](THIRD-PARTY.md).
