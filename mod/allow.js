@@ -47,10 +47,10 @@ export class Allow {
     if (this.busy) return;
     this.busy = true;
     cx.spawn(async cx => {
-      const now = await bring(w).catch(() => ({})), same = now.mark === this.found.mark; // without a mark both times: it can't be checked, and you were told
+      const now = await bring(w).catch(e => ({ error: String(e.message ?? e) })), same = now.mark === this.found.mark; // without a mark both times: it can't be checked, and you were told
       this.busy = false;
       if (same) return this.start(w);
-      this.changed = true; this.found = now.mark ? now : { ...this.found, ...now };
+      this.changed = true; this.found = now;
       cx.notify();
     });
   }
