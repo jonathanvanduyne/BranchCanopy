@@ -13,7 +13,7 @@ test("config.default.json and the code agree on every preference", () => {
 test("setup.py saves every font and every editor the settings offer", () => {
   const code = readFileSync(new URL("../mod/setup.py", import.meta.url), "utf8");
   for (const [key, choices] of [["note_font", NOTE_FONTS], ["editor", EDITORS]]) {
-    const allowed = code.match(new RegExp(`key == "${key}":\\n\\s+return value in \\(([^)]*)\\)`))[1];
+    const allowed = code.match(new RegExp(`key == "${key}":\\s+return value in \\(([^)]*)\\)`))[1];
     assert.deepEqual([...allowed.matchAll(/"(\w+)"/g)].map(m => m[1]), Object.keys(choices));
   }
 });
