@@ -85,7 +85,7 @@ Then do it again with a second ticket. That is where it gets good.
 └───────────────────────────┴──────────────────────────────┘
 ```
 
-Every frame has the color of the worktree you are in. Drag the gap between two islands to resize them.
+Every frame has the color of the worktree you are in. The green, red, amber, yellow and blue of the buttons mean something, so no worktree has those: at most a clearly different shade. Drag the gap between two islands to resize them.
 
 ### The cards
 

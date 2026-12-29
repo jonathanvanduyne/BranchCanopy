@@ -32,6 +32,27 @@ function readable(color, ground, least = 4.5) {
   return now;
 }
 
+/** How different two colors look, from 0 to about 100 (their distance in OKLab). Below 8, two buttons could be taken for each other. */
+export function apart(a, b) {
+  const at = color => {
+    const [r, g, b] = rgbOf(color).map(v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    const [l, m, s] = [0.4122 * r + 0.5363 * g + 0.0514 * b, 0.2119 * r + 0.6807 * g + 0.1074 * b, 0.0883 * r + 0.2817 * g + 0.63 * b].map(Math.cbrt);
+    return [0.2105 * l + 0.7936 * m - 0.0041 * s, 1.978 * l - 2.4286 * m + 0.4506 * s, 0.0259 * l + 0.7828 * m - 0.8087 * s];
+  };
+  const [x, y] = [at(a), at(b)];
+  return 100 * Math.hypot(...x.map((v, i) => v - y[i]));
+}
+export const APART = 8;
+/** The same color, or the nearest other shade of it that can't be taken for one of `actions`, and then for one of `others`. */
+function clearOf(color, actions, others, ground) {
+  const [h, s, l] = hslOf(color), free = c => contrast(c, ground) >= 4.5 && actions.every(a => apart(a, c) >= APART) && others.every(o => apart(o, c) >= APART / 2);
+  for (const turn of [0, 12, -12, 24, -24, 40, -40]) for (let by = 0; by <= 0.45; by += 0.03) for (const way of by ? [by, -by] : [0]) {
+    const now = turn || way ? fromHsl((h + turn + 360) % 360, s, Math.max(0.05, Math.min(0.95, l + way))) : color;
+    if (free(now)) return now;
+  }
+  return color;
+}
+
 /** One color as it is written in CSS, or null. */
 function colorIn(text) {
   const short = text.match(/^#?([0-9a-f]{3})[0-9a-f]?$/i), long = text.match(/^#?([0-9a-f]{6})(?:[0-9a-f]{2})?$/i), call = text.match(/^(rgb|hsl)a?\(([^)]*)\)$/i);
@@ -74,11 +95,11 @@ export function paletteOf(found, base) {
   if (!vivid.length) return null;
   const brand = vivid.find(f => NAMED.test(f.name) && !GROUND.test(f.name)) ?? vivid.find(f => !GROUND.test(f.name)) ?? vivid[0];
   const ground = found.find(f => GROUND.test(f.name) && light(f.color) < 0.05)?.color ?? null;
-  const apart = (a, b) => { const [h, , l] = hslOf(a), [h2, , l2] = hslOf(b), d = Math.abs(h - h2); return Math.min(d, 360 - d) >= 14 || Math.abs(l - l2) >= 0.25; };
+  const differ = (a, b) => { const [h, , l] = hslOf(a), [h2, , l2] = hslOf(b), d = Math.abs(h - h2); return Math.min(d, 360 - d) >= 14 || Math.abs(l - l2) >= 0.25; };
   const colors = [];
   for (const color of [brand, ...vivid.filter(f => f !== brand && f.color !== ground)].map(f => readable(f.color, base)))
-    if (colors.length < MOST && colors.every(c => apart(c, color))) colors.push(color);
-  for (const color of PALETTE) if (colors.length < LEAST && colors.every(c => apart(c, color))) colors.push(color);
+    if (colors.length < MOST && colors.every(c => differ(c, color))) colors.push(color);
+  for (const color of PALETTE) if (colors.length < LEAST && colors.every(c => differ(c, color))) colors.push(color);
   return { accent: brand.color, ground, colors };
 }
 
@@ -94,9 +115,16 @@ export function themeWith(theme, { accent, ground }) {
   return { ...theme, background: tinted(theme.background), selection: tinted(theme.selection), cursor: colors.accent, colors };
 }
 
-/** The worktrees' colors: the ones from the settings, if they are any good, or BranchCanopy's. All of them can be read in the theme. */
+/** The worktrees' colors: the ones from the settings, if they are any good, or the theme's own. All of them can be read in the theme, and none can be taken for the color of an action. */
 export function worktreeColors(settings) {
-  const own = Array.isArray(settings?.palette?.colors) ? settings.palette.colors.filter(isColor) : [], { ground } = themeOf(settings);
-  return (own.length ? own : PALETTE).map(color => seen.get(color + ground) ?? seen.set(color + ground, readable(color, ground)).get(color + ground));
+  const own = Array.isArray(settings?.palette?.colors) ? settings.palette.colors.filter(isColor) : [], { ground, actions, worktrees } = themeOf(settings);
+  if (!own.length) return worktrees;
+  const accent = isColor(settings.palette.accent ?? "") ? settings.palette.accent : null, key = [ground, accent, ...own].join();
+  if (!seen.has(key)) {
+    const taken = Object.values(accent ? { ...actions, accent: readable(accent, ground) } : actions), out = []; // your main color is the color of the buttons
+    for (const color of own) out.push(clearOf(readable(color, ground), taken, out, ground));
+    seen.set(key, out);
+  }
+  return seen.get(key);
 }
 const seen = new Map(); // this is asked for every card at every redraw
