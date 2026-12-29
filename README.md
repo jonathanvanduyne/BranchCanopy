@@ -1,4 +1,4 @@
-# BranchCanopy
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="brand/logo/BranchCanopy-on-dark.svg"><img src="brand/logo/BranchCanopy.svg" height="72" alt="BranchCanopy"></picture></h1>
 
 **Many branches under one roof.**
 
@@ -303,9 +303,11 @@ Still stuck? Open an issue, with what `Copy` gives you in the `Errors` tab. Read
 
 Tests: `python3 tests/run.py` and, with Node 22 or later, `node --test tests/*.mjs`. Some need Herdr, and are skipped without it: `python3 tests/get_herdr.py <folder>` downloads it without installing it, and prints the variables to set. GitHub runs all of them on the three systems for every change, and once a week with the newest Herdr.
 
+How it speaks, what its colors mean and where new code goes is in the [brand guide](brand/README.md). Sizes and components are in the [design system](design/README.md).
+
 Two rules that the tests check:
 
-- **Colors have names.** The themes' are in `theme.json`, `theme.light.json` and `theme.dark.json`, every other one in `mod/colors.js`.
+- **Colors and sizes have names.** The themes' colors are in `theme.json`, `theme.light.json` and `theme.dark.json`, every other one in `mod/colors.js`, and the sizes in `mod/sizes.js`.
 - **What differs between systems is in one place**, `mod/system.py`. Only a few `.js` files may ask which system it is: see `tests/test_guard.py`.
 
 ## License
