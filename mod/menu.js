@@ -6,7 +6,8 @@ import { checking, closeOverlay, notify, props, setShared } from "herdr";
 import { dot } from "./chip.js";
 import { choices } from "./choices.js";
 import { INK, TINT } from "./colors.js";
-import { colorOf, hold, hostName, openStack, openTests, openUrl, prOf, prefers, press, stackOf, testsOf, ticketOf, ticketUrl, trackerName, worktrees, zoomed } from "./data.js";
+import { colorOf, hold, hostName, openNotes, openStack, openTests, openUrl, prOf, prefers, press, stackOf, testsOf, ticketOf, ticketUrl, trackerName, worktrees, zoomed } from "./data.js";
+import { noteLines } from "./notes.js";
 import { legible } from "./palette.js";
 import { tile } from "./row.js";
 import { ROUND, TEXT } from "./sizes.js";
@@ -19,7 +20,7 @@ const OUT = 160; // how long it takes to go
 /** What a worktree's menu is made from. */
 export function about(w) {
   const pr = prOf(w), s = stackOf(w), keys = [...new Set([...(w.tickets ?? []), ...(pr?.tickets ?? [])])];
-  return { on: prefers("card_icons"), tickets: keys.map(k => [k, ticketOf(k)]), pr, stack: s && stackState(s, stackTab(w)), tests: testsOf(w), stamp: w.stamp, tracker: trackerName(), host: hostName(w.repo), ticketUrl };
+  return { on: prefers("card_icons"), tickets: keys.map(k => [k, ticketOf(k)]), pr, stack: s && stackState(s, stackTab(w)), tests: testsOf(w), stamp: w.stamp, notes: noteLines(w), tracker: trackerName(), host: hostName(w.repo), ticketUrl };
 }
 
 export class Menu {
@@ -47,6 +48,7 @@ export class Menu {
     const w = this.w;
     if (!w || !row) return;
     if (row.id === "stack") return this.close(cx, () => openStack(w));
+    if (row.id === "notes") return this.close(cx, () => openNotes(w));
     if (row.id === "tests") return this.close(cx, () => openTests(w));
     if (row.url) openUrl(cx, row.url);
     if (row.id === "hold") { hold(w); notify({ title: `${w.branch ?? "The worktree"} is on hold`, body: "Find it under On hold, at the top right.", level: "info", timeout: 5000 }); }

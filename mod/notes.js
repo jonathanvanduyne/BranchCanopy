@@ -13,14 +13,15 @@ const HEADER = 49 /* layout.json's strip */, HEIGHT = 300, SPARE = 20 /* of the 
 const COLORS = Object.keys(PAPER);
 const notesOf = path => shared("canopy.notes")?.[path] ?? [];
 
-/** The papers that hang into a worktree's card: one for each note, or a pale pad on the selected card, to write the first one. */
-export function noteTabs(w, selected, t) {
-  const notes = prefers("notes") ? notesOf(w.path) : [], color = colorOf(w);
-  if (!notes.length && !(selected && prefers("notes"))) return null;
-  const ends = notes.length ? notes.slice(0, SHOWN).map(n => PAPER[n.color] ?? PAPER.sun) : [t.dim, t.dim], first = notes.map(n => n.text.trim().split("\n")[0]).filter(Boolean).slice(0, SHOWN);
+/** The first line of each of a worktree's notes, or null when you don't use notes. */
+export const noteLines = w => prefers("notes") ? notesOf(w.path).map(n => n.text.trim().split("\n")[0]) : null;
+/** The papers that hang into a worktree's card, one for each note. Without any there is nothing: the first one is written from the menu on the card. */
+export function noteTabs(w) {
+  const lines = noteLines(w), color = colorOf(w);
+  if (!lines?.length) return null;
   return press(h_flex().id(`notes-${w.path}`).flex_none().h_full().px(4).gap(2).items_start().hover(s => s.bg(color + TINT.medium))
-    .tooltip(notes.length ? [`${notes.length} sticky ${notes.length === 1 ? "note" : "notes"}`, ...first.map(l => `• ${l.slice(0, 60)}`)].join("\n") : "Stick a note on this worktree"), (_e, cx) => { cx.stop_propagation(); openNotes(w); })
-    .children(ends.map((paper, i) => div().w(8).h(i % 2 ? 11 : 14).rounded_b(ROUND.hair).bg(paper).opacity(notes.length ? 1 : 0.45)));
+    .tooltip([`${lines.length} sticky ${lines.length === 1 ? "note" : "notes"}`, ...lines.filter(Boolean).slice(0, SHOWN).map(l => `• ${l.slice(0, 60)}`)].join("\n")), (_e, cx) => { cx.stop_propagation(); openNotes(w); })
+    .children(notesOf(w.path).slice(0, SHOWN).map((n, i) => div().w(8).h(i % 2 ? 11 : 14).rounded_b(ROUND.hair).bg(PAPER[n.color] ?? PAPER.sun)));
 }
 /** How much room they take on a card. */
 export const noteRoom = w => prefers("notes") ? Math.min(SHOWN, notesOf(w.path).length) * 10 + (notesOf(w.path).length ? 12 : 0) : 0;

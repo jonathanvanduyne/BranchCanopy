@@ -69,3 +69,21 @@ test("the dots on a card are a line while their menu is open, and dots again how
   s.menuOf = ROOT; state.shared.set("canopy.menu", { path: ROOT, at: Date.now() }); s.menus(cx); state.shared.set("canopy.menu", null); s.menus(cx);
   assert.equal(wide(), false);
 });
+test("a card shows its sticky notes, and nothing where there are none, also when it is selected", async () => {
+  const { noteTabs, noteRoom } = await import("../mod/notes.js"), w = { path: ROOT, repo: "/shop", branch: "a" };
+  viewer();
+  assert.equal(noteTabs(w), null); assert.equal(noteRoom(w), 0);
+  state.shared.set("canopy.notes", { [ROOT]: [{ id: "1", color: "sun", text: "Try 0" }, { id: "2", color: "sky", text: "" }] });
+  assert.match(noteTabs(w).html(), /title="2 sticky notes\n• Try 0"/);
+  state.shared.set("canopy.config", { notes: false });
+  assert.equal(noteTabs(w), null);
+});
+test("the menu on a card opens the notes, by its number too", async () => {
+  const { Menu } = await import("../mod/menu.js");
+  viewer();
+  state.shared.set("canopy.local", { repos: [{ path: "/shop", name: "shop", host: "github", worktrees: [{ path: ROOT, branch: "a", tickets: [] }] }] });
+  state.props = { path: ROOT, overlay: "1" }; state.overlays = [];
+  const m = new Menu(); m.init(null, cx); m.render();
+  m.key({ key: String(m.rows.findIndex(r => r.id === "notes") + 1) }, cx);
+  assert.deepEqual(state.overlays.map(o => o.props), [{ part: "notes", path: ROOT }]);
+});

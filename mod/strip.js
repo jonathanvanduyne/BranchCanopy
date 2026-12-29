@@ -297,7 +297,7 @@ export class Strip {
 
   /** One row: the branch name as a badge in the worktree's color, with the dots that open its menu, then its uncommitted files. */
   card(w, x, width, selected, t) {
-    const color = colorOf(w), owner = ownerOf(w), tickets = w.tickets ?? [], pr = prOf(w), has = openOn(pr, tickets, t), notes = noteTabs(w, selected, t), space = spaceOf(w), status = STATUS[space?.status];
+    const color = colorOf(w), owner = ownerOf(w), tickets = w.tickets ?? [], pr = prOf(w), has = openOn(pr, tickets, t), notes = noteTabs(w), space = spaceOf(w), status = STATUS[space?.status];
     const now = busy() ? job() : null, mine = Boolean(now) && (now.path === w.path || (now.kind === "create" && now.repo === w.repo && now.branch === w.branch)), alert = has.count > 0 || status === "blocked";
     const doing = mine ? (now.kind === "remove" ? "Removing" : "Opening") : status === "working" ? `${agentName()} is working` : null;
     const about = [w.branch, owner && `${owner}'s work, here for your review`, ...tickets.map(k => ticketOf(k)?.summary), pr && `#${pr.number} ${stateOf(pr)[0]}`, w.path, has.words, doing, status === "blocked" ? `${agentName()} is asking you something` : null].filter(Boolean).join("\n");

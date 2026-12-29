@@ -1,6 +1,6 @@
 # Third-party work
 
-The hand, the lock and the closed eye in `mod/` are from [Lucide](https://lucide.dev), like the icons of the Herdr app and those in `design/herdr-icons.json`. The lock comes from Feather, by way of Lucide.
+The hand, the lock, the closed eye and the sticky note in `mod/` are from [Lucide](https://lucide.dev), like the icons of the Herdr app and those in `design/herdr-icons.json`. The lock comes from Feather, by way of Lucide.
 
 `mod/github.svg` is GitHub's mark, as [Simple Icons](https://simpleicons.org) has it (CC0). It is a trademark of GitHub, Inc., and is only used on the button that opens GitHub.
 

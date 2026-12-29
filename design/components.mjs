@@ -22,6 +22,7 @@ function sample(settings) {
     "canopy.config": { repos: ["/shop"], tickets: "jira", jira: { site: "https://example.atlassian.net" }, ...settings }, "canopy.local": { repos: [{ path: "/shop", name: "shop", default: "main", host: "github", worktrees }] },
     "canopy.remote": { prs: [{ number: 41, title: "One menu", url: "https://example.com", repo: "/shop", branch: "AB-12-one-menu", base: "main", labels: [], needs: [], unresolved: [], tickets: [], checks: {}, reviewers: [], threads: {}, mine: true, conflict: true }], reviews: [{ repo: "/shop", branch: "a", author: "ann" }] },
     "canopy.colors": Object.fromEntries(worktrees.map((w, i) => [w.path, i])), "canopy.aside": { "/shop/AB-9-old-export": { branch: "AB-9-old-export", aside: true } }, "canopy.tickets": { "AB-12": { status: "In progress", summary: "One menu for every document", needs: [] } },
+    "canopy.notes": { "/shop/AB-12-one-menu": [{ id: "1", color: "sun", text: "Try it with 0 accounts" }, { id: "2", color: "sky", text: "Ask Ann" }] },
     "canopy.stacks": { stacks: { "/shop/AB-12-one-menu": { set: true, running: true, url: "http://localhost:4100" } } }, "canopy.tests": { "/shop/AB-12-one-menu": { state: "passed", passed: 24, failed: 0, failures: [], ran: [] } },
   }));
   state.spaces = [{ id: "1", name: "AB-12", folder: "/shop/AB-12-one-menu", active: true, tabs: [] }];
@@ -48,7 +49,7 @@ const PARTS = (t, color) => {
     ["Notices", "notice.js", "Looking, empty, wrong, locked", stack(looking("Reading the ticket…", t), nothing("Nobody waits for your review", t), wrong("GitHub didn't answer. Try it again.", t), locked(t))],
     ["Timeline", "steps.js", "What takes more than a moment", steps(job, t)],
     ["Dialog", "dialog.js", "In the color of the worktree it is about", sheet({ close: none }, { id: "x", mark: "mods/canopy/flask.svg", title: "Tests", w: { branch: "AB-12-one-menu" }, color, rows: text("What it is about", t.muted), foot: h_flex().justify_end().child(button("y", "Cancel", "quiet", t, none)).child(button("z", "Run tests", "main", t, none)) }, t)],
-    ["Menu", "menu.js", "Drops out from under the header", div().relative().h(380).overflow_hidden().child(div().absolute().left(0).right(0).top(-49).h(440).child(part({ part: "menu", path: "/shop/AB-12-one-menu", x: 0 }, m => { m.down = true; m.shown = 9; m.at = 1; })))],
+    ["Menu", "menu.js", "Drops out from under the header", div().relative().h(440).overflow_hidden().child(div().absolute().left(0).right(0).top(-49).h(500).child(part({ part: "menu", path: "/shop/AB-12-one-menu", x: 0 }, m => { m.down = true; m.shown = 9; m.at = 1; })))],
   ];
 };
 

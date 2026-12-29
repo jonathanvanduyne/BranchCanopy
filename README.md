@@ -89,10 +89,11 @@ Every frame has the color of the worktree you are in. The green, red, amber, yel
 
 ### The cards
 
-Click one to go there. On it are the ends of its sticky notes, and three dots for everything else:
+Click one to go there. On it are the ends of its sticky notes, if it has any, and three dots for everything else:
 
 - **Open its ticket** or **its pull request** in the browser
 - **Run the app** and **run the tests**
+- **Write a sticky note**, or see those that are there
 - **Move to On hold**: clears its card away until you need it again
 
 The arrows and `Enter` work in that menu, and so do the numbers. What is in it is your choice, in the settings under **Look**.
@@ -181,7 +182,7 @@ The clock above the chat has two lists:
 
 ### Sticky notes
 
-Click the papers on a card and the drawer comes down. Peel one off the pad, write, and throw it away when it's done, or hand it to the AI tool as a task. Notes stay on your computer.
+Choose `Write a sticky note` in the menu on a card, and the drawer comes down. Peel one off the pad, write, and throw it away when it's done, or hand it to the AI tool as a task. What you write hangs on the card, beside the branch's name: click it to open the drawer again. Notes stay on your computer.
 
 ### Worktrees from tickets
 

@@ -12,6 +12,14 @@ test("the menu has what there is, and On hold always", () => {
   assert.deepEqual(ids({ tickets: [["AB-1", null], ["AB-2", null]], pr, stack: ["Stopped", "neutral"] }), ["ticket-AB-1", "ticket-AB-2", "pull", "stack", "tests", "hold"]);
   assert.deepEqual(ids({ on: [], tickets: [["AB-1", null]], pr }), ["hold"]);
 });
+test("sticky notes are written from the menu, and it tells what the first one says", () => {
+  assert.deepEqual(ids({ notes: null }), ["tests", "hold"]); // turned off in the settings
+  const row = notes => { const c = choices({ ...all, notes }).find(c => c.id === "notes"); return [c.title, c.about]; };
+  assert.deepEqual(ids({ notes: [] }), ["tests", "notes", "hold"]);
+  assert.equal(row([])[0], "Write a sticky note");
+  assert.deepEqual(row(["try 0 accounts"]), ["See the sticky note", "try 0 accounts"]);
+  assert.deepEqual(row(["", "ask Ann"]), ["See the 2 sticky notes", "ask Ann"]);
+});
 test("it says in words what a row does and how things stand", () => {
   const [ticket, pull, stack, tests] = choices({ ...all, tickets: [["AB-1", { status: "In Progress", summary: "Sort" }]], pr, stack: ["Running", "positive"], tests: { state: "failed", failed: 3, passed: 1, stamp: "a" }, stamp: "a", ticketUrl: k => `t/${k}` });
   assert.deepEqual([ticket.title, ticket.about, ticket.url], ["Open AB-1 in Jira", "In Progress  ·  Sort", "t/AB-1"]);
