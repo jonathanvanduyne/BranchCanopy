@@ -10,6 +10,7 @@ import { EYE, agentName, agentOf, argv, busy, frameColor, icon, nothingYet, open
 import { legible } from "./palette.js";
 import { homeSpace } from "./home.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
+import { CORNER, Drag, corner, cornerNow } from "./seam.js";
 import { theme } from "./theme.js";
 
 const WORDS = { working: "Working", blocked: "Needs you", done: "Done" };
@@ -22,6 +23,7 @@ function startAgent(space) {
 }
 
 export class Chat {
+  drag = new Drag(["columns", "rows"]);
   init(_props, cx) {
     if (checking()) return;
     this.closing = new Set(); // tabs whose programs are being ended
@@ -82,7 +84,8 @@ export class Chat {
     const roomy = (this.width ?? 600) - 260 >= (space?.tabs.length ?? 0) * 105; // else the buttons keep to their icons, so that the tabs can be read
     const button = (id, label, name, color, tip, fn) => press(h_flex().id(id).flex_none().h(28).px(10).gap(6).items_center().rounded(ROUND.control).bg(color + TINT.soft).border_1().border_color(color + TINT.line)
       .text_size(TEXT.body).font_medium().text_color(legible(color, t, color + TINT.medium)).hover(s => s.bg(color + TINT.medium)).tooltip(tip).child(icon("plus", 12, color)).child(icon(name, 13, color)).when(roomy, el => el.child(label)), fn);
-    return h_flex().id("canopy-chat").size_full().px(8).gap(12).items_center().border_t(2).border_l(2).border_r(2).rounded_tl(ROUND.card).rounded_tr(ROUND.card).border_color(frameColor(t)).overflow_hidden().opacity(busy() ? 0.45 : 1)
+    const at = cornerNow();
+    return h_flex().id("canopy-chat").relative().size_full().pl(at.top && !at.right ? CORNER + 6 : 8).pr(at.top && at.right ? CORNER + 6 : 8).gap(12).items_center().border_t(2).border_l(2).border_r(2).rounded_tl(ROUND.card).rounded_tr(ROUND.card).border_color(frameColor(t)).overflow_hidden().opacity(busy() ? 0.45 : 1)
       .on_size_change((size, cx) => { this.width = zoomed(size).w; cx.notify(); })
       .child(h_flex().flex_1().min_w(0).gap(6).overflow_hidden().children((space?.tabs ?? []).map(tab => this.tab(tab, space, live.find(a => a.tab === tab.id), t)))
         .when(!space, el => el.child(div().px(6).min_w(0).truncate().text_size(TEXT.body).text_color(t.muted).child(shared("canopy.config")?.repos?.length ? `Choose a card at the top to chat with ${agentName()}` : nothingYet()))))
@@ -94,6 +97,7 @@ export class Chat {
         .child(button("chat-new-terminal", "Terminal", "icons/shell.svg", INK.shell, "New plain terminal in this worktree", () => {
           const folder = w?.path;
           run("tab.new", { space: space.id, ...(folder ? { folder } : {}), focus: true });
-        }))));
+        }))))
+      .when(at.top, el => el.child(corner(this.drag, at, t)));
   }
 }

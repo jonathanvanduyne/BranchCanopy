@@ -43,6 +43,28 @@ class Install(unittest.TestCase):
         layout = json.loads((self.app / "layouts" / "BranchCanopy.json").read_text(encoding="utf-8"))
         self.assertEqual((self.app / layout["preview"]).read_bytes(), (HERE / "layout.svg").read_bytes())
 
+    def test_an_update_keeps_the_order_and_the_sizes_of_the_islands(self):
+        file, ids = self.app / "layouts" / "BranchCanopy.json", lambda node: [c["id"] for c in node["children"]]
+        self.assertEqual(install.as_arranged(b"{}", file), b"{}")  # the first time
+        file.parent.mkdir(parents=True, exist_ok=True)
+        layout = json.loads((HERE / "layout.json").read_text(encoding="utf-8"))
+        islands = next(c for c in layout["children"] if c["id"] == "islands")
+        islands["children"].reverse()
+        for side in islands["children"]:
+            if side["id"] != "seam-columns":
+                side["children"].reverse()
+        islands["children"][-1]["size"] = {"weight": 1.5}
+        file.write_text(json.dumps(layout), encoding="utf-8")
+        got = json.loads(install.as_arranged((HERE / "layout.json").read_bytes(), file))
+        self.assertEqual(got, layout)
+        islands["children"] = [c for c in islands["children"] if c["id"] != "seam-columns"]  # as it was before there were these lines
+        file.write_text(json.dumps(layout), encoding="utf-8")
+        got = next(c for c in json.loads(install.as_arranged((HERE / "layout.json").read_bytes(), file))["children"] if c["id"] == "islands")
+        self.assertEqual(ids(got), ["right-side", "seam-columns", "left-side"])
+        for broken in ("[]", "{", '{"id": "root", "children": [3]}', '{"id": "islands", "children": "x"}'):
+            file.write_text(broken)
+            self.assertEqual(install.as_arranged((HERE / "layout.json").read_bytes(), file), (HERE / "layout.json").read_bytes(), broken)
+
     def test_a_layout_with_the_old_name_is_renamed_with_your_sizes(self):
         layouts = self.app / "layouts"
         (layouts / ".state").mkdir(parents=True)
