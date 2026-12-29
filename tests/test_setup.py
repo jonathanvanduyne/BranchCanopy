@@ -93,6 +93,22 @@ class Setup(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 setup.change({}, key, value)
 
+    def test_a_palette_comes_and_goes(self):
+        mine = {"name": "colors.css", "accent": "#0B5FFF", "ground": None, "colors": ["#0B5FFF"]}
+        cfg = setup.change({"repos": []}, "palette", mine)
+        self.assertEqual(cfg["palette"], mine)
+        self.assertEqual(setup.change(cfg, "palette", None), {"repos": []})
+        for bad in ({}, {**mine, "accent": "red"}, {**mine, "ground": "#12"}, {**mine, "colors": []}, "#0B5FFF"):
+            with self.assertRaises(SystemExit):
+                setup.change({}, "palette", bad)
+
+    def test_preferences_take_only_what_they_can_be(self):
+        for key, value in (("notes", False), ("code_size", 14), ("card_icons", []), ("card_icons", ["stack", "tests"])):
+            self.assertEqual(setup.change({"a": 1}, key, value), {"a": 1, key: value})
+        for key, value in (("notes", "no"), ("notify_bots", 1), ("code_size", True), ("code_size", 40), ("card_icons", ["boat"]), ("card_icons", "stack")):
+            with self.assertRaises(SystemExit):
+                setup.change({}, key, value)
+
     def test_writing_keeps_what_canopy_does_not_know(self):
         path = self.dir + "/canopy.json"
         Path(path).write_text('{"repos": ["é"], "mine": 1}', encoding="utf-8")

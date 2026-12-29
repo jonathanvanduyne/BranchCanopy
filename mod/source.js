@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, notify, setShared } from "herdr";
 import { TINT } from "./colors.js";
-import { MARK, agentName, current, icon, nothingYet, press, prOf, script } from "./data.js";
+import { MARK, agentName, current, icon, nothingYet, press, prOf, report, script } from "./data.js";
 import { git } from "./git.js";
 import { parts } from "./pulls.js";
 import { branchTool, fixConflicts, openPr } from "./work.js";
@@ -49,7 +49,7 @@ export class Source {
       catch (e) { note = { text: String(e.message ?? e), bad: true }; }
       this.doing = null;
       if (this.explorer.folder === folder) this.note = typeof note === "string" ? { text: note } : note ?? null;
-      else if (note?.bad) notify({ title: `Couldn't ${what} in ${d.branch ?? "the other worktree"}`, body: note.text, level: "error", timeout: 12000 });
+      if (note?.bad) report(`Couldn't ${what}`, note.text, { path: d.root, branch: d.branch });
       this.explorer.repo.now();
       cx.notify();
     });

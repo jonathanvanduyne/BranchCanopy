@@ -1,17 +1,20 @@
-// The code island's right half: the picked file, open for editing, or its diff against the last commit.
+// The code island's right half: the picked file, open for editing, its diff against the last commit, or its history.
 import { div } from "gpui-kit";
 import { Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
-import { checking, readTextFile, setShared, shared, theme, window, writeTextFile } from "herdr";
+import { checking, notify, readTextFile, setShared, shared, theme, window, writeTextFile } from "herdr";
 import { INK, RAINBOW, TINT } from "./colors.js";
-import { MARK, chip, current, drafts, frameColor, icon, keepDraft, mono, onMac, openFile, openSetup, opened, press, tool } from "./data.js";
+import { MARK, ago, chip, current, drafts, frameColor, icon, keepDraft, mono, onMac, openFile, openSetup, openUrl, opened, prefers, press, report, setupColor, tool } from "./data.js";
 import { CodeEditor } from "./editor.js";
 import { git } from "./git.js";
 import { indentOf, stepOf } from "./indent.js";
-import { diffRows } from "./parse.js";
+import { LOG, diffRows, parseBlame, parseLog } from "./parse.js";
 import { progress, ready, steps } from "./start.js";
 import { colors, firstLineOf, highlightJob, highlightStep, langOf, renderLine } from "./syntax.js";
 
-const MAX_CHARS = 400000, MAX_ROWS = 4000;
+const MAX_CHARS = 400000, MAX_ROWS = 4000, MAX_COMMITS = 300;
+/** "3d ago", and the date of what is older than a month. */
+const when = at => Date.now() - at > 30 * 86400000 ? new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : ago(at) === "now" ? "just now" : `${ago(at)} ago`;
+
 export class Viewer {
   init(_props, cx) {
     this.list = VirtualListScrollHandle.new();
@@ -21,6 +24,7 @@ export class Viewer {
     if (checking()) return;
     cx.timer.every(200, cx => { this.sync(cx); this.check(cx); if (this.unkept && Date.now() - this.unkept > 800) this.keep(); });
     cx.timer.every(40, cx => this.editor.follow(cx));
+    cx.timer.every(400, cx => this.blame(cx));
   }
 
   get open() { const repo = shared("canopy.git"); return repo ? opened(repo.root) : null; }
@@ -50,11 +54,12 @@ export class Viewer {
     const moved = key !== this.key, jump = open && open.at !== this.at;
     if (moved) this.leave();
     this.key = key; this.at = open?.at; this.stamp = repo?.stamp;
-    if (moved) { this.rows = this.spans = this.text = null; this.list.scroll_to_item(0); this.note = open ? "Loading…" : null; }
+    if (moved) { this.rows = this.spans = this.text = this.past = this.commit = null; this.list.scroll_to_item(0); this.note = open ? "Loading…" : null; }
     if (!open) { cx.notify(); return; }
     cx.spawn(async cx => {
       try {
         if (open.mode === "diff") await this.diff(repo, open, key, cx);
+        else if (open.mode === "history") await this.history(repo, open, key, cx);
         else await this.file(repo, open, key, jump ? open.line : null, cx);
       } catch (e) { if (this.key === key) { this.leave(); this.rows = null; this.note = String(e.message ?? e); } }
       cx.notify();
@@ -72,7 +77,7 @@ export class Viewer {
     this.keep();
     this.places.set(this.full, { x: this.editor.x, y: this.editor.y });
     this.editor.close();
-    this.full = this.outside = this.failed = null;
+    this.full = this.outside = this.failed = this.author = null;
   }
 
   async file(repo, open, key, line, cx) {
@@ -184,10 +189,90 @@ export class Viewer {
     });
   }
 
-  size() { return shared("canopy.config")?.code_size ?? 11; }
+  /** The file's commits, newest first. One is opened at once if the line at the bottom of the file led here. */
+  async history(repo, open, key, cx) {
+    const r = await git(repo.root, [...LOG, `--max-count=${MAX_COMMITS}`, "--", open.path]);
+    if (this.key !== key) return;
+    const past = r.code === 0 ? parseLog(r.stdout) : [];
+    if (!past.length) throw new Error("No history yet: this file was never committed");
+    this.past = past; this.note = null;
+    const wanted = this.wanted && past.find(c => c.sha === this.wanted);
+    this.wanted = null;
+    if (wanted) this.look(wanted, cx);
+  }
+  /** Opens one of these commits: what it changed in this file. */
+  look(commit, cx) {
+    const { root } = shared("canopy.git"), before = this.past[this.past.indexOf(commit) + 1]?.path; // it may have had another name
+    this.commit = commit; this.rows = null; this.said = "Loading…"; this.list.scroll_to_item(0);
+    cx.spawn(async cx => {
+      const r = await git(root, ["show", "--format=", "--no-ext-diff", "--no-textconv", "--no-color", "-M", commit.sha, "--", ...new Set([commit.path, before].filter(Boolean))]);
+      if (this.commit !== commit) return;
+      const lines = r.stdout.split("\n"), at = lines.findIndex(l => l.startsWith("@@"));
+      this.said = at < 0 ? r.code !== 0 ? r.stderr.trim() : /^rename /m.test(r.stdout) ? "This commit only renamed the file" : "Nothing to show as text" : null;
+      if (at >= 0) this.show(diffRows(lines.slice(at, at + MAX_ROWS)), langOf(commit.path, firstLineOf(lines)), cx);
+      cx.notify();
+    });
+  }
+  /** Opens the pull request that brought a commit in. */
+  pull(commit, cx) {
+    if (this.asking) return;
+    this.asking = true;
+    cx.spawn(async cx => {
+      try {
+        const { url } = await tool("history.py", ["pull", shared("canopy.git").root, commit.sha], 60000);
+        if (url) openUrl(cx, url); else notify({ title: "No pull request found", body: "This commit came in without one, or its code host isn't known.", timeout: 6000 });
+      } catch (e) { report("The pull request couldn't be found", e, current()); }
+      this.asking = false; cx.notify();
+    });
+  }
+
+  /** Who last changed the line that the cursor is on. Asked for once the cursor rests; edits that aren't saved would shift the lines. */
+  async blame(cx) {
+    const { full, stamp } = this, path = this.open?.path;
+    if (!full || !path || this.blaming || this.locked || !this.editor.code || window()?.active === false) return;
+    const line = this.unsaved ? 0 : this.editor.row, key = [full, stamp, line].join("\0");
+    if (key === this.blamed) return;
+    if (key !== this.resting) { this.resting = key; return; }
+    this.blamed = key; this.blaming = true;
+    const r = line ? await git(shared("canopy.git").root, ["blame", "--porcelain", "--no-textconv", "-L", `${line},${line}`, "--", path]).catch(() => null) : null;
+    this.blaming = false;
+    if (this.full === full) { this.author = r?.code === 0 ? parseBlame(r.stdout) : null; cx.notify(); }
+  }
+
+  /** The quiet line under a file. Always there, so that the text doesn't jump. */
+  byline(open, root, t) {
+    const a = this.author, row = h_flex().id("viewer-blame").flex_none().h(24).px(14).gap(6).items_center().border_t(1).border_color(t.input).text_size(11).text_color(t.dim);
+    if (!a) return row;
+    return press(row.hover(s => s.text_color(t.muted)).tooltip("Who last changed this line. Click to see that change."), () => { this.wanted = a.sha; openFile(root, open.path, "history"); })
+      .child(icon("clock", 11, t.dim)).child(div().flex_none().child(`${a.who}, ${when(a.at)}`)).child(div().min_w(0).truncate().child(`·  ${a.text}`));
+  }
+
+  /** The list of commits, or the one that was opened. */
+  commits(t) {
+    const row = 44, list = this.past;
+    if (this.commit) {
+      const c = this.commit;
+      return v_flex().flex_1().min_h(0)
+        .child(h_flex().flex_none().h(row).pl(8).pr(10).gap(8).items_center().border_b(1).border_color(t.input)
+          .child(press(h_flex().id("history-back").flex_none().size(26).items_center().justify_center().rounded(6).hover(s => s.bg(t.hover)).tooltip("All changes to this file").child(icon("chevron-left", 14, t.muted)), () => { this.commit = null; this.rows = null; this.list.scroll_to_item(0); }))
+          .child(v_flex().flex_1().min_w(0).child(div().truncate().text_size(12.5).child(c.text)).child(div().truncate().text_size(11).text_color(t.dim).child(`${c.who}, ${when(c.at)}  ·  ${c.sha.slice(0, 7)}`)))
+          .child(press(h_flex().id("history-pull").flex_none().h(24).px(9).gap(6).items_center().rounded(6).text_size(11.5).bg(t.raised).hover(s => s.bg(t.hover)).tooltip("Opens the pull request that brought this in").child(this.asking ? icon("spinner", 12, t.dim).spin(900) : icon("git-branch", 12, INK.pull)).child("Pull request"), (_e, cx) => this.pull(c, cx))))
+        .child(this.rows ? this.lines(t) : this.empty(t, this.said, c.path));
+    }
+    return div().flex_1().min_h(0).relative()
+      .child(v_virtual_list("viewer-past", list.length, row, i => list[i].sha, range => list.slice(range.start, range.end).map(c =>
+        h_flex().w_full().h(row).px(14).gap(10).items_center().cursor_pointer().hover(s => s.bg(t.hover))
+          .child(div().w(7).h(7).flex_none().rounded(4).bg(INK.pull))
+          .child(v_flex().flex_1().min_w(0).child(div().truncate().text_size(12.5).child(c.text)).child(div().truncate().text_size(11).text_color(t.dim).child(c.who)))
+          .child(div().flex_none().text_size(11).text_color(t.dim).child(when(c.at)))))
+        .on_item_click((sha, cx) => { const c = this.past?.find(c => c.sha === sha); if (c) this.look(c, cx); }).size_full().track_scroll(this.list))
+      .child(Scrollbar.vertical("viewer-past").viewport_from_layout().absolute().inset_0());
+  }
+
+  size() { return prefers("code_size"); }
 
   lines(t) {
-    const size = this.size(), row = Math.ceil(size * 1.5), char = size * 0.64, rows = this.rows, c = colors(t), rainbow = shared("canopy.config")?.indent_rainbow !== false;
+    const size = this.size(), row = Math.ceil(size * 1.5), char = size * 0.64, rows = this.rows, c = colors(t), rainbow = prefers("indent_rainbow");
     const before = num => num * 2 + 22, digits = String(rows.reduce((n, r) => Math.max(n, r.now ?? 0, r.old ?? 0), 0)).length, num = Math.ceil(digits * char) + 10;
     const number = n => div().flex_none().w(num).pr(6).text_right().text_color(t.dim).child(n === undefined ? "" : String(n));
     const code = (text, spans) => {
@@ -222,7 +307,7 @@ export class Viewer {
       .when(all.at(-1).state !== "done", el => el.child(link("guide-tickets", "Connect your tickets (optional)")));
     const mark = s => s.state === "done" ? h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(11).bg(t.done + TINT.soft).child(icon("check", 13, t.done))
       : s.state === "checking" && !this.unsure ? h_flex().flex_none().w(22).h(22).items_center().justify_center().child(icon("spinner", 13, t.dim).spin(900))
-      : h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(11).bg(INK.setup + TINT.soft).text_size(12).font_semibold().text_color(INK.setup).child(String(all.indexOf(s) + 1));
+      : h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(11).bg(setupColor(t) + TINT.soft).text_size(12).font_semibold().text_color(setupColor(t)).child(String(all.indexOf(s) + 1));
     return v_flex().id("guide").flex_1().min_h(0).overflow_y_scroll().items_center().justify_center().p(24)
       .child(v_flex().w_full().max_w(400).gap(18)
         .child(v_flex().gap(4).child(div().text_size(16).font_semibold().child("Get started"))
@@ -252,9 +337,10 @@ export class Viewer {
         .when(Boolean(f?.add), el => el.child(chip(`+${f.add}`, t.done, t))).when(Boolean(f?.del), el => el.child(chip(`−${f.del}`, t.blocked, t)))
         .when(this.unsaved, el => el.child(press(h_flex().id("viewer-save").flex_none().h(24).px(8).gap(6).items_center().rounded(6).text_size(11.5).bg(t.solid).text_color(t.solid_foreground).hover(s => s.opacity(0.85))
           .tooltip("Save this file").child(this.saving ? "Saving…" : "Save").child(div().opacity(0.7).child(onMac() ? "⌘S" : "Ctrl+S")), (_e, cx) => this.save(cx))))
-        .when(Boolean(f) || open.mode === "diff", el => el.child(h_flex().flex_none().p(2).gap(2).rounded(7).bg(t.canvas).child(mode("file", "File")).child(mode("diff", "Diff")))))
+        .child(h_flex().flex_none().p(2).gap(2).rounded(7).bg(t.canvas).child(mode("file", "File")).when(Boolean(f) || open.mode === "diff", el => el.child(mode("diff", "Diff"))).child(mode("history", "History"))))
       .when(Boolean(bar), el => el.child(bar))
-      .child(this.note ? this.empty(t, this.note, open.path) : this.full ? this.editor.render(t) : this.rows ? this.lines(t) : div())
+      .child(this.note ? this.empty(t, this.note, open.path) : this.full ? this.editor.render(t) : this.past ? this.commits(t) : this.rows ? this.lines(t) : div())
+      .when(Boolean(this.full) && !this.locked, el => el.child(this.byline(open, repo.root, t)))
       .when(open.mode === "diff" && this.cut && !this.note, el => el.child(div().flex_none().px(14).py(5).text_size(11.5).text_color(t.dim).child(`Only the first ${MAX_ROWS} lines are shown`)));
   }
 }

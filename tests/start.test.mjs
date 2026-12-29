@@ -1,9 +1,9 @@
 // Run: node --test tests/*.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { progress, ready, steps, trackerOf } from "../mod/start.js";
+import { progress, ready, steps, trackerOf, trackersFor } from "../mod/start.js";
 
-const claude = { claude: { installed: true, signed: true } }, on = (host, more) => ({ repos: [{ path: "/r", host }], agents: claude, ...more });
+const claude = { claude: { installed: true, signed: true } }, on = (host, more) => ({ repos: [{ path: "/r", host }], host, agents: claude, ...more });
 const states = (now, set) => steps(now, set).map(s => s.state);
 
 test("nothing is set up: the first step is the one to do", () => {
@@ -17,12 +17,18 @@ test("what isn't known yet is being checked, not missing", () => {
   assert.deepEqual(states(undefined, { repos: [] }), ["next", "checking", "later", "checking"]);
   assert.equal(ready(undefined), false);
 });
-test("the code host: every one that is used has to be signed in to", () => {
+test("the code host: the one in use has to be signed in to, the other never matters", () => {
   assert.equal(progress(on("github", { github: { signed: false } }), {}).host, false);
-  assert.equal(progress(on("github", { github: { signed: true }, azure: { acme: { ok: false } } }), {}).host, false);
+  assert.equal(progress(on("github", { github: { signed: true }, azure: { acme: { ok: false } } }), {}).host, true);
   assert.equal(progress(on("azure", { azure: { acme: { ok: true } } }), {}).host, true);
   assert.equal(progress(on("azure", { azure: { acme: { ok: null } } }), {}).host, true, "offline is nothing you have to do");
   assert.equal(progress(on(null, {}), {}).host, true, "no code host to sign in to");
+});
+test("another code host's own tickets aren't offered, unless you chose them", () => {
+  assert.deepEqual(trackersFor("github", {}), ["jira", "github", "none"]);
+  assert.deepEqual(trackersFor("azure", {}), ["jira", "azure", "none"]);
+  assert.deepEqual(trackersFor("github", { tickets: "azure" }), ["jira", "github", "azure", "none"]);
+  assert.deepEqual(trackersFor(null, {}), ["jira", "github", "azure", "none"]);
 });
 test("the AI tool: signed in, not telling, or one BranchCanopy doesn't know", () => {
   const agent = (tool, set) => progress({ repos: [], agents: { claude: tool, gemini: tool } }, set).agent;

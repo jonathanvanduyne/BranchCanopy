@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, closeOverlay, notify, panes, props, readTextFile, run, setShared, shared, spaces, terminals, theme } from "herdr";
 import { TINT } from "./colors.js";
-import { AGENTS, DATA, agentName, argv, busy, colorOf, holding, icon, job, press, programName, served, spaceOf, stackOf, tool, unsafe, warnUnsafe, worktrees } from "./data.js";
+import { AGENTS, DATA, agentName, argv, busy, colorOf, holding, icon, job, press, programName, report, served, spaceOf, stackOf, tool, unsafe, warnUnsafe, worktrees } from "./data.js";
 import { endPrograms, terminalsOf } from "./close.js";
 import { stopStack } from "./stack.js";
 
@@ -31,7 +31,7 @@ export class Jobs {
 
   fail({ argv: _prompt, ...j }, error, made = null) {
     setShared("canopy.job", { ...j, state: "failed", error, made });
-    notify({ title: `Couldn't ${j.kind} ${j.name ?? "the worktree"}`, body: error, level: "error", timeout: 15000 });
+    report(`Couldn't ${j.kind} ${j.name ?? "the worktree"}`, error, worktrees().find(w => w.path === j.path));
   }
 
   say(step) {

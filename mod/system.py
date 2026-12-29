@@ -83,6 +83,22 @@ def run(args, **more):
     return subprocess.CompletedProcess(args, p.returncode, out, err)
 
 
+def end_group(process):
+    """Ends a program started `apart`, and everything it started: asked first, then for good. False on Windows: there it is `end_tree`."""
+    if WINDOWS:
+        return False
+    import signal
+    for how, seconds in ((signal.SIGTERM, 3), (signal.SIGKILL, 3)):
+        try:
+            os.killpg(process.pid, how)
+            process.wait(seconds)
+        except (ProcessLookupError, PermissionError):
+            break
+        except subprocess.TimeoutExpired:
+            continue
+    return True
+
+
 def end_tree(process):
     """Ends a program on Windows and everything it started."""
     subprocess.run([os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe"), "/F", "/T", "/PID", str(process.pid)], stdin=subprocess.DEVNULL, capture_output=True)
@@ -331,10 +347,13 @@ def delete_rest(folder):
     import stat
     at = "\\\\?\\" + os.path.abspath(folder) if WINDOWS and os.path.splitdrive(os.path.abspath(folder))[0][1:] == ":" else folder  # else paths over 260 characters fail there
 
-    def again(remove, path, _why):
+    def again(what, path, why):
         try:
-            os.chmod(path, stat.S_IWRITE)
-            remove(path)
+            if not os.path.islink(path):  # else what it points to would change
+                os.chmod(path, stat.S_IRWXU)
+            if what not in (os.unlink, os.rmdir):
+                raise why[1]  # it couldn't look into a folder: the next round can
+            what(path)
         except FileNotFoundError:
             pass  # that one is gone, which says nothing about the others
 

@@ -60,3 +60,18 @@ export function find(paths, query, most) {
 }
 /** The folders above a path, the outermost first. */
 export const ancestors = path => path.split("/").slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join("/"));
+
+/** What git log is asked for, and its answer: a file's commits, newest first, with the name the file had in each. */
+export const LOG = ["log", "--follow", "--no-merges", "--name-only", "-z", "--format=%x1e%H%x1f%an%x1f%at%x1f%s%x1f"];
+export function parseLog(out) {
+  return out.split("\x1e").slice(1).map(entry => {
+    const [sha, who, at, text, path] = entry.split("\x1f");
+    return { sha, who, at: Number(at) * 1000, text, path: path.replace(/^[\0\n]+|[\0\n]+$/g, "").split("\0")[0] };
+  });
+}
+
+/** Who last changed the one line that git blame --porcelain was asked about, or null while the change isn't committed. */
+export function parseBlame(out) {
+  const sha = out.split(" ", 1)[0], field = name => out.match(new RegExp(`^${name} (.*)$`, "m"))?.[1] ?? "";
+  return !sha || /^0+$/.test(sha) ? null : { sha, who: field("author"), at: Number(field("author-time")) * 1000, text: field("summary") };
+}

@@ -5,7 +5,7 @@ state              prints what is set up and signed in; asks nobody but the tool
 find <path>        prints the repositories in and under a folder that aren't on the list yet; changes nothing
 add <path>…        adds the repository each folder is in
 drop <path>        takes a repository off the list; nothing on disk changes
-set <key> <json>   changes "agent", "tickets", "jira.site" or "azure.project"
+set <key> <json>   changes "agent", "host", "tickets", "jira.site" or "azure.project"
 leave <what>       signs out of claude, codex, github, jira or azure:<organization>. Accounts themselves aren't touched
 open <what>        opens a terminal window with `connect`, for one of: claude, codex, gemini, github, azure, jira
 connect <what>     for a terminal: installs the tool if you agree, then runs its own sign-in
@@ -38,6 +38,7 @@ TOOLS = {  # command: (name, ways to install it, its page)
     "gh": ("GitHub CLI", (("brew", "install", "gh"), ("winget", "install", "--id", "GitHub.cli", "-e")), "https://cli.github.com"),
 }
 AGENTS = ("claude", "codex", "gemini")
+SWITCHES = ("colored_frames", "notes", "handwriting", "indent_rainbow", "notify_claude", "notify_checks", "notify_bots", "review_bots")
 DEEP = 4  # how many folders down `find` looks: workspace/group/team/repository
 SECONDS = 8  # and for how long, should somebody choose a whole disk
 SKIP = {"node_modules", "vendor", "venv", "__pycache__", "AppData", "Library"}  # besides folders with a dot in front
@@ -133,7 +134,8 @@ def board_ok(org):
 
 def state(cfg, state_dir):
     repos = [{k: r.get(k) for k in ("path", "name", "host", "slug", "error")} for r in status.local(cfg, count=False)["repos"]]
-    needs = orgs(repos)
+    host = status.host_of(cfg, repos)
+    needs = orgs(repos) if host == "azure" else []
     if not all(system.find(n) for n in AGENTS + ("gh",)):
         widen(state_dir)
     with ThreadPoolExecutor(8) as pool:
@@ -143,7 +145,7 @@ def state(cfg, state_dir):
         saved = {o: pool.submit(has_token, o) for o in sorted({*needs, *items})}
         jira = pool.submit(jira_saved)
         done = {n: f.result() for n, f in tools.items()}
-        return {"repos": repos, "agents": {n: done[n] for n in AGENTS}, "github": done["gh"], "azure": {o: f.result() for o, f in ado.items()},
+        return {"repos": repos, "host": host, "agents": {n: done[n] for n in AGENTS}, "github": done["gh"], "azure": {o: f.result() for o, f in ado.items()},
                 "boards": {o: f.result() for o, f in items.items()}, "tokens": [o for o, f in saved.items() if f.result()], "unplaced": [r["name"] for r in repos if not boards.board_of(cfg, r)],
                 "tickets": status.tracker(cfg), "site": (cfg.get("jira") or {}).get("site") or "", "jira_token": jira.result(), "store": system.STORE, "by_agent": status.by_agent(cfg)}
 
@@ -230,6 +232,25 @@ def words(command):
         raise SystemExit("A quote in that command is never closed")
 
 
+def is_palette(value):
+    """A palette, as palette.js finds one: {name, accent, ground, colors}."""
+    def color(text):
+        return isinstance(text, str) and re.fullmatch("#[0-9A-Fa-f]{6}", text)
+    return bool(isinstance(value, dict) and color(value.get("accent")) and (value.get("ground") is None or color(value["ground"]))
+                and isinstance(value.get("colors"), list) and value["colors"] and all(map(color, value["colors"])))
+
+
+def fits(key, value):
+    """Whether a preference (mod/defaults.js) can have this value."""
+    if key in SWITCHES:
+        return isinstance(value, bool)
+    if key == "theme":
+        return value in ("proton", "light", "dark")
+    if key == "code_size":
+        return type(value) is int and 9 <= value <= 18
+    return key == "card_icons" and isinstance(value, list) and all(v in ("ticket", "pull", "stack", "tests") for v in value)
+
+
 def change(cfg, key, value):
     if key == "agent":
         args = words(value) if isinstance(value, str) else value
@@ -238,6 +259,8 @@ def change(cfg, key, value):
         cfg["agent"] = args
     elif key == "tickets" and value in ("jira", "github", "azure", "none"):
         cfg["tickets"] = value
+    elif key == "host" and value in status.HOSTS:
+        cfg["host"] = value
     elif key == "jira.site":
         cfg["jira"] = {**(cfg.get("jira") or {}), "site": site_of(value) if value.strip() else ""}
     elif key == "azure.project":
@@ -245,6 +268,12 @@ def change(cfg, key, value):
         if project is None:
             raise SystemExit("That isn't a project. Paste its address, like dev.azure.com/organization/project")
         cfg["azure"] = {**(cfg.get("azure") or {}), "project": project}
+    elif key == "palette" and (value is None or is_palette(value)):
+        cfg.pop("palette", None)
+        if value:
+            cfg["palette"] = value
+    elif fits(key, value):
+        cfg[key] = value
     else:
         raise SystemExit(f"Can't set {key}")
     return cfg
@@ -457,6 +486,9 @@ def main():
             if not system.KEEPS_WINDOW:
                 linger()
         return
+    if mode == "prefer":  # nothing about the sign-ins changes, so it doesn't wait for them
+        write(path, change(status.config(path), args[0], json.loads(args[1])))
+        return print("null")
     if mode == "find":
         return print(json.dumps(find(status.config(path), args[0])))
     if mode == "open":

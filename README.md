@@ -1,14 +1,24 @@
 # BranchCanopy
 
-**Many branches under one roof.** A [Herdr](https://herdr.dev) layout for working on several git worktrees at once: tickets, pull requests and an AI chat for each.
+**Many branches under one roof.**
 
-Every worktree gets its own color, and all of them are in one window of the Herdr desktop app.
+Software never stops needing things, but one person can only wait on one thing at a time. A review comes back while you are deep in something else, a check fails while you are at lunch, and a finished ticket sits for a day because nobody noticed.
+
+BranchCanopy is for **continuous development**: keep several tickets moving at once, each in a space of its own, and hear about it the moment one of them needs you. No ticket or pull request waits because its author was busy elsewhere.
+
+- **One worktree per ticket**, with its own color, files, app, tests, notes and AI chat. Nothing leaks from one into another.
+- **One look at the top** says which of them needs you, and how much.
+- **You stay in charge.** The AI works beside you, on what you hand it. What stops a ticket is on a short list, and going back is one click.
+
+It is a layout for the [Herdr](https://herdr.dev) desktop app, and works with any git repository, in any language.
 
 | | Works with |
 |---|---|
 | Code host | GitHub, Azure DevOps |
 | Tickets | Jira, GitHub Issues, Azure DevOps, or none |
 | AI tool | Claude Code, Codex, Gemini CLI, or any other command |
+
+**Jump to:** [Install](#install) · [Your first ten minutes](#your-first-ten-minutes) · [A day under the canopy](#a-day-under-the-canopy) · [What is where](#what-is-where) · [Settings](#settings) · [When something is off](#when-something-is-off)
 
 ## Install
 
@@ -24,59 +34,130 @@ It runs on macOS, Linux and Windows. You need the Herdr app (start it once), git
     cd BranchCanopy
     ./install.sh          # on Windows: python install.py
 
-BranchCanopy opens and asks for what it needs, in four steps:
+**To update:** `git pull`, then install again the same way. Your settings are kept. Do that too when you have removed or moved the Python it was installed with.
 
-1. **Repositories**: choose the folder you cloned one into. If it holds several, such as a workspace with other repositories inside, BranchCanopy lists them and you tick the ones you want. Each keeps its own card, and its pull requests go to its own remote. Submodules are left out.
-2. **AI tool**: pick one. If it isn't installed or signed in, a button does that.
-3. **Code host**: found from your repositories. `Sign in` opens your browser.
-4. **Tickets**: pick Jira, GitHub Issues or Azure DevOps. GitHub Issues uses the sign-in from step 3. Azure DevOps reads the work items of the repository's own project. If yours are in another one, or your code is on GitHub, paste that project's address.
+## Your first ten minutes
 
-Sign-ins run in a terminal window, through each tool's own sign-in. The dialog notices by itself when you are done. The gear at the top right opens it again.
+BranchCanopy opens and asks for four things:
 
-To use another account or service, click `Sign out` next to it in that dialog, then sign in again. GitHub, Claude Code, Codex and the Azure CLI are signed out for the whole computer. A saved Jira or Azure DevOps token is deleted. Your browser may offer the old account again: switch there first.
+1. **Repositories.** Choose the folder you cloned one into. If it holds several, tick the ones you want. Each keeps its own card and its own remote. Submodules are left out.
+2. **AI tool.** Pick one. If it isn't installed or signed in, a button does that.
+3. **Code host.** Found from your repositories. `Sign in` opens your browser.
+4. **Tickets.** Pick where yours are, or go without. GitHub Issues uses the sign-in from step 3. Azure DevOps reads the work items of the repository's own project; if yours are in another one, paste that project's address.
 
-To update: `git pull`, then install again the same way. Your settings are kept. Do that too when you have removed or moved the Python it was installed with.
+You work with **one code host at a time**, so you never see GitHub's settings while you are on Azure DevOps, or the other way around. If your repositories are on both, a switch appears.
 
-Inside Herdr it goes by the short name `canopy`: in the list of layouts, for its folder and for its settings (`canopy.json`).
+Now plant your first branch:
 
-### What each sign-in uses
+1. Click `+ Ticket` at the top right and paste a ticket's link. (Working without tickets? It says `+ Task`: describe it in your own words.)
+2. Check the branch name it suggests, and create it. **This also pushes the new branch.**
+3. The AI tool reads the ticket and proposes a plan. It changes nothing before you say so.
 
-| | Sign-in | Kept in |
-|---|---|---|
-| GitHub | GitHub CLI (`gh auth login`) | by `gh` |
-| Azure DevOps | Azure CLI (`az login`), or a personal access token with *Code: Read & write* for pull requests and *Work Items: Read* for tickets | by `az`, or your system's password store |
-| Jira | An API token from your Atlassian account | your system's password store |
-| Claude Code, Codex, Gemini CLI | Their own | by the tool |
+Then do it again with a second ticket. That is where it gets good.
 
-The password store is the login keychain on macOS, your desktop's keyring on Linux, and the Credential Manager on Windows. Without one, a token isn't saved: BranchCanopy never writes it to a file.
+## A day under the canopy
 
-With Claude Code, Jira also works without a token if you have added Claude's Atlassian connector: a short `claude -p` run reads your tickets every 15 minutes. It may only read, and it counts towards your Claude usage. A token is faster and costs nothing.
+**09:00** Three cards along the top. One has an amber `2`: two things to do. You click it. A check failed. `Show the log` gives you the lines that matter, and `Ask` hands them to the AI tool.
 
-BranchCanopy has no server and sends nothing anywhere else.
+**09:05** While it works, you click the next card. Other color, other files, other chat, right where you left it.
+
+**09:40** A teammate comments on a pull request. You get a notification, and its card gets a badge. The comment is under `Unresolved comments`.
+
+**10:30** Before you push, you click the flask on the card. It runs only the tests that belong to what changed. One fails: `Ask to fix`, or click it to go to the line.
+
+**11:00** The last request took a wrong turn. The clock above the chat puts the files back as they were before it.
+
+**14:00** “Why is this line here?” Put the cursor on it. The editor says who changed it and when, and takes you to that change and its pull request.
+
+**16:55** You stick a note on the card: *try it with 0 accounts*. Tomorrow it is still hanging there.
 
 ## What is where
 
-- **Worktrees**, along the top. One color each, with the branch name, small buttons for its ticket, pull request and dev stack, and a numbered badge when something is open on it: in the color and with the number of `To do` or `Unresolved comments` under Updates, or in red with the two added up when there is something to do besides answering comments. A comment that waits for your reply is in both lists and counts once. A red dot without a number means the AI tool asks you something. Click a card to open it. Dashed cards are your open pull requests without a worktree; a click checks one out.
-- **Reviews**, beside `+ Ticket`: teammates' pull requests that wait for your review, those that ask you by name first. A click checks one out. Work that isn't yours is silver with an eye and its author's name, and committing and pushing are off there.
-- **Updates**, top left: where the ticket and the pull request stand. `Details` has the facts, `To do` only what is yours to act on, `Unresolved comments` what still needs an answer. A button on a line hands it to the AI chat, which drafts and posts nothing by itself.
-- **AI chat and terminals**, below it, in the selected worktree.
-- **Code**, on the right: files, source control and search beside an editor. Click and type, save with `⌘S` or `Ctrl+S`. If the AI changed the same file meanwhile, you choose which version to keep.
+```
+┌──────────────────────────────────────────────────────────┐
+│  your worktrees, one card each         Reviews  + Ticket │
+├───────────────────────────┬──────────────────────────────┤
+│  Updates                  │                              │
+│  ticket, pull request,    │  Code                        │
+│  what to do, errors       │  files, source control,      │
+├───────────────────────────┤  search and an editor        │
+│  AI chat and terminals    │                              │
+└───────────────────────────┴──────────────────────────────┘
+```
 
-Drag the gap between two islands to resize them.
+Every frame has the color of the worktree you are in. Drag the gap between two islands to resize them.
 
-### A worktree from a ticket
+### The cards
 
-`+ Ticket` takes a link, a key or number, or the ticket's text. It suggests a branch name (`ABC-123-three-telling-words`, or `123-three-telling-words` for an issue), branches from the latest default branch, **pushes the branch**, and opens the worktree with the AI tool reading the ticket and proposing a plan before it changes anything.
+Click one to go there. On it are small icons for its ticket, pull request, dev stack and tests, and the ends of its sticky notes.
 
-A ticket belongs to a worktree by its branch name: the key for Jira, the number at the start for GitHub Issues and Azure DevOps, like `123-fix-login`.
+| On a card | It means |
+|---|---|
+| A number in the color of `To do` | things only you can move forward |
+| A number in the color of `Unresolved comments` | comments that wait for an answer |
+| A red number | both, added up. A comment that waits for your reply counts once |
+| A red dot | the AI tool asks you something |
+| A green server icon | this worktree's app is running |
+| A dashed card | your open pull request without a worktree here. A click checks it out |
+
+**Reviews**, beside `+ Ticket`, lists teammates' pull requests that wait for a review, those that ask you by name first. A click checks one out. Work that isn't yours is silver, with an eye and its author's name, and committing and pushing are off there.
+
+### Updates
+
+- **Details**: where the ticket and the pull request stand.
+- **To do**: only what stops the ticket and is yours to act on. A failed check can show its log right there (GitHub Actions and Azure Pipelines).
+- **Unresolved comments**: what still needs an answer.
+- **Errors**: what went wrong in BranchCanopy itself, from every worktree. Copy one, hand it to the AI tool, or clear it.
+
+A button on a line hands it to the AI chat, which drafts and posts nothing by itself.
+
+### Code
+
+Click into a file and type. `⌘S` or `Ctrl+S` saves. If the AI changed the same file meanwhile, you choose which version to keep.
+
+`Diff` shows what you changed, and `History` every commit that touched the file. Put the cursor on a line to see who last changed it, and why.
+
+### Tests
+
+The flask on a card runs the tests for what changed in that worktree. The first time, it suggests commands from the project's own files, for JavaScript and TypeScript, Python, Go, Rust, Ruby, PHP, Java, .NET, Elixir, Swift or Dart. Check them and save: **nothing runs before you say so**. `Other options` runs everything, shows the full output or changes the commands.
+
+They are saved for every worktree of the repository, and can be written by hand:
+
+```json
+"tests": {
+  "/path/to/webapp": [
+    { "folder": "api", "command": "python3 -m pytest $FILES" },
+    { "folder": "web", "command": "npx vitest run $FILES" }
+  ]
+}
+```
+
+`$FILES` becomes the test files that belong to your changes, `$MODULES` the same as Python modules, `$CHANGED` the changed files, and `$FOLDERS` their folders. A command without any of them always runs everything.
+
+### Looking back
+
+The clock above the chat has two lists:
+
+- **Undo a request**: every request to the AI tool with the files it changed. *Go back to before this* restores them, and you can undo that too. Commits stay as they are, and files that git ignores are never touched. Kept for 14 days.
+- **Past chats**: earlier chats of this worktree with Claude Code, Codex or Gemini CLI. Click one to carry on.
+
+### Sticky notes
+
+Click the papers on a card and the drawer comes down. Peel one off the pad, write, and throw it away when it's done, or hand it to the AI tool as a task. Notes stay on your computer.
+
+### Worktrees from tickets
+
+`+ Ticket` takes a link, a key or number, or the ticket's text. The branch starts from the latest default branch and is named like `ABC-123-three-telling-words`, or `123-three-telling-words` for an issue.
+
+A ticket belongs to a worktree by its branch name: the key for Jira, the number at the start for GitHub Issues and Azure DevOps.
 
 ### Removing a worktree
 
-The `×` on a card first shows what would go. Uncommitted files need a tick of their own, a branch with commits the remote doesn't have is kept, and nothing on the remote changes. On a repository's main checkout, it switches back to the default branch and stashes uncommitted files as `canopy: <branch>`.
+The `×` on a card first shows what would go and what stays. Uncommitted files need a tick of their own, a branch with commits the remote doesn't have is kept, and nothing on the remote changes. On a repository's main checkout, it switches back to the default branch and stashes uncommitted files as `canopy: <branch>`.
 
 ### Dev stacks
 
-BranchCanopy can start each worktree's app on a port of its own. Click the server icon on a card: it suggests commands from the project's own files (package.json, Taskfile, Makefile, justfile, `bin/dev`, manage.py, Docker Compose, Cargo, Go). Check them, change what isn't right, and start. They are saved for every worktree of that repository, and can also be written in the settings file:
+Every worktree can run the app on a port of its own, so you can compare two branches side by side. Click the server icon on a card: it suggests commands from the project's own files (package.json, Taskfile, Makefile, justfile, `bin/dev`, manage.py, Docker Compose, Cargo, Go). Check them, change what isn't right, and start. They are saved for every worktree of that repository, and can also be written in the settings file:
 
 ```json
 "stacks": {
@@ -99,37 +180,83 @@ When you close the tab, BranchCanopy presses Ctrl+C in it and waits for `stop`. 
 
 ## Settings
 
-The setup dialog covers the usual ones. All are in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` on every system:
+The gear at the top right. Changes show right away.
+
+- **Connections**: repositories, AI tool, code host and tickets.
+- **Look**: Proton, Light or Dark, or colors of your own. Give it a file that has your colors in it (CSS, design tokens, a Tailwind file, a VS Code theme, a GIMP palette), or copy some and paste them. A color that would be hard to read is adjusted, in its own hue. Also here: the icons on cards, the colored frames, the notes, and the code's size and indentation.
+- **Notifications**: what you want to hear about. People's comments always reach you.
+
+Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` on every system:
 
 | Key | |
 |---|---|
 | `repos` | the repositories whose worktrees are shown |
 | `agent` | the command the chat starts, like `["claude"]` |
+| `host` | `"github"` or `"azure"`, only needed when your repositories are on both |
 | `tickets` | `"jira"`, `"github"`, `"azure"` or `"none"` |
 | `azure.project` | `"organization/project"` of your work items, if it isn't the repository's own |
 | `jira.site`, `ticket` | your Jira address, and the pattern that finds its keys in a branch name |
 | `jira.name` | your name in Jira if it differs from `git config user.name` (only without a token) |
-| `stacks` | how to start each repository's app |
+| `stacks`, `tests` | how to start and how to test each repository |
+| `theme` | `"proton"`, `"light"` or `"dark"` |
+| `palette` | your own colors on top of it, as the Look tab saves them |
+| `card_icons` | which of `"ticket"`, `"pull"`, `"stack"` and `"tests"` the cards show |
+| `colored_frames` | frames in the worktree's color (true) |
+| `notes`, `handwriting` | sticky notes, and their handwriting (true) |
+| `code_size`, `indent_rainbow` | text size (11) and colored indentation (true) in the editor |
 | `notify_bots`, `notify_claude`, `notify_checks` | alerts for comments by bots (false), for the AI tool (true), for failing checks (true) |
 | `review_bots` | also list pull requests by bots under Reviews (false) |
 | `poll_seconds` | how often the code host is asked (60) |
 | `jira_minutes` | how often tickets are read through Claude without a token (15; at least 5) |
-| `code_size`, `indent_rainbow` | text size (11) and colored indentation (true) in the editor |
+
+### What each sign-in uses
+
+| | Sign-in | Kept in |
+|---|---|---|
+| GitHub | GitHub CLI (`gh auth login`) | by `gh` |
+| Azure DevOps | Azure CLI (`az login`), or a personal access token with *Code: Read & write* for pull requests and *Work Items: Read* for tickets | by `az`, or your system's password store |
+| Jira | An API token from your Atlassian account | your system's password store |
+| Claude Code, Codex, Gemini CLI | Their own | by the tool |
+
+The password store is the login keychain on macOS, your desktop's keyring on Linux, and the Credential Manager on Windows. Without one, a token isn't saved: BranchCanopy never writes it to a file.
+
+With Claude Code, Jira also works without a token if you have added Claude's Atlassian connector: a short `claude -p` run reads your tickets every 15 minutes. It may only read, and it counts towards your Claude usage. A token is faster and costs nothing.
+
+BranchCanopy has no server and sends nothing anywhere else.
+
+**To switch accounts**, click `Sign out` next to one, then sign in again. GitHub, Claude Code, Codex and the Azure CLI are signed out for the whole computer. A saved Jira or Azure DevOps token is deleted. Your browser may offer the old account again: switch there first.
+
+## When something is off
+
+| | Try this |
+|---|---|
+| Something failed and the message is gone | It is in the `Errors` tab. |
+| A card shows no ticket | The branch name needs its key (`ABC-123-…`) or, for an issue, its number at the start (`123-…`). |
+| Pull requests or tickets don't load | The gear, `Connections`: it says which sign-in is missing. |
+| The dev stack says its address is taken | Another worktree runs on it. Stop that one first, or use `$CANOPY_PORT` in the command. |
+| Tests fail because a database isn't there | Start the worktree's dev stack, then run them again. |
+| No tests are run | None belong to what changed. `Other options`, `Run all tests`. |
+| No notifications | They only come while Herdr is open with this layout. Check the `Notifications` tab too. |
+| A worktree can't be removed on Windows | A program still uses it, such as an editor. Close it and try again. |
+
+Still stuck? Open an issue, with what `Copy` gives you in the `Errors` tab. Read it first, and take out what others shouldn't see.
 
 ## Good to know
 
-- Comments are only watched while Herdr is open with this layout.
-- Used so far with GitHub, Jira and Claude Code. Azure DevOps, Codex and Gemini CLI are written from their documentation and new: please open an issue if something is off.
-- It began on macOS. Linux and Windows are new: the automatic tests run on all three. The window itself has been tried out on Windows, and not yet on Linux. Please open an issue if something is off.
-- On Windows, a worktree can't be removed while a program still uses it, such as an editor. BranchCanopy says so and leaves it whole. An AI tool installed through npm can't be given every text there: the installer from its own page has no such limit.
-- On Windows, notifications show inside Herdr. To get the system's own, choose that in Herdr under Settings, Alerts. Herdr on Windows can also run terminals in WSL: BranchCanopy doesn't work with those.
+- Used so far with GitHub, Jira and Claude Code. **Azure DevOps, Codex and Gemini CLI are new**, and written from their documentation: please open an issue if something is off.
+- It began on macOS. Linux and Windows are new too: the automatic tests run on all three. The window itself has been tried out on Windows, and not yet on Linux.
+- On Windows, an AI tool installed through npm can't be given every text: the installer from its own page has no such limit. Notifications show inside Herdr; to get the system's own, choose that in Herdr under Settings, Alerts. Herdr can also run terminals in WSL there: BranchCanopy doesn't work with those.
 - With a free Google account, Google has replaced Gemini CLI by Antigravity CLI. Choose *Other* in the setup and type its command.
+- Inside Herdr it goes by the short name `canopy`: in the list of layouts, for its folder and for its settings.
 
-Colors: the theme's are in `theme.json`, and every other one has a name in `mod/colors.js`. The tests fail on a color written anywhere else.
-
-What differs between macOS, Linux and Windows is in `mod/system.py`, and the tests fail on such code in the other Python files. In the `.js` files only a few may ask which system it is: see `tests/test_guard.py`.
+## Working on BranchCanopy
 
 Tests: `python3 tests/run.py` and, with Node 22 or later, `node --test tests/*.mjs`. Some need Herdr, and are skipped without it: `python3 tests/get_herdr.py <folder>` downloads it without installing it, and prints the variables to set. GitHub runs all of them on the three systems for every change, and once a week with the newest Herdr.
+
+Two rules that the tests check:
+
+- **Colors have names.** The themes' are in `theme.json`, `theme.light.json` and `theme.dark.json`, every other one in `mod/colors.js`.
+- **What differs between systems is in one place**, `mod/system.py`. Only a few `.js` files may ask which system it is: see `tests/test_guard.py`.
 
 ## License
 

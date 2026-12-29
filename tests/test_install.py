@@ -26,13 +26,13 @@ class Install(unittest.TestCase):
         (self.app / "canopy.json").write_text('{"repos": ["mine"]}')
         mod = install.install(self.app)
         first = {f.name: f.stat().st_mtime_ns for f in mod.iterdir()}
-        self.assertLessEqual({f.name for f in (HERE / "mod").iterdir() if f.is_file()}, set(first))
+        self.assertLessEqual({f.name for f in (HERE / "mod").iterdir() if f.is_file() and f.suffix != ".ts"}, set(first))
         (mod / "main.js").write_text("old")
         install.install(self.app)
         self.assertEqual((mod / "main.js").read_bytes(), (HERE / "mod" / "main.js").read_bytes())
         self.assertEqual({n for n, at in first.items() if (mod / n).stat().st_mtime_ns != at} - {"main.js", "__pycache__"}, set())
         self.assertEqual((self.app / "canopy.json").read_text(), '{"repos": ["mine"]}')
-        self.assertTrue((self.app / "layouts" / "canopy.json").is_file() and (self.app / "themes" / "proton.json").is_file())
+        self.assertTrue((self.app / "layouts" / "canopy.json").is_file() and (self.app / "themes" / "proton.json").is_file() and (self.app / "mods" / "canopy" / "theme.json").is_file())
         where = "import importlib.util, sys; print(importlib.util.cache_from_source(sys.argv[1]))"  # Apple's Python keeps compiled files in a folder of its own
         compiled = subprocess.run([install.system.python(), "-X", "utf8", "-c", where, str(mod / "system.py")], capture_output=True, encoding="utf-8").stdout.strip()
         self.assertTrue(os.path.isfile(compiled), compiled)

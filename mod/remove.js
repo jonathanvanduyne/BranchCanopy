@@ -113,7 +113,7 @@ export class Remove {
           .when(!busy() && Boolean(s), el => el.children(this.plan(s, t)))
           .when(!busy() && Boolean(this.error), el => el.child(div().flex_none().max_h(54).overflow_hidden().px(10).py(8).rounded(8).bg(t.blocked + TINT.soft).text_size(12).text_color(t.blocked).child(this.error)))))
         .when(!busy(), el => el.child(h_flex().flex_none().px(16).py(12).gap(8).justify_end().border_t(1).border_color(t.input).bg(t.chrome)
-          .child(button("remove-cancel", this.stuck ? "Close" : "Keep it", t.raised, t.foreground, t.input, () => this.close(), this.stuck ? s => s.bg(t.blocked + TINT.medium).text_color(t.blocked) : undefined))
+          .child(button("remove-cancel", this.stuck ? "Close" : "Keep it", t.raised, t.foreground, t.input, () => this.close(), this.stuck ? s => s.bg(t.blocked + TINT.strong).text_color(t.blocked) : undefined))
           .when(!this.stuck, el => el.child(button("remove-go", main ? `Switch to ${s?.default ?? "main"}` : "Remove worktree",
             !ready ? t.chrome : main ? t.solid : t.blocked, !ready ? t.dim : main ? t.solid_foreground : t.chrome, !ready ? t.input : main ? t.solid : t.blocked, (_e, cx) => this.go(cx)))))));
   }

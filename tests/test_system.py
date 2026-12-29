@@ -104,6 +104,35 @@ class Real(Folder):
         self.assertFalse(os.path.lexists(self.dir + "/w"))
         system.delete_rest(self.dir + "/w")  # gone already
 
+
+    def test_a_folder_a_program_still_writes_to_is_deleted_once_it_stops(self):
+        done = threading.Event()
+        def write():
+            for n in range(400):
+                try:
+                    os.makedirs(self.dir + "/w/sub", exist_ok=True)
+                    Path(self.dir, "w/sub", str(n)).write_text("x", encoding="utf-8")
+                except OSError:
+                    pass  # it is being deleted right now
+            done.set()
+        os.makedirs(self.dir + "/w/sub")
+        writer = threading.Thread(target=write)
+        writer.start()
+        try:
+            system.delete_rest(self.dir + "/w")
+        except (OSError, RuntimeError):
+            pass  # still being written to: said so, and nothing worse
+        writer.join()
+        system.delete_rest(self.dir + "/w")
+        self.assertFalse(os.path.exists(self.dir + "/w"))
+
+    @unittest.skipIf(os.name == "nt", "folders have no such permissions there")
+    def test_a_folder_that_cannot_be_read_is_deleted_too(self):
+        os.makedirs(self.dir + "/w/sub/deep")
+        os.chmod(self.dir + "/w/sub", 0)
+        system.delete_rest(self.dir + "/w")
+        self.assertFalse(os.path.exists(self.dir + "/w"))
+
     def test_a_folder_that_only_went_half_is_no_success(self):
         os.makedirs(self.dir + "/w/a"); Path(self.dir, "w", "f").touch()
         with mock.patch("shutil.rmtree"), mock.patch.object(system.time, "sleep"), self.assertRaisesRegex(RuntimeError, "yourself"):

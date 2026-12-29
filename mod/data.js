@@ -1,8 +1,11 @@
 // What the parts of BranchCanopy share: which worktree is shown, its color, its pull request, and small drawing helpers.
 import { svg } from "gpui-kit";
 import { Popover, h_flex, v_flex } from "gpui-base";
-import { appHome, exec, notify, openOverlay, panes, settings, setShared, shared, spaces, window } from "herdr";
-import { INK, PALETTE, TINT } from "./colors.js";
+import { appHome, exec, notify, openOverlay, panes, readTextFile, settings, setShared, shared, spaces, window, writeTextFile } from "herdr";
+import { INK, TINT, themeOf } from "./colors.js";
+import { DEFAULTS } from "./defaults.js";
+import { withError } from "./mistakes.js";
+import { themeWith, worktreeColors } from "./palette.js";
 import { ago, checksOf, forGitSh, holding, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "./pulls.js";
 import { PYTHON, SH } from "./runtime.js";
 import { trackerOf } from "./start.js";
@@ -17,6 +20,9 @@ export const CONFIG = () => `${appHome()}/canopy.json`;
 /** The few things that look or work differently from one system to another here. In Python, that is system.py. */
 export const onWindows = () => window()?.platform === "windows";
 export const onMac = () => window()?.platform === "macos";
+
+/** A font that looks written by hand; where it's missing, the window's own is used. */
+export const handwriting = () => onWindows() ? "Segoe Print" : onMac() ? "Noteworthy" : "Comic Neue";
 
 /** The command that runs one of BranchCanopy's Python files. utf8: Windows would read and print in a code page of its own. */
 export const python = (file, args) => [PYTHON, "-X", "utf8", `${HERE()}/${file}`, ...args];
@@ -63,19 +69,37 @@ export function keepOwners(all) {
 }
 /** Work of a teammate is silver everywhere: no worktree of yours ever gets that color. */
 export const EYE = "mods/canopy/eye.svg";
-export const colorOf = w => ownerOf(w) ? INK.review : PALETTE[(shared("canopy.colors")?.[w?.path] ?? 0) % PALETTE.length];
+/** A preference from the settings, or what it is until someone sets it. */
+export const prefers = key => shared("canopy.config")?.[key] ?? DEFAULTS[key];
+/** The settings' own color, which gives way to a palette of yours. */
+export const setupColor = t => shared("canopy.config")?.palette ? t.accent : INK.setup;
+
+/** The colors for worktrees: those of your palette, if you chose one. */
+const palette = () => worktreeColors(shared("canopy.config"));
+const at = i => { const all = palette(); return all[i % all.length]; };
+/** The color after the one a worktree has. */
+export const nextColor = w => ((shared("canopy.colors")?.[w.path] ?? 0) + 1) % palette().length;
+export const colorOf = w => ownerOf(w) ? INK.review : at(shared("canopy.colors")?.[w?.path] ?? 0);
 /** What a window of the selected worktree is outlined in. */
-export const frameColor = t => { const w = current(); return w ? colorOf(w) : t.input; };
+export const frameColor = t => { const w = current(); return w && prefers("colored_frames") ? colorOf(w) : t.input; };
 /** Gives every new worktree the least used color, and keeps it. */
 export function assignColors(all) {
   const colors = { ...(shared("canopy.colors") ?? {}) };
   let changed = false;
   for (const w of all) if (colors[w.path] === undefined) {
-    const used = PALETTE.map((_, i) => Object.values(colors).filter(c => c === i).length);
+    const used = palette().map((_, i, all) => Object.values(colors).filter(c => c % all.length === i).length);
     colors[w.path] = used.indexOf(Math.min(...used));
     changed = true;
   }
   if (changed) setShared("canopy.colors", colors);
+}
+
+/** Writes the theme from the settings, in the colors of your palette if you chose one. Herdr takes it over by itself. An update brings BranchCanopy's own back, so this runs at every start. */
+export async function keepTheme(settings) {
+  const file = `${appHome()}/themes/proton.json`, [base, now] = await Promise.all([readTextFile(`${HERE()}/${themeOf(settings).file}`), readTextFile(file)]);
+  if (base === null) return;
+  const accent = settings?.palette?.accent, text = accent ? JSON.stringify(themeWith(JSON.parse(base), settings.palette), null, 2) + "\n" : base;
+  if (text !== now) await writeTextFile(file, text, now);
 }
 
 export const prs = () => shared("canopy.remote")?.prs ?? [];
@@ -119,19 +143,27 @@ export function openWorktree(w) {
   const name = w.branch ?? w.path.split("/").pop();
   if (startJob({ kind: "open", path: w.path, name, argv: argv() })) openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 420, height: 190, props: { part: "progress" } });
 }
+export const openNotes = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 1, height: 1, props: { part: "notes", path: w.path } });
 export const removeWorktree = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 500, height: 720, props: { part: "remove", repo: w.repo, path: w.path } });
 
 /** What is known about a worktree's dev stack (stack.py), or null when it can't have one. */
 export const stackOf = w => shared("canopy.stacks")?.stacks?.[w?.path] ?? null;
 export const openStack = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 520, height: 640, props: { part: "stack", path: w.path } });
 
+/** What the last run of a worktree's tests came to, or null: see testing.py. */
+export const testsOf = w => shared("canopy.tests")?.[w?.path] ?? null;
+export const openTests = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 620, height: 640, props: { part: "tests", path: w.path } });
+
+/** What came before in a worktree: undo a request, or go on with an earlier chat. */
+export const openPast = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 640, height: 600, props: { part: "past", path: w.path } });
+
 export const openReviews = () => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 760, height: 560, props: { part: "reviews" } });
 
 /** The AI tools BranchCanopy knows. Any other command works too: it is taken to accept its first message as an argument, as most do. */
 export const AGENTS = {
-  claude: { name: "Claude", title: "Claude Code", color: INK.claude, icon: "icons/claude.svg" },
-  codex: { name: "Codex", title: "Codex", color: INK.codex, icon: "icons/agent.svg" },
-  gemini: { name: "Gemini", title: "Gemini CLI", color: INK.gemini, icon: "icons/gemini.svg", ask: ["-i"] },
+  claude: { name: "Claude", title: "Claude Code", get color() { return INK.claude; }, icon: "icons/claude.svg" },
+  codex: { name: "Codex", title: "Codex", get color() { return INK.codex; }, icon: "icons/agent.svg" },
+  gemini: { name: "Gemini", title: "Gemini CLI", get color() { return INK.gemini; }, icon: "icons/gemini.svg", ask: ["-i"] },
 };
 export const argv = () => { const a = shared("canopy.config")?.agent; return a?.length ? a : ["claude"]; };
 export function agentOf() {
@@ -139,6 +171,8 @@ export function agentOf() {
   return AGENTS[n] ?? { name: n[0].toUpperCase() + n.slice(1), color: INK.agent, icon: "icons/agent.svg" };
 }
 export const agentName = () => agentOf().name;
+/** Puts what went wrong on the Errors tab, where it stays until you clear it. `w` is the worktree it happened in, if any. */
+export const report = (title, e, w = null) => setShared("canopy.errors", withError(shared("canopy.errors") ?? [], { title, text: e?.message ?? e, path: w?.path, branch: w?.branch }, Date.now()));
 /** Why the AI tool isn't started in a worktree, or null. See `impostor` in system.py. */
 export const unsafe = w => w?.impostor ? `This branch has a file ${w.impostor} that Windows would run in place of Node.js. Look at it first. If it's harmless, start ${agentName()} yourself.` : null;
 export const warnUnsafe = w => notify({ title: `${agentName()} wasn't started`, body: unsafe(w), level: "warning", timeout: 20000 });
@@ -174,7 +208,7 @@ export const press = (el, fn) => el.cursor_pointer().on_mouse_down("left", (_e, 
 /** Icons come from the shipped window chrome mod. */
 export const icon = (name, size, color) => svg(name.includes("/") ? name : `mods/workspace-chrome/${name}.svg`).size(size).flex_none().text_color(color);
 /** Every × looks the same: quiet, and red under the pointer. The icon has no color of its own, so it follows the button's. */
-export const closeX = (id, size, tip, t, fn) => press(h_flex().id(id).flex_none().w(size).h(size).items_center().justify_center().rounded(Math.round(size / 4)).text_color(t.dim).hover(s => s.bg(t.blocked + TINT.medium).text_color(t.blocked)).tooltip(tip)
+export const closeX = (id, size, tip, t, fn) => press(h_flex().id(id).flex_none().w(size).h(size).items_center().justify_center().rounded(Math.round(size / 4)).text_color(t.dim).hover(s => s.bg(t.blocked + TINT.strong).text_color(t.blocked)).tooltip(tip)
   .child(svg("mods/workspace-chrome/x.svg").size(Math.round(size * 0.55)).flex_none()), (e, cx) => { cx.stop_propagation(); fn(e, cx); });
 /** A dialog's button. */
 export const button = (id, text, bg, fg, line, fn) => press(h_flex().id(id).flex_none().h(30).px(14).items_center().rounded(8).text_size(12.5).font_medium().bg(bg).text_color(fg).border_1().border_color(line).hover(s => s.opacity(0.85)).child(text), fn);

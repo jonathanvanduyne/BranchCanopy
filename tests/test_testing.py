@@ -1,0 +1,195 @@
+"""The test runner: what it suggests, which tests it picks, what it reads from the output, and a whole run in a made-up repo."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "mod"))
+sys.dont_write_bytecode = True
+import reports
+import suites
+import system
+import testing
+
+
+def files(root, given):
+    for name, text in given.items():
+        file = Path(root, name)
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text if isinstance(text, str) else json.dumps(text), encoding="utf-8")
+
+
+class Suggests(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+
+    def detect(self, given):
+        files(self.dir.name, given)
+        return {s["folder"]: s["command"] for s in suites.detect(self.dir.name)}
+
+    def test_pythons_own_runner_needs_a_test_folder(self):
+        self.assertEqual(self.detect({"tests/notes.txt": "", "a.py": ""}), {})
+        self.assertIn("unittest", self.detect({"tests/test_a.py": ""})[""])
+
+    def test_javascript(self):
+        got = self.detect({"package.json": {"scripts": {"test": "vitest --config a.ts"}}, "pnpm-lock.yaml": ""})
+        self.assertEqual(got, {"": "pnpm exec vitest ${CHANGED:+related $CHANGED} --run --config a.ts --passWithNoTests"})
+
+    def test_a_root_that_only_passes_on(self):
+        got = self.detect({"package.json": {"scripts": {"test": "turbo test"}}, "a/package.json": {"scripts": {"test": "jest --watch"}}, "b/go.mod": "module b"})
+        self.assertEqual(got, {"a": "npx jest ${CHANGED:+--findRelatedTests $CHANGED} --passWithNoTests", "b": "go test ${FOLDERS:-./...}"})
+
+    def test_node_and_others_with_their_own_script(self):
+        self.assertEqual(self.detect({"package.json": {"scripts": {"test": "node --test tests/*.mjs"}}}), {"": "node --test ${FILES:-tests/*.mjs}"})
+
+    def test_python(self):
+        self.assertEqual(self.detect({"pyproject.toml": "[tool.pytest.ini_options]", "uv.lock": ""}), {"": "uv run python -m pytest $FILES"})
+
+    def test_a_target_only_when_nothing_is_known(self):
+        self.assertEqual(self.detect({"Makefile": "test:\n\techo\n"}), {"": "make test"})
+
+
+class Picks(unittest.TestCase):
+    ALL = ["api/a/views.py", "api/a/tests/test_views.py", "api/b/tests/test_views.py", "api/pay.py", "api/tests/test_pay.py", "web/Card.tsx", "web/Card.test.tsx"]
+
+    def test_the_tests_named_after_the_files(self):
+        got = suites.plan({"folder": "api", "command": "pytest $FILES"}, [("api/a/views.py", True), ("api/pay.py", True), ("web/Card.tsx", True)], self.ALL)
+        self.assertEqual(got["files"], ["a/tests/test_views.py", "tests/test_pay.py"])
+
+    def test_not_its_business(self):
+        self.assertIsNone(suites.plan({"folder": "api", "command": "pytest $FILES"}, [("web/Card.tsx", True), ("api/README.md", True)], self.ALL))
+
+    def test_a_deleted_test_is_not_run(self):
+        got = suites.plan({"folder": "", "command": "pytest $FILES"}, [("api/tests/test_pay.py", False)], self.ALL)
+        self.assertEqual((got["files"], got["changed"]), ([], []))
+
+    def test_filling_in(self):
+        self.assertEqual(suites.fill("pytest $FILES", ["a b.py", "-x.py", "$(id).py"], []), "pytest 'a b.py' ./-x.py '$(id).py'")
+        self.assertEqual(suites.fill("x $FILES", ["$CHANGED.py", "a\nb.py"], ["no.py"]), "x '$CHANGED.py'")
+        self.assertEqual(suites.fill("jest ${CHANGED:+--findRelatedTests $CHANGED} --ci", [], []), "jest --ci")
+        self.assertEqual(suites.fill("jest ${CHANGED:+--findRelatedTests $CHANGED}", [], ["a.js"]), "jest --findRelatedTests a.js")
+        self.assertEqual(suites.fill("go test ${FOLDERS:-./...}", [], ["a/x.go", "a/y.go", "z.go"]), "go test ./a ./")
+        self.assertEqual(suites.fill("manage.py test $MODULES", ["a/tests/test_x.py"], []), "manage.py test a.tests.test_x")
+
+
+class Reads(unittest.TestCase):
+    def first(self, text, *ends):
+        got = reports.read(text, set(ends) or None)
+        self.assertTrue(got["failures"], text)
+        return got["failures"][0], got["passed"], got["failed"]
+
+    def test_pytest(self):
+        text = "___ test_a ___\n\n    def test_a():\n>       assert 1 == 2\nE       assert 1 == 2\n\ntests/test_x.py:4: AssertionError\n=== short test summary info ===\nFAILED tests/test_x.py::test_a - assert 1 == 2\n=== 1 failed, 2 passed in 0.03s ===\n"
+        self.assertEqual(self.first(text, "py"), ({"name": "test_a", "message": "assert 1 == 2", "at": "tests/test_x.py:4"}, 2, 1))
+
+    def test_jest(self):
+        text = "FAIL src/a.test.js\n  ● sums › adds\n\n    expect(received).toBe(expected)\n\n    Expected: 3\n\n      3 | test\n    > 4 |   expect\n\n      at Object.toBe (src/a.test.js:4:10)\n\nTests:       1 failed, 2 passed, 3 total\n"
+        f, passed, failed = self.first(text, "js")
+        self.assertEqual((f["name"], f["at"], passed, failed), ("sums › adds", "src/a.test.js:4", 2, 1))
+        self.assertIn("Expected: 3", f["message"])
+
+    def test_vitest(self):
+        text = "\x1b[31m FAIL \x1b[0m src/a.test.ts > sums > adds\nAssertionError: expected 1 to be 2\n ❯ src/a.test.ts:5:13\n\n Test Files  1 failed (1)\n      Tests  1 failed | 4 passed (5)\n"
+        self.assertEqual(self.first(text, "js", "ts"), ({"name": "sums › adds", "message": "AssertionError: expected 1 to be 2", "at": "src/a.test.ts:5"}, 4, 1))
+
+    def test_go(self):
+        text = "--- FAIL: TestA (0.00s)\n    --- FAIL: TestA/zero (0.00s)\n        a_test.go:9: got 1\nFAIL\nFAIL\tx/a\t0.1s\n"
+        self.assertEqual(self.first(text, "go")[0], {"name": "TestA › zero", "message": "got 1", "at": "a_test.go:9"})
+
+    def test_cargo(self):
+        text = "test t::b ... FAILED\ntest t::c ... ok\n\n---- t::b stdout ----\nthread 't::b' panicked at src/lib.rs:10:5:\nassertion failed\nnote: run with\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored\n"
+        self.assertEqual(self.first(text, "rs"), ({"name": "t › b", "message": "assertion failed", "at": "src/lib.rs:10"}, 1, 1))
+
+    def test_rspec(self):
+        text = "Failures:\n\n  1) Cart adds\n     Failure/Error: expect(1).to eq 2\n     # ./spec/cart_spec.rb:7\n\nFinished in 0.1 seconds\n3 examples, 1 failure\n\nFailed examples:\n\nrspec ./spec/cart_spec.rb:6 # Cart adds\n"
+        f, passed, failed = self.first(text, "rb")
+        self.assertEqual((f["name"], f["at"], passed, failed), ("Cart adds", "spec/cart_spec.rb:6", 2, 1))
+
+    def test_phpunit(self):
+        f = self.first("1) App\\CartTest::testAdds\nFailed asserting that 1 is 2.\n\n/x/CartTest.php:12\n\nFAILURES!\nTests: 3, Assertions: 3, Failures: 1.\n", "php")
+        self.assertEqual((f[0]["name"], f[0]["at"], f[1], f[2]), ("CartTest › testAdds", "/x/CartTest.php:12", 2, 1))
+
+    def test_dotnet(self):
+        f = self.first("  Failed A.B.Adds [5 ms]\n  Error Message:\n   Assert.Equal() Failure\n  Stack Trace:\n     at A.B.Adds() in /x/B.cs:line 14\n\nFailed!  - Failed:     1, Passed:     2, Skipped: 0\n", "cs")
+        self.assertEqual((f[0]["at"], f[0]["message"], f[1], f[2]), ("/x/B.cs:14", "Assert.Equal() Failure", 2, 1))
+
+    def test_hints(self):
+        self.assertEqual(reports.hint("Error: connect ECONNREFUSED 127.0.0.1:5432"), "stack")
+        self.assertEqual(reports.hint("sh: vitest: command not found"), "missing")
+        self.assertIsNone(reports.hint("1 failed"))
+
+
+class Runs(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.home = system.tidy(os.path.realpath(self.dir.name))
+        self.repo, self.data, self.file = f"{self.home}/repo", f"{self.home}/data", f"{self.home}/canopy.json"
+        files(self.repo, {"calc.py": "def add(a, b):\n    return a + b\n", "tests/__init__.py": "", "other.py": "", "tests/test_other.py": "import unittest\nclass O(unittest.TestCase):\n    def test_o(self): self.fail('not this one')\n",
+                          "tests/test_calc.py": "import unittest\nfrom calc import add\nclass T(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(1, 2), 3)\n    def test_zero(self):\n        self.assertEqual(add(0, 0), 0)\n"})
+        for a in (["init", "-qb", "main"], ["add", "."], ["commit", "-qm", "a"], ["checkout", "-qb", "work"]):
+            self.git(*a)
+        files(self.home, {"canopy.json": {"repos": [self.repo], "note": "kept"}})
+
+    def git(self, *a):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=self.repo, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+    def use(self, command):
+        testing.change(self.file, self.repo, json.dumps([{"folder": "", "command": command}]))
+        return testing.config(self.file)
+
+    def python(self, rest):
+        return f'"{system.tidy(sys.executable)}" {rest}'
+
+    def test_a_run_from_failing_to_out_of_date(self):
+        cfg = self.use(self.python("-m unittest $MODULES"))
+        self.assertEqual(json.loads(Path(self.file).read_text(encoding="utf-8"))["note"], "kept")
+        self.assertEqual(testing.run(cfg, self.data, self.repo)["state"], "none")
+        files(self.repo, {"calc.py": "def add(a, b):\n    return a - b\n"})
+        got = testing.run(cfg, self.data, self.repo)
+        self.assertEqual((got["state"], got["passed"], got["failed"], got["old"], got["running"]), ("failed", 1, 1, False, False))
+        self.assertEqual({k: got["failures"][0][k] for k in ("name", "file", "line")}, {"name": "test_add", "file": "tests/test_calc.py", "line": 5})
+        self.assertIn("-1 != 3", got["failures"][0]["message"])
+        self.git("commit", "-qam", "b")
+        self.assertFalse(testing.state(self.data)[self.repo]["old"], "a commit changes no file")
+        files(self.repo, {"README.md": "hello"})
+        self.assertFalse(testing.state(self.data)[self.repo]["old"], "prose breaks no test")
+        files(self.repo, {"calc.py": "def add(a, b):\n    return b + a\n"})
+        self.assertTrue(testing.state(self.data)[self.repo]["old"])
+        self.assertEqual(testing.run(cfg, self.data, self.repo)["state"], "passed")
+
+    def test_stop_ends_it_and_a_second_run_is_refused(self):
+        cfg = self.use(self.python('-c "import time; time.sleep(60)"'))
+        files(self.repo, {"calc.py": ""})
+        out = {}
+        runs = threading.Thread(target=lambda: out.update(testing.run(cfg, self.data, self.repo)))
+        runs.start()
+        mark = testing.files_of(self.data, self.repo)[2]
+        until = time.monotonic() + 20
+        while not system.held(mark) and time.monotonic() < until:
+            time.sleep(0.05)
+        with self.assertRaises(SystemExit):
+            testing.run(cfg, self.data, self.repo)
+        time.sleep(0.5)
+        testing.ask_stop(self.data, self.repo)
+        runs.join(20)
+        self.assertEqual(out.get("state"), "stopped")
+
+    def test_only_folders_of_the_project(self):
+        for folder in ("../data", "/etc", "nowhere"):
+            with self.assertRaises(SystemExit):
+                testing.change(self.file, self.repo, json.dumps([{"folder": folder, "command": "x"}]))
+
+    def test_a_place_outside_is_none(self):
+        self.assertEqual(testing.place(self.repo, "", "../canopy.json:1"), {})
+        self.assertEqual(testing.place(self.repo, "", "calc.py:2"), {"file": "calc.py", "line": 2})
+
+
+if __name__ == "__main__":
+    unittest.main()

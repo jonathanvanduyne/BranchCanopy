@@ -3,7 +3,7 @@ import { div, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, checking, panes, run, shared, spaces, theme } from "herdr";
 import { INK, TINT } from "./colors.js";
-import { agentName, agentOf, argv, busy, closeX, frameColor, icon, nothingYet, press, served, unsafe, warnUnsafe, worktreeOf, worktrees, zoomed } from "./data.js";
+import { agentName, agentOf, argv, busy, closeX, frameColor, icon, nothingYet, openPast, press, served, unsafe, warnUnsafe, worktreeOf, worktrees, zoomed } from "./data.js";
 import { closeTab } from "./close.js";
 
 const WORDS = { working: "Working", blocked: "Needs you", done: "Done" };
@@ -71,7 +71,7 @@ export class Chat {
   }
 
   render() {
-    const t = theme(), space = spaces().find(s => s.active), live = agents();
+    const t = theme(), space = spaces().find(s => s.active), live = agents(), w = space && worktreeOf(space, worktrees());
     const roomy = (this.width ?? 600) - 260 >= (space?.tabs.length ?? 0) * 105; // else the buttons keep to their icons, so that the tabs can be read
     const button = (id, label, name, color, tip, fn) => press(h_flex().id(id).flex_none().h(28).px(10).gap(6).items_center().rounded(8).bg(color + TINT.soft).border_1().border_color(color + TINT.line)
       .text_size(12).font_medium().text_color(color).hover(s => s.bg(color + TINT.strong)).tooltip(tip).child(icon("plus", 12, color)).child(icon(name, 13, color)).when(roomy, el => el.child(label)), fn);
@@ -79,10 +79,11 @@ export class Chat {
       .on_size_change((size, cx) => { this.width = zoomed(size).w; cx.notify(); })
       .child(h_flex().flex_1().min_w(0).gap(6).overflow_hidden().children((space?.tabs ?? []).map(tab => this.tab(tab, space, live.find(a => a.tab === tab.id), t)))
         .when(!space, el => el.child(div().px(6).min_w(0).truncate().text_size(12).text_color(t.muted).child(shared("canopy.config")?.repos?.length ? `Choose a card at the top to chat with ${agentName()}` : nothingYet()))))
-      .when(Boolean(space), el => el.child(h_flex().flex_none().gap(6)
+      .when(Boolean(space), el => el.child(h_flex().flex_none().gap(6).items_center()
+        .when(Boolean(w), el => el.child(press(h_flex().id("chat-past").size(28).justify_center().items_center().rounded(8).hover(s => s.bg(t.hover)).tooltip("Undo a request, or open a past chat").child(icon("clock", 14, t.muted)), () => openPast(w))))
         .child(button("chat-new-agent", agentName(), agentOf().icon, agentOf().color, `New ${agentName()} chat in this worktree`, () => startAgent(space)))
         .child(button("chat-new-terminal", "Terminal", "icons/shell.svg", INK.shell, "New plain terminal in this worktree", () => {
-          const folder = worktreeOf(space, worktrees())?.path;
+          const folder = w?.path;
           run("tab.new", { space: space.id, ...(folder ? { folder } : {}), focus: true });
         }))));
   }

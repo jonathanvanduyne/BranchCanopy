@@ -34,9 +34,9 @@ URL = "http://localhost:$CANOPY_PORT"
 PARTS = ("setup", "start", "stop", "url")
 
 
-def key_of(cfg, repo):
-    """The name canopy.json has a repo under in "stacks": it may be written with ~ or through a link."""
-    return next((k for k in cfg.get("stacks") or {} if os.path.realpath(os.path.expanduser(k)) == os.path.realpath(repo)), None)
+def key_of(cfg, repo, part="stacks"):
+    """The name canopy.json has a repo under in "stacks" or another part: it may be written with ~ or through a link."""
+    return next((k for k in cfg.get(part) or {} if os.path.realpath(os.path.expanduser(k)) == os.path.realpath(repo)), None)
 
 
 def commands(cfg, repo):

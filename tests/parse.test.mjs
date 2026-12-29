@@ -1,9 +1,12 @@
 // Run: node --test tests/*.mjs
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { carry, drawable, tabbed } from "../mod/columns.js";
-import { MAX_HITS, PER_FILE, ancestors, diffRows, find, parseHits, parseStatus, untab } from "../mod/parse.js";
+import { LOG, MAX_HITS, PER_FILE, ancestors, diffRows, find, parseBlame, parseHits, parseLog, parseStatus, untab } from "../mod/parse.js";
 import { ago, checksOf, forGitSh, holding, parts, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "../mod/pulls.js";
 
 test("git status: staged, unstaged, new, deleted and conflicts, with their line counts", () => {
@@ -74,4 +77,21 @@ test("pages, names and ages", () => {
   assert.equal(prPage({ host: "azure", url: "u" }, "files"), "u?_a=files");
   assert.deepEqual([ticketName("me/app#12"), ticketName("AB-1")], ["#12", "AB-1"]);
   assert.deepEqual([0, 5, 125, 3000].map(m => ago(new Date(Date.now() - m * 60000 - 1000).toISOString())), ["now", "5m", "2h", "2d"]);
+});
+
+test("a file's history follows it through a rename, and a line's author is found", () => {
+  const root = mkdtempSync(join(tmpdir(), "canopy-")), git = (...args) => spawnSync("git", ["-c", "user.name=Ada", "-c", "user.email=ada@example.com", ...args], { cwd: root, encoding: "utf8" }).stdout;
+  try {
+    git("init", "-q");
+    writeFileSync(join(root, "old name.txt"), "one\ntwo\nthree\n"); git("add", "."); git("commit", "-qm", "First (#1)");
+    git("mv", "old name.txt", "né.txt"); git("commit", "-qm", "Rename");
+    writeFileSync(join(root, "né.txt"), "one\nTWO\nthree\n"); git("commit", "-qam", "Louder");
+    const past = parseLog(git(...LOG, "--", "né.txt"));
+    assert.deepEqual(past.map(c => [c.text, c.path, c.who]), [["Louder", "né.txt", "Ada"], ["Rename", "né.txt", "Ada"], ["First (#1)", "old name.txt", "Ada"]]);
+    const blame = n => parseBlame(git("blame", "--porcelain", "--no-textconv", "-L", `${n},${n}`, "--", "né.txt"));
+    assert.deepEqual([blame(1).text, blame(2).text, blame(2).sha], ["First (#1)", "Louder", past[0].sha]);
+    writeFileSync(join(root, "né.txt"), "ONE\nTWO\nthree\n");
+    assert.equal(blame(1), null);
+    assert.deepEqual([parseLog(""), parseBlame("")], [[], null]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

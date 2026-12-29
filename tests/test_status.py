@@ -214,6 +214,19 @@ class Status(unittest.TestCase):
             self.assertEqual([e["id"] for e in out["new"]], ["c1"], "a look that was cut off must not swallow it")
             self.assertEqual(look(d, lambda *_: ("ok", {}))["new"], [])
 
+    def test_one_code_host_at_a_time(self):
+        repos = [{"host": None}, {"host": "github"}, {"host": "azure"}]
+        self.assertEqual([status.host_of(cfg, repos) for cfg in ({}, {"host": "azure"}, {"host": "gone"})], ["github", "azure", "github"])
+        self.assertEqual(status.host_of({"host": "azure"}, repos[:2]), "github", "a choice no repository is on is left aside")
+        self.assertIsNone(status.host_of({}, repos[:1]))
+
+    def test_only_the_host_in_use_is_asked(self):
+        repos = [{"path": "/" + host, "host": host, "slug": "a/b/c", "name": host, "worktrees": [], "error": None} for host in ("github", "azure")]
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(status, "local", return_value={"repos": repos}), mock.patch.object(status, "prs_of", return_value=("me", [], [])), \
+                mock.patch.object(status, "tracked", return_value=("ok", {})), mock.patch.object(status.azure, "prs_of", side_effect=AssertionError) as other:
+            self.assertEqual(status.remote(CFG, d, "2026-01-03")["failed"], [])
+            other.assert_not_called()
+
     def test_what_went_wrong_is_told_not_the_hint_after_it(self):
         with self.assertRaisesRegex(RuntimeError, "fatal: no such branch"):
             status.sh([status.system.script_shell(), "-c", "echo 'fatal: no such branch\nhint: try again' >&2; exit 1"])

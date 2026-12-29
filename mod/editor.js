@@ -3,10 +3,10 @@
 // lacks (it has no colors for TypeScript and JSX). Both stand still at full height; what moves is the box around them.
 import { div } from "gpui-kit";
 import { Editor, EditorState, h_flex } from "gpui-base";
-import { settings, shared, theme } from "herdr";
+import { settings, theme } from "herdr";
 import { INK, RAINBOW, TINT } from "./colors.js";
 import { PAD, TAB, carry, drawable, tabbed } from "./columns.js";
-import { mono, zoomed } from "./data.js";
+import { mono, prefers, zoomed } from "./data.js";
 import { indentOf, stepOf } from "./indent.js";
 import { colors, editorSyntax, highlightJob, highlightStep, renderLine } from "./syntax.js";
 
@@ -18,7 +18,7 @@ export class CodeEditor {
   /** `changed(cx)` is called when the user edits. */
   constructor(changed) { this.changed = changed; this.size = { w: 0, h: 0 }; this.x = this.y = 0; }
 
-  get font() { return shared("canopy.config")?.code_size ?? 11; }
+  get font() { return prefers("code_size"); }
   /** Sizes in the app's own pixels. A row is a whole number of window pixels, as the editor rounds it. */
   measure() {
     const zoom = settings().zoom || 1, font = this.font;
@@ -118,6 +118,8 @@ export class CodeEditor {
   }
   across(line, col, m) { return tabbed(this.lines[line].slice(0, col), [], m.tab, m.char).reduce((x, p) => x + (p.width ?? p.text.length * m.char), 0); }
 
+  /** The cursor's line, counted from 1. */
+  get row() { const at = this.code.selected_range().end; return this.lines ? this.lineOf(at) + 1 : this.text.slice(0, at).split("\n").length; }
   /** Puts a line (from 1) in the middle and the cursor on it. */
   go(line) {
     const lines = this.lines ?? this.text.split("\n"), n = clamp(line, 1, lines.length);
@@ -159,7 +161,7 @@ export class CodeEditor {
   render(t) {
     const m = this.measure();
     if (this.plain) return Editor.new(this.code).font_family(mono()).text_size(m.font).flex_1().min_h(0);
-    const c = colors(t), rainbow = shared("canopy.config")?.indent_rainbow !== false, count = this.lines.length, gutter = this.gutter(m), most = this.reach();
+    const c = colors(t), rainbow = prefers("indent_rainbow"), count = this.lines.length, gutter = this.gutter(m), most = this.reach();
     const from = clamp(Math.floor(this.y / m.row) - 2, 0, count), to = Math.min(count, Math.ceil((this.y + Math.max(this.size.h, 900)) / m.row) + 2);
     const shown = Array.from({ length: to - from }, (_, i) => from + i), at = n => div().absolute().top(n * m.row - this.y).h(m.row).line_height(`${m.row}px`).whitespace_nowrap();
     const mark = this.mark && div().absolute().left(0).right(0).top((this.mark - 1) * m.row - this.y).h(m.row).bg(t.accent + TINT.medium);

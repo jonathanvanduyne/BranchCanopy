@@ -1,10 +1,11 @@
 // The left column's upper island: where the selected worktree's ticket and pull request stand, and what waits on you.
-// Two tiles say it at a glance and open their pages; below them, the details, what to do, and the unresolved comments.
+// Two tiles say it at a glance and open their pages; below them, the details, what to do, the unresolved comments and the errors.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { notify, setShared, shared, theme } from "herdr";
 import { INK, TINT } from "./colors.js";
-import { EYE, HOSTS, agentName, agentOf, ago, checksOf, chip, current, frameColor, hostName, icon, isDefault, nothingYet, openOn, openSetup, openUrl, ownerOf, press, prOf, prPage, reviewOf, ticketName, ticketOf, ticketUrl, tracker, trackerName, zoomed } from "./data.js";
+import { EYE, HOSTS, agentName, agentOf, ago, checksOf, chip, current, frameColor, hostName, icon, isDefault, mono, nothingYet, openOn, openSetup, openUrl, ownerOf, press, prOf, prPage, report, reviewOf, ticketName, ticketOf, ticketUrl, tool, tracker, trackerName, zoomed } from "./data.js";
+import { Errors, mistakes } from "./errors.js";
 import { promptFor, todoColor } from "./todo.js";
 import { askAgent, fixConflicts, openPr } from "./work.js";
 
@@ -22,10 +23,32 @@ function toneOf(k, t) {
 }
 
 export class Status {
-  init() { this.width = 560; this.asked = new Map(); } // row id -> "busy" or "sent"
+  init() { this.width = 560; this.asked = new Map(); this.logs = new Map(); this.errors = new Errors(); } // row id -> "busy" or "sent"
 
   get tab() { return shared("canopy.updates") ?? "details"; }
   from(name) { return name === "ticket" ? ["file-text", INK.ticket] : [PR, INK.pull]; }
+
+  /** A failed check's log: a first click reads and shows it, the next one folds it away. */
+  log(n, cx) {
+    const w = current(), key = `${w?.path} ${n.url}`, known = this.logs.get(key);
+    if (!w || known?.busy) return;
+    if (known && !known.error) { this.logs.set(key, { ...known, open: !known.open }); return; }
+    this.logs.set(key, { busy: true, open: true });
+    cx.spawn(async cx => {
+      try { this.logs.set(key, { open: true, ...await tool("checklog.py", ["show", w.path, n.url], 90000) }); }
+      catch (e) { this.logs.set(key, { open: true, error: String(e.message ?? e) }); }
+      cx.notify();
+    });
+  }
+  /** The link under a failing check, and the log itself once it is open. */
+  logOf(n, t) {
+    const l = this.logs.get(`${current()?.path} ${n.url}`);
+    return v_flex().gap(5)
+      .child(press(h_flex().id(`log-${n.id}`).h(18).gap(5).items_center().text_size(11).text_color(t.dim).hover(s => s.text_color(t.foreground)), (_e, cx) => { cx.stop_propagation(); this.log(n, cx); })
+        .child(l?.busy ? icon("spinner", 10, t.accent).spin(900) : icon(l?.open ? "chevron-down" : "chevron-right", 10, t.dim)).child(l?.busy ? "Reading its log" : l?.open ? "Hide the log" : "Show the log"))
+      .when(Boolean(l?.open && !l.busy), el => el.child(l.text ? div().id(`log-text-${n.id}`).max_h(180).overflow_y_scroll().p(8).rounded(6).bg(t.background).font_family(mono()).text_size(10.5).line_height("15px").text_color(t.muted).child(l.text)
+        : div().text_size(11.5).text_color(t.dim).child(l.error ? `Couldn't read it: ${l.error}` : `${l.why} Click the row to open it.`)));
+  }
 
   /** Hands a row to the worktree's chat. A conflict is merged in first, so the AI tool has something to resolve. */
   ask(n, pr, cx) {
@@ -36,8 +59,11 @@ export class Status {
       let sent = false;
       try {
         if (n.id === "conflict") { notify({ title: await fixConflicts(w, pr?.base), timeout: 9000 }); sent = true; }
-        else sent = await askAgent(w, promptFor(n, pr));
-      } catch (e) { notify({ title: "Couldn't merge", body: String(e.message ?? e), level: "error", timeout: 12000 }); }
+        else {
+          const log = n.check && this.logs.get(`${w.path} ${n.url}`)?.text;
+          sent = await askAgent(w, [promptFor(n, pr), log && `The end of its log, as the check printed it:\n${log.split("\n").map(l => `> ${l}`).join("\n")}`].filter(Boolean).join("\n\n"));
+        }
+      } catch (e) { report("Couldn't merge", e, w); }
       if (sent) this.asked.set(key, "sent"); else this.asked.delete(key);
       cx.notify();
     });
@@ -64,7 +90,8 @@ export class Status {
           .child(div().flex_shrink_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(n.title))
           .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(n.where ?? ""))
           .when(Boolean(n.at), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(ago(n.at)))))
-        .when(Boolean(n.text), el => el.child(div().max_h(34).overflow_hidden().text_size(12).line_height("17px").text_color(t.muted).child(n.text))))
+        .when(Boolean(n.text), el => el.child(div().max_h(34).overflow_hidden().text_size(12).line_height("17px").text_color(t.muted).child(n.text)))
+        .when(Boolean(n.check && n.url), el => el.child(this.logOf(n, t))))
       .children(ask ? [ask] : []);
   }
 
@@ -98,7 +125,7 @@ export class Status {
     if (!known) return this.tile("tile-ticket", t.dim, `Open in ${app}`, ticketUrl(key), t)
       .child(h_flex().h(18).gap(6).items_center().child(this.source("ticket", ticketName(key), short)).children(others))
       .child(h_flex().h(17).gap(6).items_center().text_size(12).text_color(t.dim).when(Boolean(jira?.asking), el => el.child(icon("spinner", 11, t.dim).spin(900)))
-        .child(div().min_w(0).truncate().child(jira?.asking ? `Asking ${app}…` : k?.error ?? jira?.error ?? (["ok", "off", "login", undefined].includes(state) ? "Not read yet" : state))));
+        .child(div().min_w(0).truncate().child(jira?.asking ? `Asking ${app}…` : k?.error ?? jira?.error ?? (!state || ["ok", "off", "login"].includes(state) ? "Not read yet" : state))));
     const tone = toneOf(k, t), stage = { new: 1, indeterminate: 2, done: 3 }[k.category] ?? 2;
     return this.tile("tile-ticket", tone, `${k.summary}\nOpen in ${app}`, ticketUrl(key), t)
       .child(this.head("ticket", short, ticketName(key), k.status, tone, t, ...others))
@@ -177,7 +204,7 @@ export class Status {
       if (pr.threads) out.push(row("threads", "Threads", `${pr.threads.open} open${pr.waiting ? ` (${pr.waiting} you answered last)` : ""}, ${pr.threads.resolved} resolved`));
       if (pr.files) out.push(row("size", "Size", `${pr.files} files, +${pr.add} −${pr.del}`, t.foreground, prPage(pr, "files")));
     }
-    return out.length ? out : [div().px(14).py(8).text_size(12).text_color(t.dim).child("Nothing to show yet")];
+    return out.length ? out : [div().px(14).py(8).text_size(12).text_color(t.dim).child(tracker() === "none" ? "The pull request's reviewers, checks and size show here once there is one" : "The ticket and the pull request show here once this branch has them")];
   }
 
   render() {
@@ -188,7 +215,8 @@ export class Status {
         this.width = zoomed(size).w;
         cx.notify();
       });
-    if (!sel) return root.child(div().p(14).text_size(12).text_color(t.muted).child(nothingYet()));
+    if (!sel) return root.child(div().p(14).text_size(12).text_color(t.muted).child(nothingYet()))
+      .when(mistakes().length > 0, el => el.child(div().id("canopy-errors").flex_1().min_h(0).overflow_y_scrollbar().children(this.errors.list(t))));
     const tab = this.tab;
     const unplaced = tracker() === "azure" && !shared("canopy.config")?.azure?.project && hostName(sel.repo) !== HOSTS.azure;
     const looking = Boolean(jira?.asking) || shared("canopy.looking") === true;
@@ -204,11 +232,11 @@ export class Status {
         .child(pr ? this.pull(pr, t) : !data ? this.empty("no-pr", PR, "Loading…", "", null, t) : data.failed?.includes(sel.repo) ? this.empty("no-pr", PR, "Couldn't read pull requests", "Check the sign-in", openSetup, t)
           : this.empty("no-pr", PR, "No open pull request", "Open one", sel.branch && !isDefault(sel) ? () => openPr(sel) : null, t)))
       .child(h_flex().flex_none().h(32).px(8).gap(2).items_center().border_b(1).border_color(t.input)
-        .child(pick("details", "Details", 0, t.dim)).child(pick("todo", "To do", rows.length, todoColor(rows, t))).child(pick("talk", "Unresolved comments", open.length, INK.talk))
+        .child(pick("details", "Details", 0, t.dim)).child(pick("todo", "To do", rows.length, todoColor(rows, t))).child(pick("talk", this.width < 520 ? "Comments" : "Unresolved comments", open.length, INK.talk)).child(pick("errors", "Errors", mistakes().length, t.blocked))
         .child(div().flex_1())
         .child(press(h_flex().id("updates-refresh").flex_none().h(24).px(7).gap(5).items_center().rounded(6).text_size(11).text_color(error ? t.blocked : t.dim).hover(s => s.bg(t.hover)).tooltip(error ?? `Ask ${[...new Set([hostName(sel.repo), ...(tracker() === "none" ? [] : [trackerName()])])].join(" and ")} again`)
           .child(looking ? icon("spinner", 12, t.dim).spin(900) : icon(AGAIN, 12, error ? t.blocked : t.dim)).child(error ? "Couldn't refresh" : data?.at ? ago(data.at) : "…"), () => { if (!looking) setShared("canopy.refresh", Date.now()); })))
       .child(v_flex().id(`canopy-status-${tab}-${sel.path}`).flex_1().min_h(0).overflow_y_scrollbar().py(4)
-        .children(tab === "talk" ? this.comments(open, pr, t) : tab === "details" ? this.details(tickets, pr, t) : this.todo(rows, pr, t)));
+        .children(tab === "errors" ? this.errors.list(t) : tab === "talk" ? this.comments(open, pr, t) : tab === "details" ? this.details(tickets, pr, t) : this.todo(rows, pr, t)));
   }
 }

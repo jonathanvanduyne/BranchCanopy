@@ -1,6 +1,6 @@
 // Closing terminals: what runs in them is ended first, so nothing keeps going, or keeps its port, without a window.
-import { hc, notify, panes, run, shared } from "herdr";
-import { onWindows, tool } from "./data.js";
+import { hc, panes, run, shared } from "herdr";
+import { onWindows, report, tool } from "./data.js";
 
 /** The terminals of these tabs. The ones on other machines are left to Herdr. */
 export const terminalsOf = tabs => panes().filter(p => tabs.some(tab => tab.id === p.tab) && /^t\w+$/.test(p.terminal ?? ""));
@@ -19,7 +19,7 @@ export async function endPrograms(tabs) {
   if (!open.length) return;
   for (const end of [endStacks, endRest]) {
     try { await end(open); }
-    catch (e) { notify({ title: "Something may still run", body: `Couldn't end all that ran in the closed terminal: ${e.message ?? e}`, level: "warning" }); }
+    catch (e) { report("A closed terminal's program may still run", e); }
   }
 }
 

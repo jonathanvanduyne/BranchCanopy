@@ -70,4 +70,25 @@ function openIn(pr, tickets, ticketUrl, t) {
   return { tickets, rows, open, words, count: rest.length + open.length, color: rest.length && open.length ? t.blocked : open.length ? INK.talk : todoColor(rows, t) };
 }
 
-export { openIn, placeOf, promptFor, todoColor };
+const many = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+/** [words, theme color] for a worktree's last test run. `stamp` is how its files are now: another one than the run's means they changed since. */
+function testState(r, stamp) {
+  if (!r) return ["Not run yet", "dim"];
+  if (r.running) return ["Running the tests…", "working"];
+  if (r.state === "none") return ["No tests for what changed here", "dim"];
+  if (r.state === "stopped") return ["Stopped before it was done", "dim"];
+  if (r.state === "late") return ["Stopped: it took too long", "blocked"];
+  const old = r.old || Boolean(stamp && r.stamp !== stamp), said = r.state === "failed" ? (r.failed ? `${many(r.failed, "test")} failed` : "The tests failed") : r.passed ? `${many(r.passed, "test")} passed` : "The tests passed";
+  return old ? [`${said}, before your last changes`, "dim"] : [said, r.state === "failed" ? "blocked" : "done"];
+}
+
+/** What to ask the AI tool after a failed run. What the tests printed is quoted, cut to its start. */
+function failedTests(r) {
+  const quote = (text, lines) => text.split("\n").slice(0, lines).map(l => `> ${l.slice(0, 300)}`).join("\n");
+  const list = r.failures.slice(0, 10).map(f => [`- ${f.name}${f.file ? ` (${f.file}${f.line ? `:${f.line}` : ""})` : ""}`, f.message && quote(f.message, 8)].filter(Boolean).join("\n"));
+  const rest = r.failures.length - list.length, last = r.ran.filter(s => s.last).map(s => quote(s.last, 30));
+  return ["These tests fail on this branch:", ...list, rest > 0 && `And ${rest} more.`, ...last, `This is what ran:\n${r.ran.filter(s => !s.ok).map(s => `- ${s.command}${s.folder ? ` (in ${s.folder})` : ""}`).join("\n")}`,
+    "Find out why, and fix the cause here. If a test is wrong rather than the code, say so and why before you change it. Then run these tests again.", HOLD].filter(Boolean).join("\n\n");
+}
+
+export { failedTests, openIn, placeOf, promptFor, testState, todoColor };

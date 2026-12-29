@@ -7,6 +7,7 @@ tickets Jira tickets without a saved token, through Claude's Jira connector: slo
 Code hosts: GitHub (through `gh`) and Azure DevOps (azure.py). Tickets: Jira, GitHub Issues (issues.py) or
 Azure DevOps work items (boards.py). Read-only towards all of them. Python 3.9 stdlib only.
 """
+import hashlib
 import json
 import os
 import re
@@ -67,6 +68,12 @@ def save(path, data):
 HOSTS = {"github": "GitHub", "azure": "Azure DevOps"}
 
 
+def host_of(cfg, repos):
+    """The one code host in use: the one you chose, if a repository is on it, else that of the first repository on any."""
+    hosts = [r["host"] for r in repos if r.get("host")]
+    return cfg["host"] if cfg.get("host") in hosts else hosts[0] if hosts else None
+
+
 def tracker(cfg):
     """Where tickets live: "jira", "github", "azure" or "none"."""
     kind = cfg.get("tickets")
@@ -104,7 +111,8 @@ def parse_worktrees(text):
         if not lines[0].startswith("worktree ") or any(l == "bare" or l.startswith("prunable") for l in lines):
             continue
         branch = next((l[len("branch refs/heads/"):] for l in lines if l.startswith("branch refs/heads/")), None)
-        out.append({"path": lines[0][9:], "branch": branch, "main": not out})
+        head = next((l[5:] for l in lines if l.startswith("HEAD ")), None)
+        out.append({"path": lines[0][9:], "branch": branch, "head": head, "main": not out})
     return out
 
 
@@ -137,11 +145,25 @@ def default_of(path):
         return None
 
 
+def stamp(w, rows):
+    """Without reading the files: their size and time are enough to know that it is worth a look."""
+    h = hashlib.sha1((w.get("head") or "").encode())
+    for row in rows[:2000]:
+        h.update(row.encode("utf-8", "replace"))
+        try:
+            st = os.stat(os.path.join(w["path"], row[3:]))
+            h.update(f"{st.st_mtime_ns} {st.st_size}".encode())
+        except OSError:  # deleted, or a name that git writes in quotes
+            pass
+    return h.hexdigest()[:16]
+
+
 def count_changes(w):
-    """Sets how many files a worktree has changed. One that can't be read, such as one on a disk that isn't there, says so and leaves the others alone."""
+    """Sets how many files a worktree has changed, and a stamp that is another one once any of them, or its commit, is. One that can't be read, such as one on a disk that isn't there, says so and leaves the others alone."""
     try:
         st = sh(["git", "--no-optional-locks", "status", "--porcelain", "--no-renames", "--untracked-files=all"], w["path"])
-        w["dirty"] = len([l for l in st.split("\n") if l])
+        rows = [l for l in st.split("\n") if l]
+        w["dirty"], w["stamp"] = len(rows), stamp(w, rows)
     except Exception as e:
         w["dirty"], w["error"] = None, str(e)
 
@@ -560,8 +582,9 @@ def remote(cfg, state_dir, now):
     seen_path = Path(state_dir) / "seen.json"
     seen = load(seen_path, None) or {"since": now, "ids": []}
     out = {"at": now, "me": None, "prs": [], "reviews": [], "error": None, "failed": [], "new": []}
-    keys = []
-    for repo in local(cfg, count=False)["repos"]:
+    keys, repos = [], local(cfg, count=False)["repos"]
+    host = host_of(cfg, repos)
+    for repo in repos:
         branches = [w["branch"] for w in repo["worktrees"] if w["branch"]]
         for b in branches:
             keys += tickets_of(b, cfg, repo)
@@ -569,7 +592,7 @@ def remote(cfg, state_dir, now):
             out["error"] = f"{repo['name']}: {repo['error']}"
             out["failed"].append(repo["path"])
             continue
-        if not repo["slug"]:
+        if not repo["slug"] or repo["host"] != host:
             continue
         try:
             me, prs, asks = azure.prs_of(sh, repo["slug"], branches) if repo["host"] == "azure" else prs_of(repo["slug"], branches)

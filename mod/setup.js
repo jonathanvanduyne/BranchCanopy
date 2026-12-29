@@ -2,17 +2,20 @@
 // so nothing secret passes through here; this only shows what is done.
 import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, notify, pickFolder, props, readTextFile, setShared, shared, theme } from "herdr";
+import { checking, closeOverlay, notify, pickFiles, pickFolder, props, readTextFile, setShared, shared, theme } from "herdr";
 import { INK, TINT } from "./colors.js";
-import { AGENTS, CONFIG, HOSTS, argv, closeX, icon, press, programName, tool, tracker } from "./data.js";
-import { chosen as trackerChosen, progress } from "./start.js";
+import { AGENTS, CONFIG, HERE, HOSTS, argv, closeX, icon, keepTheme, press, programName, setupColor, tool, tracker } from "./data.js";
+import { colorsIn, paletteOf } from "./palette.js";
+import { lookTab, noticesTab, ownPalettes } from "./preferences.js";
+import { chosen as trackerChosen, progress, trackersFor } from "./start.js";
 
-const TRACKERS = [["jira", "Jira"], ["github", "GitHub Issues"], ["azure", "Azure DevOps"], ["none", "None"]];
+const TABS = [["connect", "Connections"], ["look", "Look"], ["notices", "Notifications"]];
+const TRACKERS = { jira: "Jira", github: "GitHub Issues", azure: "Azure DevOps", none: "None" };
 
 export class Setup {
   init(_props, cx) {
     this.handle = cx.focus_handle();
-    this.state = null; this.error = null; this.busy = null; this.changes = 0; this.queue = [];
+    this.tab = "connect"; this.state = null; this.error = null; this.busy = null; this.changes = 0; this.queue = []; this.preferred = {}; // what was just clicked, until the file has it
     this.site = InputState.new({ placeholder: "yourcompany.atlassian.net", value: "" });
     this.project = InputState.new({ placeholder: "dev.azure.com/organization/project", value: "" });
     this.other = InputState.new({ placeholder: "The command that starts it", value: "" });
@@ -59,14 +62,16 @@ export class Setup {
     const text = await readTextFile(CONFIG());
     if (text === null || text === this.text) return;
     this.text = text;
-    setShared("canopy.config", JSON.parse(text));
+    const settings = { ...JSON.parse(text), ...this.preferred };
+    setShared("canopy.config", settings);
+    await keepTheme(settings);
   }
 
   /** Changes a setting, or opens a sign-in. `busy` names what it waits for. One at a time: what is asked meanwhile comes after it. */
   act(cx, busy, mode, ...args) {
     const step = [busy, mode, ...args], same = other => other.join("\0") === step.join("\0");
     if (!this.busy) { this.error = null; return this.work(cx, step); }
-    if (mode === "set") this.queue = this.queue.filter(q => !(q[1] === "set" && q[2] === args[0])); // only its last value counts
+    if (mode === "set" || mode === "prefer") this.queue = this.queue.filter(q => !(q[1] === mode && q[2] === args[0])); // only its last value counts
     if (!same(this.running) && !this.queue.some(same)) this.queue.push(step);
   }
   work(cx, step) {
@@ -76,12 +81,15 @@ export class Setup {
     cx.spawn(async cx => {
       try {
         const state = await this.tool(mode, ...args);
+        if (mode === "prefer" && !this.queue.some(q => q[2] === args[0])) delete this.preferred[args[0]];
         await this.reread();
-        this.take(state);
+        if (state) this.take(state);
         if (mode === "leave") setShared("canopy.refresh", Date.now()); // Esc closes the dialog without `close`
         if (mode === "open") notify({ title: "Continue in the terminal window", body: "BranchCanopy notices by itself when you are signed in.", timeout: 8000 });
-      } catch (e) { this.error = String(e.message ?? e); }
-      finally {
+      } catch (e) {
+        this.error = String(e.message ?? e);
+        if (mode === "prefer") { delete this.preferred[args[0]]; this.text = null; } // the next look shows what the file still says
+      } finally {
         const next = this.queue.shift();
         this.busy = null;
         if (next) this.work(cx, next);
@@ -90,6 +98,19 @@ export class Setup {
         cx.notify();
       }
     });
+  }
+  /** Changes a preference. The window shows it at once, before it is saved. */
+  prefer(cx, key, value) {
+    this.preferred[key] = value;
+    const settings = { ...shared("canopy.config"), [key]: value };
+    setShared("canopy.config", settings);
+    if (key === "palette" || key === "theme") cx.spawn(() => keepTheme(settings));
+    this.act(cx, key, "prefer", key, JSON.stringify(value));
+  }
+  /** Changes to a theme as it is, without a palette of yours on top. */
+  wear(cx, theme) {
+    if (shared("canopy.config")?.palette) this.prefer(cx, "palette", null);
+    this.prefer(cx, "theme", theme);
   }
   /** The system's own folder picker. The folder may be anywhere in a repository, or hold several: then you say which. */
   choose(cx) {
@@ -114,6 +135,29 @@ export class Setup {
     this.found = null;
     this.act(cx, "repos", "add", ...paths);
   }
+  /** Brings in a palette, from a file or from what was copied. */
+  chooseColors(cx) {
+    if (this.choosing) return;
+    this.choosing = true;
+    cx.spawn(async cx => {
+      try {
+        const [path] = await pickFiles({ prompt: "Use these colors" }) ?? [];
+        if (path) await this.bring(cx, await readTextFile(path), path.split(/[\\/]/).pop());
+      } catch (e) { this.error = `That file can't be read as text: ${e.message ?? e}`; }
+      finally { this.choosing = false; cx.notify(); }
+    });
+  }
+  keepPalettes(all) { setShared("canopy.palettes", all); }
+  /** Takes one of your palettes off the list. The theme below it stays. */
+  dropPalette(cx, name) {
+    this.keepPalettes(ownPalettes().filter(p => p.name !== name));
+    if (shared("canopy.config")?.palette?.name === name) this.prefer(cx, "palette", null);
+  }
+  async bring(cx, text, name) {
+    const base = JSON.parse(await readTextFile(`${HERE()}/theme.json`)), found = paletteOf(colorsIn(text ?? ""), base.colors.background);
+    if (found) { this.error = null; this.keepPalettes([...ownPalettes().filter(p => p.name !== name), { name, ...found }]); this.prefer(cx, "palette", { name, ...found }); }
+    else { this.error = `No colors found${name === "Pasted colors" ? " in what you copied" : ` in ${name}`}. A list like #0B5FFF, #FF6B35 is enough.`; cx.notify(); }
+  }
   saveSite(cx) {
     const text = this.site.value().trim(), was = (shared("canopy.config")?.jira?.site ?? "").replace(/^https:\/\//, "");
     if (text.replace(/^https:\/\//, "").replace(/\/$/, "") !== was) this.act(cx, "site", "set", "jira.site", JSON.stringify(text));
@@ -133,7 +177,7 @@ export class Setup {
   step(n, done, title, t, ...inside) {
     return h_flex().flex_none().items_start().gap(12)
       .child(done ? h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(11).bg(t.done + TINT.soft).child(icon("check", 13, t.done))
-        : h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(11).bg(INK.setup + TINT.soft).text_size(12).font_semibold().text_color(INK.setup).child(String(n)))
+        : h_flex().flex_none().w(22).h(22).items_center().justify_center().rounded(11).bg(setupColor(t) + TINT.soft).text_size(12).font_semibold().text_color(setupColor(t)).child(String(n)))
       .child(v_flex().flex_1().min_w(0).gap(8).child(h_flex().h(22).items_center().font_semibold().child(title)).children(inside.filter(Boolean)));
   }
   pick(id, words, mark, color, on, t, fn) {
@@ -174,12 +218,12 @@ export class Setup {
   several(t) {
     const { folder, repos, off, all } = this.found, n = repos.length - off.size;
     const button = (id, words, on, fn) => press(h_flex().id(id).flex_none().h(30).px(12).items_center().rounded(8).bg(on ? t.solid : t.raised).text_color(on ? t.solid_foreground : t.foreground).text_size(12.5).font_medium().hover(s => s.opacity(0.85)).child(words), fn);
-    return v_flex().gap(8).p(10).rounded(8).border_1().border_color(INK.setup + TINT.line)
+    return v_flex().gap(8).p(10).rounded(8).border_1().border_color(setupColor(t) + TINT.line)
       .child(div().text_size(12.5).child(`${repos.length} repositories in ${folder}`))
       .child(v_flex().gap(2).children(repos.map(r => {
         const on = !off.has(r.path);
         return press(h_flex().id(`found-${r.path}`).h(28).px(6).gap(8).items_center().rounded(6).text_size(12.5).hover(s => s.bg(t.raised))
-          .child(h_flex().flex_none().w(16).h(16).items_center().justify_center().rounded(4).border_1().border_color(on ? INK.setup : t.dim).bg(on ? INK.setup : t.background).when(on, el => el.child(icon("check", 11, t.background))))
+          .child(h_flex().flex_none().w(16).h(16).items_center().justify_center().rounded(4).border_1().border_color(on ? setupColor(t) : t.dim).bg(on ? setupColor(t) : t.background).when(on, el => el.child(icon("check", 11, t.background))))
           .child(div().flex_none().max_w(300).truncate().font_medium().text_color(on ? t.foreground : t.muted).child(r.name))
           .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(r.host ? `${HOSTS[r.host]}  ${r.slug}` : "Not on GitHub or Azure DevOps")), (_e, cx) => { if (on) off.add(r.path); else off.delete(r.path); cx.notify(); });
       })))
@@ -191,7 +235,7 @@ export class Setup {
     const list = s?.repos ?? (shared("canopy.config")?.repos ?? []).map(path => ({ path, name: path.split("/").pop() })); // until the first answer: the names, so that nothing jumps
     return this.step(1, this.done.repos, "Repositories", t,
       list.length > 0 && v_flex().gap(4).children(list.map(r => h_flex().id(`repo-${r.path}`).h(32).pl(10).pr(4).gap(8).items_center().rounded(8).bg(t.background).text_size(12.5)
-        .child(icon("folder", 14, r.error ? t.blocked : INK.setup)).child(div().flex_none().font_medium().child(r.name))
+        .child(icon("folder", 14, r.error ? t.blocked : setupColor(t))).child(div().flex_none().font_medium().child(r.name))
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(r.error ? t.blocked : t.dim).child(r.error ?? (r.host ? `${HOSTS[r.host]}  ${r.slug}` : !s ? "" : "Its remote isn't on GitHub or Azure DevOps, so no pull requests show")))
         .child(closeX(`drop-${r.path}`, 22, "Take it off the list. Nothing on disk changes.", t,
           (_e, cx) => this.act(cx, "repos", "drop", r.path))))),
@@ -204,19 +248,21 @@ export class Setup {
     const now = this.custom ? null : programName(argv()[0]), a = AGENTS[now], tool = s?.agents?.[now];
     return this.step(2, this.custom ? Boolean(this.other.value().trim()) : this.done.agent, "AI tool", t,
       h_flex().flex_wrap().gap(6).children(Object.entries(AGENTS).map(([id, x]) => this.pick(id, x.title, x.icon, x.color, now === id, t, (_e, cx) => { this.custom = false; this.act(cx, "agent", "set", "agent", JSON.stringify(id)); })))
-        .child(this.pick("other", "Other", "terminal", INK.setup, this.custom, t, (_e, cx) => { this.custom = true; this.other.focus(); cx.notify(); })),
+        .child(this.pick("other", "Other", "terminal", setupColor(t), this.custom, t, (_e, cx) => { this.custom = true; this.other.focus(); cx.notify(); })),
       this.custom ? this.field("agent-other", this.naming, this.other, t) : a && this.signIn(now, a.title, tool, t),
       now === "gemini" && tool?.installed && div().text_size(11.5).line_height("16px").text_color(t.dim).child("To use another account, type /auth in Gemini."),
       now === "gemini" && div().text_size(11.5).line_height("16px").text_color(t.dim).child("With a free Google account, Google has replaced Gemini CLI by Antigravity CLI. Choose Other and type its command."));
   }
 
+  /** The one host in use. Repositories on both: you choose. */
   hosts(s, t) {
     if (!s && shared("canopy.config")?.repos?.length) return this.step(3, false, "Code host", t, this.line("hosts", undefined, "Checking…", null, t));
-    const on = new Set((s?.repos ?? []).map(r => r.host)), orgs = Object.entries(s?.azure ?? {}), lines = [];
-    if (on.has("github")) lines.push(this.signIn("github", "GitHub", s.github, t));
-    for (const [org, { ok, who }] of orgs) lines.push(ok === null ? this.offline(`azure-${org}`, org, t)
-      : this.line(`azure-${org}`, ok, ok ? `Signed in to Azure DevOps (${org}) as ${who}` : `Not signed in to Azure DevOps (${org})`, ok ? null : "Sign in", t, "azure", ok ? this.leaveAzure(org) : null));
+    const both = new Set((s?.repos ?? []).map(r => r.host).filter(Boolean)).size > 1, lines = s?.host === "github" ? [this.signIn("github", "GitHub", s.github, t)]
+      : Object.entries(s?.azure ?? {}).map(([org, { ok, who }]) => ok === null ? this.offline(`azure-${org}`, org, t)
+        : this.line(`azure-${org}`, ok, ok ? `Signed in to Azure DevOps (${org}) as ${who}` : `Not signed in to Azure DevOps (${org})`, ok ? null : "Sign in", t, "azure", ok ? this.leaveAzure(org) : null));
     return this.step(3, this.done.host, "Code host", t,
+      both && h_flex().gap(6).children(Object.entries(HOSTS).map(([id, words]) => this.pick(`host-${id}`, words, null, setupColor(t), s.host === id, t, (_e, cx) => this.act(cx, "host", "set", "host", JSON.stringify(id))))),
+      both && div().text_size(11.5).line_height("16px").text_color(t.dim).child(`You use one at a time. Pull requests show for your repositories on ${HOSTS[s.host]}.`),
       ...(lines.length ? lines : [div().text_size(12.5).text_color(t.dim).child(s?.repos?.length ? "None of your repositories is on GitHub or Azure DevOps" : "Found by itself once a repository is added: GitHub or Azure DevOps")]));
   }
 
@@ -231,30 +277,35 @@ export class Setup {
     const set = shared("canopy.config") ?? {}, chosen = trackerChosen(set), kind = chosen ? tracker() : null, jira = kind === "jira", azure = kind === "azure", items = Object.entries(s?.boards ?? {});
     const mail = typeof s?.jira_token === "string" ? ` as ${s.jira_token}` : "";
     return this.step(4, this.done.tickets, "Tickets", t,
-      h_flex().flex_wrap().gap(6).children(TRACKERS.map(([id, words]) => this.pick(id, words, null, INK.ticket, kind === id, t, (_e, cx) => this.act(cx, "tickets", "set", "tickets", JSON.stringify(id))))),
+      h_flex().flex_wrap().gap(6).children(trackersFor(s?.host, set).map(id => this.pick(id, TRACKERS[id], null, INK.ticket, kind === id, t, (_e, cx) => this.act(cx, "tickets", "set", "tickets", JSON.stringify(id))))),
       jira && this.field("jira-site", this.siting, this.site, t),
       jira && (!s ? this.line("jira", undefined, "Checking…", null, t) : s.jira_token ? this.line("jira", true, `Signed in to Jira${mail}`, null, t, null, { what: "jira", note: `Sign out of Jira? The token in ${s.store} is deleted.` })
         : s.by_agent ? this.line("jira", true, "Claude reads your tickets if you have added its Atlassian connector. A token of your own is faster and uses no Claude time.", "Add a token", t, "jira")
         : this.line("jira", false, "Jira needs an API token to show your tickets", "Sign in", t, "jira")),
-      kind === "github" && (s?.repos?.some(r => r.host === "github") ? div().text_size(12.5).text_color(t.muted).child("Uses your GitHub sign-in from step 3") : this.signIn("github", "GitHub", s?.github, t)),
+      kind === "github" && (s?.host === "github" ? div().text_size(12.5).text_color(t.muted).child("Uses your GitHub sign-in from step 3") : this.signIn("github", "GitHub", s?.github, t)),
       azure && this.field("azure-project", this.placing, this.project, t),
       azure && div().text_size(11.5).line_height("16px").text_color(s?.unplaced?.length ? t.working : t.dim).child(s?.unplaced?.length ? `Which project are the work items of ${s.unplaced.join(", ")} in? Paste its address above.` : "Only needed if your work items aren't in the repository's own project"),
       ...(azure ? items.filter(([org, ok]) => ok || !s.azure?.[org]).map(([org, ok]) => ok === null ? this.offline(`boards-${org}`, org, t) : this.line(`boards-${org}`, ok === true, ok === true ? `Work items of ${org} can be read` : ok ? `Your token for ${org} can't read work items. Make one that can.` : `Not signed in to Azure DevOps (${org})`, ok === true ? null : "Sign in", t, "azure", ok === true && !s.azure?.[org] ? this.leaveAzure(org) : null)) : []),
       chosen && kind !== "none" && div().text_size(11.5).line_height("16px").text_color(t.dim).child(jira ? "A ticket is found by its key in the branch name, like ABC-123-fix-login." : `${azure ? "A work item" : "An issue"} is found by its number in the branch name, like 123-fix-login.`));
   }
 
+  /** The names of the tabs, in the title bar. */
+  tabs(t) {
+    return h_flex().flex_none().gap(2).children(TABS.map(([id, words]) => press(h_flex().id(`setup-${id}`).h(28).px(11).items_center().rounded(7).text_size(12.5).font_medium()
+      .bg(this.tab === id ? setupColor(t) + TINT.medium : INK.clear).text_color(this.tab === id ? t.foreground : t.muted).hover(s => s.text_color(t.foreground)).child(words), () => { this.tab = id; this.error = null; })));
+  }
   render() {
     const t = theme(), s = this.state;
     this.done = s ? progress(s, shared("canopy.config")) : {};
-    return v_flex().id("canopy-setup").track_focus(this.handle).size_full().p(16).justify_center().text_size(13).text_color(t.foreground)
+    return v_flex().id("canopy-setup").track_focus(this.handle).size_full().p(16).text_size(13).text_color(t.foreground)
       .on_key_down((e, cx) => { if (e.key === "escape") this.close(); cx.stop_propagation(); })
-      .child(v_flex().w_full().max_h_full().overflow_hidden().rounded(12).border_2().border_color(INK.setup).bg(t.popover).shadow_lg()
-        .child(h_flex().flex_none().h(48).px(18).gap(10).items_center().bg(INK.setup + TINT.wash)
-          .child(icon("settings", 16, INK.setup)).child(div().flex_none().text_size(14).font_semibold().child("Set up BranchCanopy")).child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child("Many branches under one roof")))
+      .child(v_flex().w_full().max_h_full().overflow_hidden().rounded(12).border_2().border_color(setupColor(t)).bg(t.popover).shadow_lg()
+        .child(h_flex().flex_none().h(48).px(18).gap(10).items_center().bg(setupColor(t) + TINT.wash)
+          .child(icon("settings", 16, setupColor(t))).child(div().flex_none().text_size(14).font_semibold().child("Settings")).child(div().flex_1()).child(this.tabs(t)))
         .child(div().id("setup-body").min_h(0).flex_shrink_1().overflow_y_scrollbar().child(v_flex().p(18).gap(20)
-          .child(this.repos(s, t)).child(this.agent(s, t)).child(this.hosts(s, t)).child(this.tickets(s, t))))
+          .children(this.tab === "look" ? lookTab(this, t) : this.tab === "notices" ? noticesTab(this, t) : [this.repos(s, t), this.agent(s, t), this.hosts(s, t), this.tickets(s, t)])))
         .child(h_flex().flex_none().px(18).py(12).gap(12).items_center().bg(t.chrome)
-          .child(div().flex_1().min_w(0).text_size(11.5).line_height("16px").text_color(this.error ? t.blocked : t.dim).child(this.error ?? "Sign-ins happen in a terminal window. BranchCanopy never sees your passwords."))
+          .child(div().flex_1().min_w(0).text_size(11.5).line_height("16px").text_color(this.error ? t.blocked : t.dim).child(this.error ?? (this.tab === "connect" ? "Sign-ins happen in a terminal window. BranchCanopy never sees your passwords." : "Changes show and save right away.")))
           .child(press(h_flex().id("setup-done").flex_none().h(30).px(16).items_center().rounded(8).bg(t.solid).text_color(t.solid_foreground).text_size(12.5).font_medium().hover(s => s.opacity(0.85)).child("Done"), () => this.close()))));
   }
 }
