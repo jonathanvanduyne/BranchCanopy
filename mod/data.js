@@ -84,12 +84,12 @@ const at = i => { const all = palette(); return all[i % all.length]; };
 export const nextColor = w => ((shared("canopy.colors")?.[w.path] ?? 0) + 1) % palette().length;
 export const colorOf = w => ownerOf(w) ? INK.review : at(shared("canopy.colors")?.[w?.path] ?? 0);
 /** What a window of the selected worktree is outlined in. */
-export const frameColor = t => { const w = current(); return w && prefers("colored_frames") ? colorOf(w) : t.input; };
+export const frameColor = t => { const w = current(); return w && !isHome(w) && prefers("colored_frames") ? colorOf(w) : t.input; };
 /** Gives every new worktree the least used color, and keeps it. */
 export function assignColors(all) {
   const colors = { ...(shared("canopy.colors") ?? {}) };
   let changed = false;
-  for (const w of all) if (colors[w.path] === undefined) {
+  for (const w of all) if (colors[w.path] === undefined && !isHome(w)) {
     const used = palette().map((_, i, all) => Object.values(colors).filter(c => c % all.length === i).length);
     colors[w.path] = used.indexOf(Math.min(...used));
     changed = true;
@@ -124,6 +124,25 @@ export function isDefault(w) {
   const name = shared("canopy.local")?.repos?.find(r => r.path === w.repo)?.default;
   return name ? w.branch === name : /^(main|master)$/.test(w.branch ?? "");
 }
+/** A repository's main checkout while it is on the default branch: worktrees are made from it, and nobody works in it. So it has no card. On another branch it is work like any other. */
+export const isHome = w => Boolean(w?.main) && isDefault(w);
+/** Goes to the worktree you worked in last, if the window shows none or a main checkout. Only when BranchCanopy opens and when a worktree went away: who goes to a main checkout stays there. */
+export function leaveHome() {
+  const all = worktrees(), here = current(all);
+  if (here && !isHome(here)) return;
+  const next = all.filter(w => !isHome(w) && !asideOf(w) && spaceOf(w, all)).sort((a, b) => (b.active ?? 0) - (a.active ?? 0))[0];
+  if (next) run("space.select", { id: spaceOf(next, all).id });
+}
+/** Goes to a main checkout, in a plain terminal: no AI tool starts there. */
+export function goHome(w) {
+  const space = spaceOf(w);
+  if (space) run("space.select", { id: space.id }); else run("space.new", { name: `${w.repo.split("/").pop()} ${w.branch}`, folder: w.path, focus: true });
+}
+/** What goes on in a main checkout, which has no card to show it: [words], or an empty list. */
+export function stirring(w) {
+  const app = stackOf(w)?.running, asks = spaceOf(w)?.status === "blocked";
+  return [w.dirty > 0 && `${w.dirty} uncommitted ${w.dirty === 1 ? "file" : "files"}`, app && "its app is running", asks && `${agentName()} is asking you something`].filter(Boolean);
+}
 /** What is open on a branch with these tickets, and with the ones of its pull request: see `openIn`. */
 export const openOn = (pr, own, t) => openIn(pr, [...new Set([...own, ...(pr?.tickets ?? [])])].map(k => [k, ticketOf(k)]).filter(([, k]) => k), ticketUrl, t);
 
@@ -140,7 +159,7 @@ export const setAside = (w, aside) => setShared("canopy.aside", decide(shared("c
 export function hold(w) {
   const all = worktrees(), here = current(all)?.path === w.path;
   setAside(w, true);
-  const next = here && all.filter(o => o.path !== w.path && !asideOf(o)).map(o => spaceOf(o, all)).find(Boolean);
+  const next = here && all.filter(o => o.path !== w.path && !asideOf(o) && !isHome(o)).map(o => spaceOf(o, all)).find(Boolean);
   if (next) run("space.select", { id: next.id });
 }
 /** After a look at the worktrees. When a repository couldn't be read, its worktrees aren't gone. */

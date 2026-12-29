@@ -5,7 +5,7 @@ import { agents, checking, panes, run, shared, spaces } from "herdr";
 import { closeX } from "./button.js";
 import { closeTab } from "./close.js";
 import { INK, TINT } from "./colors.js";
-import { agentName, agentOf, argv, busy, frameColor, icon, nothingYet, openPast, openSkills, press, served, unsafe, warnUnsafe, worktreeOf, worktrees, zoomed } from "./data.js";
+import { agentName, agentOf, argv, busy, frameColor, icon, isHome, nothingYet, openPast, openSkills, press, served, unsafe, warnUnsafe, worktreeOf, worktrees, zoomed } from "./data.js";
 import { legible } from "./palette.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
@@ -34,6 +34,7 @@ export class Chat {
     const all = spaces(), space = all.find(s => s.active);
     if (!space || space.machine || !shared("canopy.config") || busy()) return;
     this.known ??= new Set(all.map(s => s.id));
+    if (isHome(worktreeOf(space, worktrees()))) return; // nobody works in a main checkout, so no AI tool starts there by itself
     const tabs = new Set(space.tabs.map(t => t.id)), terminals = panes().filter(p => tabs.has(p.tab) && p.terminal).map(p => p.terminal);
     if (!terminals.length) return;
     const mine = shared("canopy.served")?.[space.id] ?? [], serve = () => served(space.id, terminals);
