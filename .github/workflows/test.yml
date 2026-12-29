@@ -20,10 +20,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-latest } # what a Mac has: install.sh takes no other
-          - { os: ubuntu-24.04, python: "3.9" } # newer ones have no Python 3.9
+          - { os: macos-latest } # what a Mac has: install.sh takes no other. Its Python 3.9 is also the oldest one BranchCanopy runs on
           - { os: ubuntu-latest, python: "3.x" }
-          - { os: windows-latest, python: "3.9" }
           - { os: windows-latest, python: "3.x" }
     defaults:
       run:
@@ -58,6 +56,7 @@ jobs:
         run: node --test tests/*.mjs
       - name: Python, a real terminal, and Herdr's own check
         run: |
+          "$PY" --version
           if [ "$RUNNER_OS" = Linux ]; then # with a keyring of its own, gone with the machine
             dbus-run-session -- bash -c 'echo throwaway | gnome-keyring-daemon --daemonize --login --components=secrets && gnome-keyring-daemon --start --components=secrets && "$PY" tests/run.py'
           else
