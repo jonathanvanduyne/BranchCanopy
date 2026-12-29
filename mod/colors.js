@@ -51,10 +51,10 @@ export function wear(settings) {
   Object.assign(INK, PROTON, ink); Object.assign(RAINBOW, rainbow);
 }
 
-/** Code, where the theme's own color is missing or too hard to read: One Dark and GitHub Light. */
+/** Code, by what a stretch of it is (syntax.js): for a dark and for a light background. tests/syntax.test.mjs checks that each can be read there. */
 export const CODE = {
-  dark: { plain: "#d4d4d4", keyword: "#c678dd", string: "#98c379", comment: "#7f848e", function: "#61afef", type: "#e5c07b", number: "#d19a66",
-    constant: "#56b6c2", boolean: "#d19a66", operator: "#abb2bf", punctuation: "#8b929e", variable: "#e06c75", "string.escape": "#56b6c2" },
-  light: { plain: "#1f2328", keyword: "#cf222e", string: "#0a3069", comment: "#6e7781", function: "#8250df", type: "#953800", number: "#0550ae",
-    constant: "#0550ae", boolean: "#0550ae", operator: "#57606a", punctuation: "#57606a", variable: "#953800", "string.escape": "#0a3069" },
+  dark: { plain: "#D7DAE0", keyword: "#C99BF0", string: "#9FD08A", "string.escape": "#6FD3D8", comment: "#8A93A5", function: "#74B4FF", type: "#E8C98A", variable: "#F0919B",
+    number: "#E3A877", constant: "#6FD3D8", boolean: "#E3A877", operator: "#B4BCCB", punctuation: "#98A1B2" },
+  light: { plain: "#1F2328", keyword: "#A3218E", string: "#1B6E3C", "string.escape": "#0B6B78", comment: "#66707C", function: "#1F5FBF", type: "#8A5300", variable: "#B02A37",
+    number: "#A34A00", constant: "#0B6B78", boolean: "#A34A00", operator: "#4B5563", punctuation: "#5B6470" },
 };

@@ -4,7 +4,8 @@ import { current, prOf } from "./data.js";
 import { parseStatus } from "./parse.js";
 
 // Reads write nothing under .git: the folder watch would see it, and every refresh would start the next one.
-const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
+const QUIET = { "core.fsmonitor": false, "diff.autoRefreshIndex": false };
+const READ = ["--no-optional-locks", ...Object.entries(QUIET).flatMap(([key, value]) => ["-c", `${key}=${value}`])];
 const MAX = 1000;
 export const git = (root, args) => exec("git", [...READ, ...args], { cwd: root });
 

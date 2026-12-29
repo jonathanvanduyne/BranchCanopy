@@ -11,7 +11,8 @@ import { indentOf, stepOf } from "./indent.js";
 import { colors, editorSyntax, highlightJob, highlightStep, renderLine } from "./syntax.js";
 
 const BAR = 10;
-const PLAIN = { ts: "js", tsx: "js", mts: "js", cts: "js", jsx: "js", mjs: "js", toml: "yaml", jsonc: "json", svelte: "html", vue: "html" };
+/** What Herdr's own editor calls a language of ours, where a file's ending doesn't tell it. */
+const NATIVE = { js: "js", json: "json", html: "html", toml: "yaml" };
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
 
 export class CodeEditor {
@@ -34,7 +35,7 @@ export class CodeEditor {
     this.step = stepOf(rows);
     this.code = EditorState.new({
       value: text, readonly, font_family: mono(), font_size: m.font, tab_size: hard ? clamp(Math.round(TAB / (m.char * zoom)), 1, 16) : this.step, hard_tabs: hard, folding: false,
-      ...(this.plain ? { language: PLAIN[ext] ?? ext, syntax: editorSyntax(theme()) } : { language: "txt", line_numbers: false }),
+      ...(this.plain ? { language: NATIVE[lang] ?? ext, syntax: editorSyntax(theme()) } : { language: "txt", line_numbers: false }),
     });
     this.code.on("change", (_e, cx) => {
       const now = this.code?.value();
