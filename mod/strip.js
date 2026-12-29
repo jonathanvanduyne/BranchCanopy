@@ -22,6 +22,7 @@ import { testState } from "./todo.js";
 import * as herdr from "herdr";
 
 const LIGHTS = 84, BUTTON = 34, GAP = 8, CARD = 32, TOP = 8, PLUS = 132, ASKED = 104, STUCK = 92, GEAR = 30, LOGO = 26, LEAST = 190, MOST = 440; // LIGHTS clears the Mac's window buttons
+const DOT = 3.5, HOP = 4.5, BEAT = 90; // the dots on a card: how large, how high they hop, and how long each is up
 const STATUS = { working: "working", blocked: "blocked", done: "done", idle: "idle" };
 
 const short = text => text.length > 160 ? text.slice(0, 160).replace(/\s+\S*$/, "") + "…" : text;
@@ -272,12 +273,21 @@ export class Strip {
     return div().absolute().left(x).top(TOP).w(width).h(CARD).opacity(faded ? 0.4 : 1).child(card).when(alert, el => el.child(this.corner(count, color, t)));
   }
 
-  /** The three dots at the end of a card's badge: everything else you can do with the worktree. They spread under the pointer, and take the color of what is going on. */
+  /** The three dots at the end of a card's badge: everything else you can do with the worktree. They take the color of what is going on, and hop one after the other as their menu opens. */
   dots(w, x, color) {
-    const what = about(w), told = hint(what), t = theme(), tone = told ? t[told[0]] : color;
-    return press(h_flex().id(`menu-${w.path}`).flex_none().w(26).h(17).gap(2.5).items_center().justify_center().rounded(ROUND.item).when(Boolean(told), el => el.bg(tone + TINT.soft)).hover(s => s.bg(tone + TINT.strong).gap(4.5)).tooltip([...(told ? [told[1]] : []), "Everything else for this worktree"].join("\n")),
-      (_e, cx) => { cx.stop_propagation(); openMenu(w, x); })
-      .children(what.tests?.running ? [icon("spinner", 11, tone).spin(900)] : [0, 1, 2].map(() => div().flex_none().w(3.5).h(3.5).rounded(circle(3.5)).bg(tone)));
+    const what = about(w), told = hint(what), t = theme(), tone = told ? t[told[0]] : color, up = this.hopping?.path === w.path ? this.hopping.dot : null;
+    return press(h_flex().id(`menu-${w.path}`).flex_none().w(26).h(17).gap(2.5).items_center().justify_center().rounded(ROUND.item).when(Boolean(told), el => el.bg(tone + TINT.soft)).hover(s => s.bg(tone + TINT.strong)).tooltip([...(told ? [told[1]] : []), "Everything else for this worktree"].join("\n")),
+      (_e, cx) => { cx.stop_propagation(); this.hop(w, cx); openMenu(w, x); })
+      .children(what.tests?.running ? [icon("spinner", 11, tone).spin(900)] : [0, 1, 2].map(i => div().id(`dot-${w.path}-${i}`).relative().flex_none().w(DOT).h(DOT).rounded(circle(DOT)).bg(tone).top(up === i ? -HOP : 0).transition("top", { duration: BEAT, easing: "ease-out" })));
+  }
+  /** Each dot goes up as the one before it comes down, twice along the row. Another click starts it again. */
+  hop(w, cx) {
+    const mine = this.hopping = { path: w.path, dot: 0 };
+    for (let n = 1; n <= 6; n++) cx.timer.after(n * BEAT, cx => {
+      if (this.hopping !== mine) return;
+      if (n === 6) this.hopping = null; else mine.dot = n % 3;
+      cx.notify();
+    });
   }
 
   /** How wide a card would like to be: its branch name in full, next to what else it shows. */
