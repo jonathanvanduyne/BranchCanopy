@@ -17,5 +17,7 @@
   "poll_seconds": 60,
   "jira_minutes": 15,
   "code_size": 11,
-  "indent_rainbow": true
+  "indent_rainbow": true,
+  "editor": "vscode",
+  "editor_command": ""
 }

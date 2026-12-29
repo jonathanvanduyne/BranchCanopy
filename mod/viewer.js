@@ -5,6 +5,7 @@ import { checking, notify, readTextFile, setShared, shared, theme, window, write
 import { INK, RAINBOW, TINT } from "./colors.js";
 import { MARK, ago, chip, current, drafts, frameColor, icon, keepDraft, mono, onMac, openFile, openSetup, openUrl, opened, prefers, press, report, setupColor, tool } from "./data.js";
 import { CodeEditor } from "./editor.js";
+import { EDITORS } from "./defaults.js";
 import { git } from "./git.js";
 import { indentOf, stepOf } from "./indent.js";
 import { LOG, diffRows, parseBlame, parseLog } from "./parse.js";
@@ -320,12 +321,26 @@ export class Viewer {
         .when(this.unsure && !now, el => el.child(link("guide-setup", "Open the setup"))));
   }
 
+  /** The line to open elsewhere: the cursor's, or the first change of a diff. */
+  get line() { return this.full ? this.editor.row : (this.rows && !this.commit && this.rows.find(r => r.kind === "+" && r.now)?.now) || 1; }
+  /** Opens the file in your own editor. It gets what is saved: edits that aren't stay here. */
+  elsewhere(open, root, cx) {
+    if (this.starting) return;
+    this.starting = true;
+    cx.spawn(async cx => {
+      try { await tool("ide.py", ["open", root, open.path, String(this.line)], 20000, { config: true, data: false }); }
+      catch (e) { notify({ title: "The file wasn't opened", body: String(e.message ?? e), level: "warning", timeout: 10000 }); }
+      finally { this.starting = false; cx.notify(); }
+    });
+  }
+
   render() {
     const t = theme(), repo = shared("canopy.git"), open = repo && opened(repo.root), f = open && repo.files.find(f => f.path === open.path);
     const root = v_flex().id("canopy-viewer").size_full().min_h(0).overflow_hidden().border_t(2).border_r(2).border_b(2).rounded_tr(10).rounded_br(10).border_color(frameColor(t)).text_color(t.foreground)
       .track_focus(this.keys).on_key_down((e, cx) => { if (e.keystroke === "cmd-s" || e.keystroke === "ctrl-s") { this.save(cx); cx.stop_propagation(); cx.notify(); } });
     if (this.guiding) return root.child(this.guide(t));
     if (!open) return root.child(this.empty(t, "No file open", "Pick a file, a search result or a change on the left"));
+    const editor = prefers("editor") === "other" ? "your editor" : EDITORS[prefers("editor")] ?? "your editor";
     const at = open.path.lastIndexOf("/"), bar = this.full && this.bar(t);
     const mode = (id, label) => press(h_flex().id(`mode-${id}`).h(20).px(9).items_center().rounded(5).text_size(11.5).bg(open.mode === id ? t.selected : t.canvas).text_color(open.mode === id ? t.foreground : t.dim)
       .hover(s => s.text_color(t.foreground)).child(label), () => openFile(repo.root, open.path, id));
@@ -337,6 +352,8 @@ export class Viewer {
         .when(Boolean(f?.add), el => el.child(chip(`+${f.add}`, t.done, t))).when(Boolean(f?.del), el => el.child(chip(`−${f.del}`, t.blocked, t)))
         .when(this.unsaved, el => el.child(press(h_flex().id("viewer-save").flex_none().h(24).px(8).gap(6).items_center().rounded(6).text_size(11.5).bg(t.solid).text_color(t.solid_foreground).hover(s => s.opacity(0.85))
           .tooltip("Save this file").child(this.saving ? "Saving…" : "Save").child(div().opacity(0.7).child(onMac() ? "⌘S" : "Ctrl+S")), (_e, cx) => this.save(cx))))
+        .when(f?.status !== "D", el => el.child(press(h_flex().id("viewer-elsewhere").flex_none().h(24).px(8).gap(6).items_center().rounded(6).text_size(11.5).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground))
+          .tooltip(this.unsaved ? `Opens the saved file in ${editor}. Your unsaved edits stay here.` : `Open in ${editor}, at the same line`).child(icon("mods/canopy/external.svg", 12, t.dim)).child(this.starting ? "Opening…" : `Open in ${editor}`), (_e, cx) => this.elsewhere(open, repo.root, cx))))
         .child(h_flex().flex_none().p(2).gap(2).rounded(7).bg(t.canvas).child(mode("file", "File")).when(Boolean(f) || open.mode === "diff", el => el.child(mode("diff", "Diff"))).child(mode("history", "History"))))
       .when(Boolean(bar), el => el.child(bar))
       .child(this.note ? this.empty(t, this.note, open.path) : this.full ? this.editor.render(t) : this.past ? this.commits(t) : this.rows ? this.lines(t) : div())

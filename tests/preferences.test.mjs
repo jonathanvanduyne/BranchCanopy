@@ -3,16 +3,24 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { INK, PALETTE, THEMES, wear } from "../mod/colors.js";
-import { DEFAULTS, NOTE_FONTS } from "../mod/defaults.js";
+import { DEFAULTS, EDITORS, NOTE_FONTS } from "../mod/defaults.js";
 import { worktreeColors } from "../mod/palette.js";
 
 test("config.default.json and the code agree on every preference", () => {
   const file = JSON.parse(readFileSync(new URL("../mod/config.default.json", import.meta.url), "utf8"));
   for (const [key, value] of Object.entries(DEFAULTS)) assert.deepEqual(file[key], value, key);
 });
-test("setup.py saves every font the settings offer", () => {
-  const allowed = readFileSync(new URL("../mod/setup.py", import.meta.url), "utf8").match(/key == "note_font":\n\s+return value in \(([^)]*)\)/)[1];
-  assert.deepEqual([...allowed.matchAll(/"(\w+)"/g)].map(m => m[1]), Object.keys(NOTE_FONTS));
+test("setup.py saves every font and every editor the settings offer", () => {
+  const code = readFileSync(new URL("../mod/setup.py", import.meta.url), "utf8");
+  for (const [key, choices] of [["note_font", NOTE_FONTS], ["editor", EDITORS]]) {
+    const allowed = code.match(new RegExp(`key == "${key}":\\n\\s+return value in \\(([^)]*)\\)`))[1];
+    assert.deepEqual([...allowed.matchAll(/"(\w+)"/g)].map(m => m[1]), Object.keys(choices));
+  }
+});
+test("ide.py can start every editor the settings offer, under the same name", () => {
+  const code = readFileSync(new URL("../mod/ide.py", import.meta.url), "utf8").split("EDITORS = {")[1].split("\n}")[0];
+  const { other, ...known } = EDITORS;
+  assert.deepEqual(Object.fromEntries([...code.matchAll(/^ {4}"(\w+)": (?:\{"name": |jetbrains\()"([^"]+)"/gm)].map(m => [m[1], m[2]])), known);
 });
 test("every theme is whole, and all worktree colors can be told apart in it", () => {
   const read = file => JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), "utf8")), names = theme => Object.keys(theme.colors).sort();

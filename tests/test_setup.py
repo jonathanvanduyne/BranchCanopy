@@ -103,9 +103,9 @@ class Setup(unittest.TestCase):
                 setup.change({}, "palette", bad)
 
     def test_preferences_take_only_what_they_can_be(self):
-        for key, value in (("notes", False), ("code_size", 14), ("note_font", "georgia"), ("card_icons", []), ("card_icons", ["stack", "tests"])):
+        for key, value in (("notes", False), ("code_size", 14), ("note_font", "georgia"), ("editor", "zed"), ("editor_command", "vi $FILE"), ("editor_command", ""), ("card_icons", []), ("card_icons", ["stack", "tests"])):
             self.assertEqual(setup.change({"a": 1}, key, value), {"a": 1, key: value})
-        for key, value in (("notes", "no"), ("notify_bots", 1), ("code_size", True), ("code_size", 40), ("note_font", "Papyrus"), ("card_icons", ["boat"]), ("card_icons", "stack")):
+        for key, value in (("notes", "no"), ("notify_bots", 1), ("code_size", True), ("code_size", 40), ("note_font", "Papyrus"), ("editor", "notepad"), ("editor_command", ["vi"]), ("editor_command", "vi \"$FILE"), ("card_icons", ["boat"]), ("card_icons", "stack")):
             with self.assertRaises(SystemExit):
                 setup.change({}, key, value)
 

@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 WINDOWS, MAC = os.name == "nt", sys.platform == "darwin"
+HAS_XCODE = MAC
 KEEPS_WINDOW = MAC  # Terminal shows a window's text after its program ended; the others close it
 PYTHON = [sys.executable, "-X", "utf8"]  # utf8: Windows would read and print in a code page of its own
 PROJECT_PYTHON, VENV = ("python", ".venv/Scripts") if WINDOWS else ("python3", ".venv/bin")  # as a project's own commands name them
@@ -200,6 +201,11 @@ def apart():
     return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
 
 
+def launch(args, folder):
+    """Starts a program with a window of its own, which stays when this one ends."""
+    return subprocess.Popen(program(args), cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **apart())
+
+
 # --- where programs are ---------------------------------------------------------------
 
 def python():
@@ -223,8 +229,23 @@ def lacking():
 
 def usual_path():
     """Folders that an app started from the desktop may not have on its PATH."""
-    here = [os.path.expanduser(os.path.join("~", ".local", "bin"))]
+    toolbox = r"%LOCALAPPDATA%\JetBrains\Toolbox\scripts" if WINDOWS else "~/.local/share/JetBrains/Toolbox/scripts"
+    here = [os.path.expanduser(os.path.join("~", ".local", "bin")), os.path.expandvars(os.path.expanduser(toolbox))]
     return (["/opt/homebrew/bin", "/usr/local/bin"] if MAC else registry_path() if WINDOWS else []) + here
+
+
+def app(command, inside=None, bundle=None, windows=()):
+    """What starts an app that you installed, as the start of a command, or None. Most aren't on the PATH. On a Mac, `inside` is its command within the app, and
+    a `bundle` is an app that passes a file on to its running window only if `open` starts it. `windows`: where its installer puts it, within Windows' folders for programs, without `.exe`."""
+    import glob
+    def first(*patterns):
+        return next((found[-1] for found in (sorted(glob.glob(os.path.expandvars(os.path.expanduser(p)))) for p in patterns) if found), None)
+    if MAC and bundle:
+        at = first(f"/Applications/{bundle}.app", f"~/Applications/{bundle}.app")
+        if at:
+            return ["open", "-na", at, "--args"]
+    at = (first(f"/Applications/{inside}", f"~/Applications/{inside}") if MAC and inside else first(*(f"{folder}/{at}.exe" for at in windows for folder in (r"%LOCALAPPDATA%\Programs", "%ProgramFiles%"))) if WINDOWS else None) or find(command)
+    return [at] if at else None
 
 
 def registry_path():

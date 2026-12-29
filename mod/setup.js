@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { Input, InputState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, notify, pickFiles, pickFolder, props, readTextFile, setShared, shared, theme } from "herdr";
 import { INK, TINT } from "./colors.js";
-import { AGENTS, CONFIG, HERE, HOSTS, argv, closeX, icon, keepTheme, press, programName, setupColor, tool, tracker } from "./data.js";
+import { AGENTS, CONFIG, HERE, HOSTS, argv, closeX, icon, keepTheme, prefers, press, programName, setupColor, tool, tracker } from "./data.js";
 import { colorsIn, paletteOf } from "./palette.js";
 import { lookTab, noticesTab, ownPalettes } from "./preferences.js";
 import { chosen as trackerChosen, progress, trackersFor } from "./start.js";
@@ -20,7 +20,8 @@ export class Setup {
     this.own = InputState.new({ placeholder: "othercompany.atlassian.net", value: "" });
     this.project = InputState.new({ placeholder: "dev.azure.com/organization/project", value: "" });
     this.other = InputState.new({ placeholder: "The command that starts it", value: "" });
-    for (const [field, flag, save] of [[this.site, "siting", cx => this.saveSite(cx)], [this.own, "owning", cx => this.saveOwn(cx)], [this.project, "placing", cx => this.saveProject(cx)], [this.other, "naming", cx => this.saveOther(cx)]]) {
+    this.opener = InputState.new({ placeholder: "myeditor --line $LINE $FILE", value: "" });
+    for (const [field, flag, save] of [[this.site, "siting", cx => this.saveSite(cx)], [this.own, "owning", cx => this.saveOwn(cx)], [this.project, "placing", cx => this.saveProject(cx)], [this.other, "naming", cx => this.saveOther(cx)], [this.opener, "opening", cx => this.saveOpener(cx)]]) {
       field.on("focus", (_e, cx) => { this[flag] = true; cx.notify(); });
       field.on("blur", (_e, cx) => { this[flag] = false; save(cx); cx.notify(); });
       field.on("submit", (_e, cx) => save(cx));
@@ -29,6 +30,7 @@ export class Setup {
     this.handle.focus();
     this.custom = !AGENTS[programName(argv()[0])];
     if (this.custom) this.other.set_value(argv().join(" "));
+    this.opener.set_value(prefers("editor_command"));
     this.site.set_value((shared("canopy.config")?.jira?.site ?? "").replace(/^https:\/\//, ""));
     this.project.set_value(shared("canopy.config")?.azure?.project ?? "");
     this.look(cx);
@@ -177,6 +179,10 @@ export class Setup {
     const text = this.other.value().trim();
     if (this.custom && text && text !== argv().join(" ")) this.act(cx, "agent", "set", "agent", JSON.stringify(text));
   }
+  saveOpener(cx) {
+    const text = this.opener.value().trim();
+    if (text !== prefers("editor_command")) this.prefer(cx, "editor_command", text);
+  }
 
   // --- the pieces ---
 
@@ -316,7 +322,7 @@ export class Setup {
       ...(jira ? this.ownSites(s, t) : []),
       kind === "github" && (s?.host === "github" ? div().text_size(12.5).text_color(t.muted).child("Uses your GitHub sign-in from step 3") : this.signIn("github", "GitHub", s?.github, t)),
       azure && this.field("azure-project", this.placing, this.project, t),
-      azure && div().text_size(11.5).line_height("16px").text_color(s?.unplaced?.length ? t.working : t.dim).child(s?.unplaced?.length ? `Which project are the work items of ${s.unplaced.join(", ")} in? Paste its address above.` : "Only needed if your work items aren't in the repository's own project"),
+      azure && div().text_size(11.5).line_height("16px").text_color(s?.unplaced?.length ? t.working : t.dim).child(s?.unplaced?.length ? `Which project are the work items of ${s.unplaced.join(", ")} in? Paste its address above.` : "Work items are read from the same Azure DevOps project as your repository. Paste an address only if yours are in another project."),
       ...(azure ? items.filter(([org, ok]) => ok || !s.azure?.[org]).map(([org, ok]) => ok === null ? this.offline(`boards-${org}`, org, t) : this.line(`boards-${org}`, ok === true, ok === true ? `Work items of ${org} can be read` : ok ? `Your token for ${org} can't read work items. Make one that can.` : `Not signed in to Azure DevOps (${org})`, ok === true ? null : "Sign in", t, "azure", ok === true && !s.azure?.[org] ? this.leaveAzure(org) : null)) : []),
       chosen && kind !== "none" && div().text_size(11.5).line_height("16px").text_color(t.dim).child(jira ? "A ticket is found by its key in the branch name, like ABC-123-fix-login." : `${azure ? "A work item" : "An issue"} is found by its number in the branch name, like 123-fix-login.`));
   }
@@ -324,16 +330,17 @@ export class Setup {
   /** The names of the tabs, in the title bar. */
   tabs(t) {
     return h_flex().flex_none().gap(2).children(TABS.map(([id, words]) => press(h_flex().id(`setup-${id}`).h(28).px(11).items_center().rounded(7).text_size(12.5).font_medium()
-      .bg(this.tab === id ? setupColor(t) + TINT.medium : INK.clear).text_color(this.tab === id ? t.foreground : t.muted).hover(s => s.text_color(t.foreground)).child(words), () => { this.tab = id; this.error = null; })));
+      .bg(this.tab === id ? t.selected : INK.clear).text_color(this.tab === id ? t.foreground : t.muted).hover(s => s.text_color(t.foreground)).child(words), () => { this.tab = id; this.error = null; })));
   }
   render() {
     const t = theme(), s = this.state;
     this.done = s ? progress(s, shared("canopy.config")) : {};
+    // The frame is grey: any other color could be a worktree's.
     return v_flex().id("canopy-setup").track_focus(this.handle).size_full().p(16).text_size(13).text_color(t.foreground)
       .on_key_down((e, cx) => { if (e.key === "escape") { this.close(); cx.stop_propagation(); } }) // a key that is stopped here is not typed either
-      .child(v_flex().w_full().max_h_full().overflow_hidden().rounded(12).border_2().border_color(setupColor(t)).bg(t.popover).shadow_lg()
-        .child(h_flex().flex_none().h(48).px(18).gap(10).items_center().bg(setupColor(t) + TINT.wash)
-          .child(icon("settings", 16, setupColor(t))).child(div().flex_none().text_size(14).font_semibold().child("Settings")).child(div().flex_1()).child(this.tabs(t)))
+      .child(v_flex().w_full().max_h_full().overflow_hidden().rounded(12).border_2().border_color(t.dim).bg(t.popover).shadow_lg()
+        .child(h_flex().flex_none().h(48).px(18).gap(10).items_center().bg(t.chrome)
+          .child(icon("settings", 16, t.muted)).child(div().flex_none().text_size(14).font_semibold().child("Settings")).child(div().flex_1()).child(this.tabs(t)))
         .child(div().id("setup-body").min_h(0).flex_shrink_1().overflow_y_scrollbar().child(v_flex().p(18).gap(20)
           .children(this.tab === "look" ? lookTab(this, t) : this.tab === "notices" ? noticesTab(this, t) : [this.repos(s, t), this.agent(s, t), this.hosts(s, t), this.tickets(s, t)])))
         .child(h_flex().flex_none().px(18).py(12).gap(12).items_center().bg(t.chrome)

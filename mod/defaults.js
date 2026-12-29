@@ -10,10 +10,14 @@ export const NOTE_FONTS = {
   verdana: ["Verdana", "Verdana"], georgia: ["Georgia", "Georgia"], times: ["Times New Roman", "Times New Roman"], courier: ["Courier New", "Courier New"],
 };
 
+/** The editors a file can be opened in, and what the settings call them. ide.py knows how to start each. */
+export const EDITORS = { vscode: "VS Code", cursor: "Cursor", zed: "Zed", sublime: "Sublime Text", idea: "IntelliJ IDEA", pycharm: "PyCharm", webstorm: "WebStorm", xcode: "Xcode", other: "Other" };
+
 /** The smallest and the largest text for code. */
 export const CODE_SIZES = [9, 18];
 
 export const DEFAULTS = {
   theme: "proton", colored_frames: true, card_icons: CARD_ICONS, notes: true, note_font: "handwritten", code_size: 11, indent_rainbow: true,
+  editor: "vscode", editor_command: "",
   notify_claude: true, notify_checks: true, notify_bots: false, review_bots: false,
 };

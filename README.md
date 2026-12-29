@@ -117,6 +117,8 @@ Click into a file and type. `⌘S` or `Ctrl+S` saves. If the AI changed the same
 
 `Diff` shows what you changed, and `History` every commit that touched the file. Put the cursor on a line to see who last changed it, and why.
 
+`Open in VS Code` opens the file in your own editor, at the line you are on. Cursor, Zed, Sublime Text, IntelliJ IDEA, PyCharm, WebStorm and Xcode work too, or any other editor by its command: choose yours in the settings, under **Look**.
+
 ### Tests
 
 The flask on a card runs the tests for what changed in that worktree. The first time, it suggests commands from the project's own files, for JavaScript and TypeScript, Python, Go, Rust, Ruby, PHP, Java, .NET, Elixir, Swift or Dart. Check them and save: **nothing runs before you say so**. `Other options` runs everything, shows the full output or changes the commands.
@@ -185,7 +187,7 @@ When you close the tab, BranchCanopy presses Ctrl+C in it and waits for `stop`. 
 The gear at the top right. Changes show right away.
 
 - **Connections**: repositories, AI tool, code host and tickets.
-- **Look**: Proton, Light or Dark, or colors of your own. Give it a file that has your colors in it (CSS, design tokens, a Tailwind file, a VS Code theme, a GIMP palette), or copy some and paste them. A color that would be hard to read is adjusted, in its own hue. Also here: the icons on cards, the colored frames, the notes, and the code's size and indentation.
+- **Look**: Proton, Light or Dark, or colors of your own. Give it a file that has your colors in it (CSS, design tokens, a Tailwind file, a VS Code theme, a GIMP palette), or copy some and paste them. A color that would be hard to read is adjusted, in its own hue. Also here: the icons on cards, the colored frames, the notes, the code's size and indentation, and the editor your files open in.
 - **Notifications**: what you want to hear about. People's comments always reach you.
 
 Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` on every system:
@@ -207,6 +209,8 @@ Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` 
 | `colored_frames` | frames in the worktree's color (true) |
 | `notes`, `note_font` | sticky notes (true), and their font: `handwritten` (default), `app`, `comic`, `arial`, `verdana`, `georgia`, `times` or `courier` |
 | `code_size`, `indent_rainbow` | text size (11) and colored indentation (true) in the editor |
+| `editor` | where `Open in …` opens a file: `"vscode"`, `"cursor"`, `"zed"`, `"sublime"`, `"idea"`, `"pycharm"`, `"webstorm"`, `"xcode"` or `"other"` |
+| `editor_command` | for `"other"`: your editor's command, like `myeditor --line $LINE $FILE`. `$FOLDER` is the worktree |
 | `notify_bots`, `notify_claude`, `notify_checks` | alerts for comments by bots (false), for the AI tool (true), for failing checks (true) |
 | `review_bots` | also list pull requests by bots under Reviews (false) |
 | `poll_seconds` | how often the code host is asked (60) |

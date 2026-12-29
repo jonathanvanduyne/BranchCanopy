@@ -28,6 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import azure
 import boards
+import ide
 import status
 import system
 
@@ -149,7 +150,7 @@ def state(cfg, state_dir):
         return {"repos": repos, "host": host, "agents": {n: done[n] for n in AGENTS}, "github": done["gh"], "azure": {o: f.result() for o, f in ado.items()},
                 "boards": {o: f.result() for o, f in items.items()}, "tokens": [o for o, f in saved.items() if f.result()], "unplaced": [r["name"] for r in repos if not boards.board_of(cfg, r)],
                 "tickets": status.tracker(cfg), "site": status.common_site(cfg), "jira_token": jira[status.common_site(cfg)].result(),
-                "own_sites": [{"path": p, "site": s, "host": status.host_name(s), "token": jira[s].result()} for p, s in own.items()], "store": system.STORE, "by_agent": status.by_agent(cfg)}
+                "own_sites": [{"path": p, "site": s, "host": status.host_name(s), "token": jira[s].result()} for p, s in own.items()], "editors": ide.here(), "store": system.STORE, "by_agent": status.by_agent(cfg)}
 
 
 # --- changing the settings ------------------------------------------------------------
@@ -250,6 +251,10 @@ def fits(key, value):
         return value in ("proton", "light", "dark")
     if key == "note_font":
         return value in ("handwritten", "app", "comic", "arial", "verdana", "georgia", "times", "courier")
+    if key == "editor":
+        return value in ("vscode", "cursor", "zed", "sublime", "idea", "pycharm", "webstorm", "xcode", "other")
+    if key == "editor_command":
+        return isinstance(value, str) and bool(words(value) or not value)
     if key == "code_size":
         return type(value) is int and 9 <= value <= 18
     return key == "card_icons" and isinstance(value, list) and all(v in ("ticket", "pull", "stack", "tests") for v in value)

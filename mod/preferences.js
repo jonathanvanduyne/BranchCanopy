@@ -5,7 +5,7 @@ import { Popover, h_flex, v_flex } from "gpui-base";
 import { shared } from "herdr";
 import { THEMES, TINT, themeOf } from "./colors.js";
 import { agentName, closeX, icon, inNoteFont, prefers, press } from "./data.js";
-import { CARD_ICONS, CODE_SIZES, NOTE_FONTS } from "./defaults.js";
+import { CARD_ICONS, CODE_SIZES, EDITORS, NOTE_FONTS } from "./defaults.js";
 import { worktreeColors } from "./palette.js";
 
 const ICONS = { ticket: ["mods/canopy/external.svg", "Ticket"], pull: ["mods/canopy/pull-request.svg", "Pull request"], stack: ["server", "Dev stack"], tests: ["mods/canopy/flask.svg", "Tests"] };
@@ -64,15 +64,27 @@ function cards(dialog, t) {
     (_e, cx) => dialog.prefer(cx, "card_icons", CARD_ICONS.filter(i => on.includes(i) !== (i === id))))));
 }
 
-/** The fonts to choose from, each written in itself. */
-function noteFont(dialog, t) {
-  const now = prefers("note_font"), show = (open, cx) => { dialog.picking = open; cx.notify(); };
-  return Popover.new("note-font").anchor("bottom_right").open(Boolean(dialog.picking)).on_open_change(show)
-    .trigger(h_flex().id("note-font-open").flex_none().w(180).h(30).px(10).gap(6).items_center().rounded(7).bg(t.raised).border_1().border_color(t.input).text_size(12.5).cursor_pointer().hover(s => s.bg(t.hover))
-      .child(inNoteFont(div().flex_1().min_w(0).truncate()).child(NOTE_FONTS[now]?.[0] ?? now)).child(icon("chevron-down", 12, t.dim)))
+/** A list to choose one value of a preference from. `choices`: {value: name}. `look` may dress a name up. Only one list is open at a time. */
+function choice(dialog, key, choices, t, look = el => el) {
+  const now = prefers(key), show = (open, cx) => { dialog.picking = open ? key : null; cx.notify(); };
+  const name = id => look(div().flex_1().min_w(0).truncate(), id).child(choices[id] ?? id);
+  return Popover.new(key).anchor("bottom_right").open(dialog.picking === key).on_open_change(show)
+    .trigger(h_flex().id(`${key}-open`).flex_none().w(180).h(30).px(10).gap(6).items_center().rounded(7).bg(t.raised).border_1().border_color(t.input).text_size(12.5).cursor_pointer().hover(s => s.bg(t.hover))
+      .child(name(now)).child(icon("chevron-down", 12, t.dim)))
     .content(v_flex().w(180).p(4).gap(2).rounded(8).bg(t.popover).border_1().border_color(t.border).shadow_lg().text_size(12.5).text_color(t.foreground)
-      .children(Object.entries(NOTE_FONTS).map(([id, [name]]) => press(h_flex().id(`note-font-${id}`).h(28).px(8).gap(6).items_center().rounded(6).hover(s => s.bg(t.selected))
-        .child(inNoteFont(div().flex_1().min_w(0).truncate(), id).child(name)).when(id === now, el => el.child(icon("check", 13, t.accent))), (_e, cx) => { show(false, cx); dialog.prefer(cx, "note_font", id); }))));
+      .children(Object.keys(choices).map(id => press(h_flex().id(`${key}-${id}`).h(28).px(8).gap(6).items_center().rounded(6).hover(s => s.bg(t.selected))
+        .child(name(id)).when(id === now, el => el.child(icon("check", 13, t.accent))), (_e, cx) => { show(false, cx); dialog.prefer(cx, key, id); }))));
+}
+
+/** The fonts, each written in itself. */
+const noteFont = (dialog, t) => choice(dialog, "note_font", Object.fromEntries(Object.entries(NOTE_FONTS).map(([id, [name]]) => [id, name])), t, inNoteFont);
+
+/** Your own editor, for the button above a file. Those that this computer doesn't have say so. */
+function editor(dialog, t) {
+  const here = dialog.state?.editors, choices = Object.entries(EDITORS).filter(([id]) => id === "other" || !here || id in here).map(([id, name]) => [id, here?.[id] === false ? `${name} (not found)` : name]);
+  return [row("Open files in", "The button above a file opens it there, at the same line", t, choice(dialog, "editor", Object.fromEntries(choices), t)),
+    ...(prefers("editor") === "other" ? [v_flex().gap(4).child(dialog.field("editor-command", dialog.opening, dialog.opener, t))
+      .child(div().text_size(11.5).line_height("16px").text_color(t.dim).child("The command of an editor with a window of its own. $FILE, $LINE and $FOLDER are filled in."))] : [])];
 }
 
 /** Smaller and larger, next to a line of code in that size. */
@@ -90,7 +102,7 @@ export const lookTab = (dialog, t) => [
     toggle(dialog, "colored_frames", "Frames in the worktree's color", "Shows at a glance which worktree you are in", t),
     toggle(dialog, "notes", "Sticky notes", "The little papers on a worktree's card", t),
     row("Sticky note font", null, t, noteFont(dialog, t))),
-  group("Code", "", t, codeSize(dialog, t), toggle(dialog, "indent_rainbow", "Rainbow indentation", null, t)),
+  group("Code", "", t, codeSize(dialog, t), toggle(dialog, "indent_rainbow", "Rainbow indentation", null, t), ...editor(dialog, t)),
 ];
 
 export const noticesTab = (dialog, t) => [
