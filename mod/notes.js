@@ -2,23 +2,26 @@
 // down over the window: peel a paper off the pad, write on it, throw it away when it's done.
 import { div } from "gpui-kit";
 import { Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, props, setShared, shared, theme } from "herdr";
+import { checking, closeOverlay, props, setShared, shared } from "herdr";
 import { INK, PAPER, TINT } from "./colors.js";
 import { agentName, colorOf, icon, inNoteFont, openNotes, prefers, press, worktrees } from "./data.js";
+import { ROUND, TEXT, circle } from "./sizes.js";
+import { theme } from "./theme.js";
 import { askAgent } from "./work.js";
 
 const HEADER = 49 /* layout.json's strip */, HEIGHT = 300, SPARE = 20 /* of the drawer, always behind the header */, WIDTH = 196, SHOWN = 4 /* papers on a card */, TALL = 188, DROPS = [6, 14, 2, 10, 4, 16]; // the papers don't hang in a straight line
 const COLORS = Object.keys(PAPER);
 const notesOf = path => shared("canopy.notes")?.[path] ?? [];
 
-/** The papers that hang into a worktree's card: one for each note, or a pale pad on the selected card, to write the first one. */
-export function noteTabs(w, selected, t) {
-  const notes = prefers("notes") ? notesOf(w.path) : [], color = colorOf(w);
-  if (!notes.length && !(selected && prefers("notes"))) return null;
-  const ends = notes.length ? notes.slice(0, SHOWN).map(n => PAPER[n.color] ?? PAPER.sun) : [t.dim, t.dim], first = notes.map(n => n.text.trim().split("\n")[0]).filter(Boolean).slice(0, SHOWN);
+/** The first line of each of a worktree's notes, or null when you don't use notes. */
+export const noteLines = w => prefers("notes") ? notesOf(w.path).map(n => n.text.trim().split("\n")[0]) : null;
+/** The papers that hang into a worktree's card, one for each note. Without any there is nothing: the first one is written from the menu on the card. */
+export function noteTabs(w) {
+  const lines = noteLines(w), color = colorOf(w);
+  if (!lines?.length) return null;
   return press(h_flex().id(`notes-${w.path}`).flex_none().h_full().px(4).gap(2).items_start().hover(s => s.bg(color + TINT.medium))
-    .tooltip(notes.length ? [`${notes.length} sticky ${notes.length === 1 ? "note" : "notes"}`, ...first.map(l => `• ${l.slice(0, 60)}`)].join("\n") : "Stick a note on this worktree"), (_e, cx) => { cx.stop_propagation(); openNotes(w); })
-    .children(ends.map((paper, i) => div().w(8).h(i % 2 ? 11 : 14).rounded_b(2).bg(paper).opacity(notes.length ? 1 : 0.45)));
+    .tooltip([`${lines.length} sticky ${lines.length === 1 ? "note" : "notes"}`, ...lines.filter(Boolean).slice(0, SHOWN).map(l => `• ${l.slice(0, 60)}`)].join("\n")), (_e, cx) => { cx.stop_propagation(); openNotes(w); })
+    .children(notesOf(w.path).slice(0, SHOWN).map((n, i) => div().w(8).h(i % 2 ? 11 : 14).rounded_b(ROUND.hair).bg(PAPER[n.color] ?? PAPER.sun)));
 }
 /** How much room they take on a card. */
 export const noteRoom = w => prefers("notes") ? Math.min(SHOWN, notesOf(w.path).length) * 10 + (notesOf(w.path).length ? 12 : 0) : 0;
@@ -77,21 +80,21 @@ export class Notes {
 
   paper(note, i, w, t) {
     const color = PAPER[note.color] ?? PAPER.sun, small = (id, name, tip, fn) =>
-      press(h_flex().id(`${id}-${note.id}`).size(22).items_center().justify_center().rounded(5).opacity(0.55).hover(s => s.opacity(1).bg(INK.pencil + TINT.soft)).tooltip(tip).child(icon(name, 12, INK.pencil)), fn);
+      press(h_flex().id(`${id}-${note.id}`).size(22).items_center().justify_center().rounded(ROUND.chip).opacity(0.55).hover(s => s.opacity(1).bg(INK.pencil + TINT.soft)).tooltip(tip).child(icon(name, 12, INK.pencil)), fn);
     return div().relative().flex_none().w(WIDTH).h(TALL + 18)
-      .child(v_flex().absolute().left(0).top(note.falling ? -70 : note.leaving ? 60 : DROPS[i % DROPS.length]).w(WIDTH).h(TALL).rounded(3).bg(color).shadow_lg().opacity(note.falling || note.leaving ? 0 : 1)
+      .child(v_flex().absolute().left(0).top(note.falling ? -70 : note.leaving ? 60 : DROPS[i % DROPS.length]).w(WIDTH).h(TALL).rounded(ROUND.hair).bg(color).shadow_lg().opacity(note.falling || note.leaving ? 0 : 1)
         .spring("top").transition("opacity", 160)
         .child(h_flex().flex_none().h(28).pl(8).pr(4).items_center().bg(INK.pencil + TINT.wash)
-          .children(COLORS.map(c => press(div().id(`ink-${c}-${note.id}`).w(11).h(11).mr(4).rounded(6).bg(PAPER[c]).border_1().border_color(INK.pencil + (c === note.color ? TINT.heavy : TINT.soft)).hover(s => s.border_color(INK.pencil)).tooltip("This color"), (_e, cx) => { note.color = c; this.changed = true; cx.notify(); })))
+          .children(COLORS.map(c => press(div().id(`ink-${c}-${note.id}`).w(11).h(11).mr(4).rounded(circle(11)).bg(PAPER[c]).border_1().border_color(INK.pencil + (c === note.color ? TINT.heavy : TINT.soft)).hover(s => s.border_color(INK.pencil)).tooltip("This color"), (_e, cx) => { note.color = c; this.changed = true; cx.notify(); })))
           .child(div().flex_1())
           .child(small("note-ask", "square-pen", `Hand it to ${agentName()}`, (_e, cx) => { if (note.text.trim()) { askAgent(w, note.text.trim()); this.close(cx); } }))
           .child(small("note-bin", "x", "Done: throw it away", (_e, cx) => this.bin(note, cx))))
-        .child(inNoteFont(div().flex_1().min_h(0).px(11).py(8).text_size(15).line_height("21px").text_color(INK.pencil)).child(Textarea.new(this.fields.get(note.id)).size_full())));
+        .child(inNoteFont(div().flex_1().min_h(0).px(11).py(8).text_size(TEXT.heading).line_height("21px").text_color(INK.pencil)).child(Textarea.new(this.fields.get(note.id)).size_full())));
   }
   /** The pad: a sheet of each color, to peel off. */
   pad(t) {
-    return v_flex().flex_none().w(112).h(TALL).mt(6).gap(6).child(div().text_size(11.5).text_color(t.dim).child("Peel one off"))
-      .children(COLORS.map(c => press(div().id(`pad-${c}`).w(84).h(27).rounded(3).bg(PAPER[c]).opacity(0.85).shadow_sm().transition("width", 140).hover(s => s.w(108).opacity(1)).tooltip("New note"), (_e, cx) => this.peel(c, cx))));
+    return v_flex().flex_none().w(112).h(TALL).mt(6).gap(6).child(div().text_size(TEXT.small).text_color(t.dim).child("Peel one off"))
+      .children(COLORS.map(c => press(div().id(`pad-${c}`).w(84).h(27).rounded(ROUND.hair).bg(PAPER[c]).opacity(0.85).shadow_sm().transition("width", 140).hover(s => s.w(108).opacity(1)).tooltip("New note"), (_e, cx) => this.peel(c, cx))));
   }
 
   render() {
@@ -103,15 +106,15 @@ export class Notes {
       .child(div().id("notes-header").absolute().left(0).right(0).top(0).h(HEADER).on_click((_e, cx) => this.close(cx)))
       .child(div().absolute().left(0).right(0).top(HEADER).h(HEIGHT).overflow_hidden()
         .child(v_flex().id("notes-drawer").absolute().left(24).right(24).top(this.down ? -SPARE : -HEIGHT - SPARE).h(HEIGHT + SPARE).pt(SPARE).transition("top", { duration: 200, easing: "ease-out" })
-          .rounded(14).border_2().border_color(line).bg(t.popover)
+          .rounded(ROUND.dialog).border_2().border_color(line).bg(t.popover)
           .child(h_flex().flex_none().h(42).pl(18).pr(10).gap(8).items_center()
-            .child(inNoteFont(div().text_size(17)).child("Notes to self")).child(div().min_w(0).truncate().text_size(12).text_color(t.dim).child(w?.branch ?? ""))
+            .child(inNoteFont(div().text_size(TEXT.heading)).child("Notes to self")).child(div().min_w(0).truncate().text_size(TEXT.body).text_color(t.dim).child(w?.branch ?? ""))
             .child(div().flex_1())
-            .when(Boolean(this.gone), el => el.child(press(h_flex().id("notes-back").h(24).px(10).items_center().rounded(12).text_size(11.5).bg(t.raised).hover(s => s.bg(t.hover)).child("Take the last one back out of the bin"), (_e, cx) => this.back(cx))))
-            .child(press(h_flex().id("notes-close").flex_none().size(28).items_center().justify_center().rounded(7).hover(s => s.bg(t.hover)).tooltip("Slide the drawer back up"), (_e, cx) => this.close(cx)).child(icon("mods/canopy/up.svg", 18, t.muted))))
+            .when(Boolean(this.gone), el => el.child(press(h_flex().id("notes-back").h(24).px(10).items_center().rounded(circle(24)).text_size(TEXT.small).bg(t.raised).hover(s => s.bg(t.hover)).child("Take the last one back out of the bin"), (_e, cx) => this.back(cx))))
+            .child(press(h_flex().id("notes-close").flex_none().size(28).items_center().justify_center().rounded(ROUND.control).hover(s => s.bg(t.hover)).tooltip("Slide the drawer back up"), (_e, cx) => this.close(cx)).child(icon("mods/canopy/up.svg", 18, t.muted))))
           .child(h_flex().id("notes-row").flex_none().h(TALL + 30).px(18).gap(18).items_start().overflow_x_scroll()
             .child(this.pad(t))
             .children(this.notes.map((n, i) => this.paper(n, i, w, t)))
-            .when(!this.notes.length, el => el.child(inNoteFont(div().mt(70).ml(20).text_size(16).text_color(t.dim)).child("Nothing to remember here. Lucky you."))))));
+            .when(!this.notes.length, el => el.child(inNoteFont(div().mt(70).ml(20).text_size(TEXT.heading).text_color(t.dim)).child("Nothing to remember here. Lucky you."))))));
   }
 }

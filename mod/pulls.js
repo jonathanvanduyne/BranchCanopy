@@ -40,22 +40,22 @@ export const ticketName = key => key.includes("#") ? key.slice(key.indexOf("#"))
 /** A pull request's own pages. Azure DevOps shows its checks and conflicts on the first one. */
 export const prPage = (pr, page) => pr.host !== "azure" ? `${pr.url}/${page}` : page === "files" ? `${pr.url}?_a=files` : pr.url;
 
-const VERDICT = { APPROVED: ["Approved", "done"], CHANGES_REQUESTED: ["Changes requested", "blocked"], REVIEW_REQUIRED: ["Needs review", "accent"] };
-const CI = { SUCCESS: ["Checks pass", "done"], FAILURE: ["Checks fail", "blocked"], ERROR: ["Checks fail", "blocked"], PENDING: ["Checks running", "working"], EXPECTED: ["Checks running", "working"] };
+const VERDICT = { APPROVED: ["Approved", "positive"], CHANGES_REQUESTED: ["Changes requested", "negative"], REVIEW_REQUIRED: ["Needs review", "info"] };
+const CI = { SUCCESS: ["Checks pass", "positive"], FAILURE: ["Checks fail", "negative"], ERROR: ["Checks fail", "negative"], PENDING: ["Checks running", "warning"], EXPECTED: ["Checks running", "warning"] };
 /** Once everyone who asked for changes is asked to look again, it's their turn: the code host keeps saying "changes requested". */
 export function reviewOf(pr) {
   const again = pr.reviewers?.some(r => r.state === "AGAIN") && !pr.reviewers.some(r => r.state === "CHANGES_REQUESTED");
-  return pr.review === "CHANGES_REQUESTED" && again ? ["In review again", "accent"] : VERDICT[pr.review] ?? ["No review yet", "muted"];
+  return pr.review === "CHANGES_REQUESTED" && again ? ["In review again", "info"] : VERDICT[pr.review] ?? ["No review yet", "muted"];
 }
 export const checksOf = pr => CI[pr.ci] ?? ["No checks", "muted"];
 /** The one thing to know about a pull request, as [words, theme color]: what blocks it first. */
 export function stateOf(pr) {
-  if (pr.conflict) return ["Conflicts", "blocked"];
-  if (checksOf(pr)[1] === "blocked") return checksOf(pr);
+  if (pr.conflict) return ["Conflicts", "negative"];
+  if (checksOf(pr)[1] === "negative") return checksOf(pr);
   if (pr.review === "CHANGES_REQUESTED") return reviewOf(pr);
   if (pr.draft) return ["Draft", "muted"];
-  if (checksOf(pr)[1] === "working") return checksOf(pr);
-  return pr.review ? reviewOf(pr) : ["Open", "accent"];
+  if (checksOf(pr)[1] === "warning") return checksOf(pr);
+  return pr.review ? reviewOf(pr) : ["Open", "info"];
 }
 
 export function ago(iso) {

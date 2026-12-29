@@ -6,6 +6,7 @@
   "stacks": {},
   "tests": {},
   "theme": "proton",
+  "logo": true,
   "colored_frames": true,
   "card_icons": ["ticket", "pull", "stack", "tests"],
   "notes": true,

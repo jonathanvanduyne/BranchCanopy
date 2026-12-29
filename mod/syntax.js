@@ -1,7 +1,8 @@
 // Colors for code: in the editor and in diffs. Each language is a few modes, and a mode is a list of rules, tried in their order wherever
 // the line has got to. What goes on over several lines (a comment, a template, a heredoc) is a mode that stays open at a line's end.
 // The languages are in languages.js. Without Herdr's modules, so that Node can test it.
-import { CODE } from "./colors.js";
+import { CODE, TINT } from "./colors.js";
+import { legibleOn, over } from "./palette.js";
 import { FILES, LANGUAGES, NAMES, PROGRAMS } from "./languages.js";
 
 const LONGEST = 5000; // characters of a line that get colors: longer ones are made by a machine
@@ -132,10 +133,11 @@ function brightness(color) {
   const part = i => { const v = parseInt(color.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
   return 0.2126 * part(1) + 0.7152 * part(3) + 0.0722 * part(5);
 }
-/** The colors for each kind on the theme's background, and `plain` for the rest. */
+/** The colors for each kind, and `plain` for the rest. They can be read on the theme's background, and on the green and red of a diff's lines. */
 export function colors(t) {
   const light = /^#[0-9a-f]{6}/i.test(t.background ?? "") && brightness(t.background) > 0.18, set = light ? CODE.light : CODE.dark; // from there on, black is easier to read than white
-  return { ...set, plain: t.foreground ?? set.plain };
+  const grounds = [t.background, ...[t.ansi1, t.ansi2].filter(Boolean).map(tone => over(tone + TINT.soft, t.background))];
+  return { ...Object.fromEntries(Object.entries(set).map(([kind, color]) => [kind, legibleOn(color, grounds)])), plain: t.foreground ?? set.plain };
 }
 /** The same for Herdr's own editor, which has its own idea of plain text. */
 export function editorSyntax(t) {

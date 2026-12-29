@@ -57,7 +57,7 @@ function promptFor(n, pr) {
 }
 
 /** The color of a list of to-dos: a reply first, then something to fix, then a next step. */
-const todoColor = (rows, t) => rows.some(r => r.group === "reply") ? t.blocked : rows.some(r => r.group === "fix") ? t.working : t.accent;
+const todoColor = (rows, t) => rows.some(r => r.group === "reply") ? t.negative : rows.some(r => r.group === "fix") ? t.warning : t.accent;
 
 /** What is open on a branch, for its card and for the tabs of Updates alike: `rows` (To do), `open` (Unresolved comments), and the card's `count`, `color` and `words`.
  *  A comment that waits for your reply is in both lists: the card counts it once. Red is for comments with something else to do besides. */
@@ -66,19 +66,19 @@ function openIn(pr, tickets, ticketUrl, t) {
   const open = [...(pr?.unresolved ?? []).map(c => ({ ...c, from: "pr", where: placeOf(c) })), ...tickets.flatMap(([key, k]) => (k.needs ?? []).map(c => ({ ...c, from: "ticket", where: ticketName(key) })))].sort((a, b) => a.at < b.at ? 1 : -1);
   const talk = new Set(open.map(c => `need-${c.id}`)), rest = rows.filter(r => !talk.has(r.id));
   const words = [open.length && `${open.length} unresolved comment${open.length === 1 ? "" : "s"}`, rest.length && `${rest.length} ${open.length ? "more " : ""}to do`].filter(Boolean).join(", ");
-  return { tickets, rows, open, words, count: rest.length + open.length, color: rest.length && open.length ? t.blocked : open.length ? INK.talk : todoColor(rows, t) };
+  return { tickets, rows, open, words, count: rest.length + open.length, color: rest.length && open.length ? t.negative : open.length ? INK.talk : todoColor(rows, t) };
 }
 
 const many = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 /** [words, theme color] for a worktree's last test run. `stamp` is how its files are now: another one than the run's means they changed since. */
 function testState(r, stamp) {
-  if (!r) return ["Not run yet", "dim"];
-  if (r.running) return ["Running the tests…", "working"];
-  if (r.state === "none") return ["No tests for what changed here", "dim"];
-  if (r.state === "stopped") return ["Stopped before it was done", "dim"];
-  if (r.state === "late") return ["Stopped: it took too long", "blocked"];
+  if (!r) return ["Not run yet", "neutral"];
+  if (r.running) return ["Running the tests…", "warning"];
+  if (r.state === "none") return ["No tests for what changed here", "neutral"];
+  if (r.state === "stopped") return ["Stopped before it was done", "neutral"];
+  if (r.state === "late") return ["Stopped: it took too long", "negative"];
   const old = r.old || Boolean(stamp && r.stamp !== stamp), said = r.state === "failed" ? (r.failed ? `${many(r.failed, "test")} failed` : "The tests failed") : r.passed ? `${many(r.passed, "test")} passed` : "The tests passed";
-  return old ? [`${said}, before your last changes`, "dim"] : [said, r.state === "failed" ? "blocked" : "done"];
+  return old ? [`${said}, before your last changes`, "neutral"] : [said, r.state === "failed" ? "negative" : "positive"];
 }
 
 /** What to ask the AI tool after a failed run. What the tests printed is quoted, cut to its start. */

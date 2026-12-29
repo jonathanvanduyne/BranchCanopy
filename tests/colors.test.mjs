@@ -19,7 +19,7 @@ test("every color and tint that is used has a definition", () => {
   assert.deepEqual(used.filter(u => !u.found).map(u => u.name), []);
 });
 test("every color that is taken from the theme is in it", () => {
-  const theme = JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")), known = name => name in theme.colors || Boolean(theme.ansi[/^ansi(\d+)$/.exec(name)?.[1]]);
+  const theme = JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")), known = name => name in theme.colors || name in tokens.ROLES || name === "outline" /* theme.js makes it */ || Boolean(theme.ansi[/^ansi(\d+)$/.exec(name)?.[1]]);
   const used = lines.flatMap(l => [...l.text.matchAll(/\.(?:bg|text_color|border_color)\(([^()]*)/g)].flatMap(([, inside]) => [...inside.matchAll(/\bt\.(\w+)/g)].map(m => ({ name: m[1], at: l.at }))));
   assert.ok(used.length > 200);
   assert.deepEqual(used.filter(u => !known(u.name)).map(u => `${u.name} at ${u.at}`), []);
@@ -41,8 +41,8 @@ test("On hold can be read on its yellow in every theme, and isn't the color of a
 test("the colors of actions are the theme's", () => {
   for (const [id, { file, actions }] of Object.entries(tokens.THEMES)) {
     const { colors } = JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), "utf8"));
-    assert.deepEqual(Object.keys(actions), ["done", "blocked", "working", "accent", "dim"]);
-    for (const [name, color] of Object.entries(actions)) assert.equal(color, colors[name], `${name} in ${id}`);
+    assert.deepEqual(Object.keys(actions), Object.keys(tokens.ROLES));
+    for (const [name, color] of Object.entries(actions)) assert.equal(color, colors[tokens.ROLES[name]], `${name} in ${id}`);
   }
 });
 test("no worktree can be taken for an action, for On hold, for a teammate's work, or for another worktree", () => {
@@ -59,7 +59,7 @@ test("no worktree can be taken for an action, for On hold, for a teammate's work
 });
 test("a palette of your own keeps its hues, and gives way to the actions too", () => {
   for (const theme of Object.keys(tokens.THEMES)) {
-    const { actions } = tokens.THEMES[theme], own = [actions.accent, actions.done, actions.blocked, actions.working, "#8E44AD", "#16A085"], got = worktreeColors({ theme, palette: { accent: actions.accent, colors: own } });
+    const { actions } = tokens.THEMES[theme], own = [actions.info, actions.positive, actions.negative, actions.warning, "#8E44AD", "#16A085"], got = worktreeColors({ theme, palette: { accent: actions.info, colors: own } });
     assert.equal(new Set(got).size, own.length);
     for (const color of got) for (const [name, other] of Object.entries(actions)) assert.ok(apart(color, other) >= APART, `${color} and ${name} in ${theme}`);
   }

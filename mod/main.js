@@ -3,6 +3,8 @@ import { View } from "gpui-kit";
 import { props, shared } from "herdr";
 import { Chat } from "./chat.js";
 import { wear } from "./colors.js";
+import { dress } from "./palette.js";
+import { theme } from "./theme.js";
 import { Edge } from "./edge.js";
 import { Explorer } from "./explorer.js";
 import { Menu } from "./menu.js";
@@ -30,5 +32,5 @@ export default class BranchCanopy extends View {
     this.part = new (PARTS[props()?.part] ?? Strip)();
     this.part.init?.(null, cx);
   }
-  render(cx) { wear(shared("canopy.config")); return this.part.render(cx); }
+  render(cx) { wear(shared("canopy.config")); dress(theme()); return this.part.render(cx); }
 }

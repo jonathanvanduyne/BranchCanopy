@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { PALETTE } from "../mod/colors.js";
+import { ON_SOLID, PALETTE } from "../mod/colors.js";
 import { colorsIn, paletteOf, themeWith, worktreeColors } from "../mod/palette.js";
 
 const theme = JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")), base = theme.colors.background;
@@ -26,9 +26,13 @@ test("worktrees get distinct colors that can be read, the main one first", () =>
 });
 test("the theme takes the palette's color and hue, and keeps what green, amber and red mean", () => {
   const got = themeWith(theme, { accent: "#FFD400", ground: "#0B2E13" });
-  for (const name of ["done", "working", "blocked", "foreground"]) assert.equal(got.colors[name], theme.colors[name]);
+  assert.equal(got.colors.foreground, theme.colors.foreground);
+  for (const [name, high, low] of [["done", 1, 0], ["blocked", 0, 1], ["working", 0, 2]]) { // green, red and amber: a lighter shade at most
+    const parts = [1, 3, 5].map(i => parseInt(got.colors[name].slice(i, i + 2), 16));
+    assert.ok(parts[high] > parts[low] + 40, `${name}: ${got.colors[name]}`);
+  }
   assert.notEqual(got.colors.background, base);
-  assert.equal(got.colors.solid_foreground, theme.colors.border); // dark words on a bright yellow button
+  assert.equal(got.colors.solid_foreground, ON_SOLID.dark); // dark words on a bright yellow button
   assert.deepEqual(themeWith(theme, { accent: "#4D78CC", ground: null }).colors.canvas, theme.colors.canvas);
 });
 test("settings without usable colors leave the ones BranchCanopy has", () => {

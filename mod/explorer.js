@@ -1,15 +1,17 @@
 // The code island's left half: the worktree's files, a search in them, and what changed. Picking anything shows it in the viewer.
 import { div } from "gpui-kit";
 import { Input, InputState, Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
-import { readdir } from "fs/promises";
-import { checking, setShared, shared, theme } from "herdr";
+import { checking, setShared, shared } from "herdr";
 import { MARK, drafts, frameColor, icon, nothingYet, onWindows, openFile, opened, press, script, zoomed } from "./data.js";
 import { Repo, git } from "./git.js";
 import { ancestors, find } from "./parse.js";
 import { parts } from "./pulls.js";
 import { Search } from "./search.js";
-import { Source } from "./source.js";
+import { ROUND, TEXT, circle } from "./sizes.js";
 import { ROW, pathRow } from "./source-view.js";
+import { Source } from "./source.js";
+import { theme } from "./theme.js";
+import { readdir } from "fs/promises";
 
 const TABS = [["files", "files", "Files"], ["changes", "git-branch", "Source Control"], ["search", "search", "Search"]];
 const PER_FOLDER = 500, FOUND = 300;
@@ -145,9 +147,9 @@ export class Explorer {
   }
 
   box(input, on, t, extra) {
-    return h_flex().flex_none().h(30).px(9).gap(7).items_center().rounded(7).bg(t.canvas).border_1().border_color(on ? t.accent : t.input)
+    return h_flex().flex_none().h(30).px(9).gap(7).items_center().rounded(ROUND.control).bg(t.canvas).border_1().border_color(on ? t.accent : t.outline)
       .when(Boolean(extra), el => el.child(extra))
-      .child(div().id(`box-${input === this.filter ? "filter" : "message"}`).flex_1().min_w(0).h_full().cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(input).h_full().text_size(12.5).text_color(t.foreground)));
+      .child(div().id(`box-${input === this.filter ? "filter" : "message"}`).flex_1().min_w(0).h_full().cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(input).h_full().text_size(TEXT.control).text_color(t.foreground)));
   }
 
   /** A list whose rows are only drawn while in view. It allows no click handlers inside, and reports clicks itself. */
@@ -160,26 +162,26 @@ export class Explorer {
   }
 
   files(t, shown) {
-    if (!this.folder) return div().p(14).text_size(12).line_height("17px").text_color(t.muted).child(nothingYet());
+    if (!this.folder) return div().p(14).text_size(TEXT.body).line_height("17px").text_color(t.muted).child(nothingYet());
     const changed = new Map((this.repo?.data?.files ?? []).map(f => [f.path, f.status])), above = new Set([...changed.keys()].flatMap(ancestors));
     const paint = path => t[MARK[changed.get(path)]] ?? t.foreground;
-    const unsaved = drafts(), letter = path => h_flex().flex_none().gap(6).items_center().text_size(11).text_color(paint(path))
-      .when(Boolean(unsaved[`${this.root}/${path}`]), el => el.child(div().w(7).h(7).rounded(4).bg(t.foreground))).child(changed.get(path) ?? "");
+    const unsaved = drafts(), letter = path => h_flex().flex_none().gap(6).items_center().text_size(TEXT.note).text_color(paint(path))
+      .when(Boolean(unsaved[`${this.root}/${path}`]), el => el.child(div().w(7).h(7).rounded(circle(7)).bg(t.foreground))).child(changed.get(path) ?? "");
     const body = this.found
       ? this.list("explorer-found", this.found, path => pathRow(path, t, shown).child(letter(path)), path => this.open(path))
-      : this.list("explorer-tree", this.rows(), r => r.note ? h_flex().w_full().h(ROW).pl(28 + r.depth * 14).items_center().text_size(11.5).text_color(t.dim).child(r.note) : h_flex().id(`file-${r.path}`).relative().cursor_pointer().w_full().h(ROW).pl(10 + r.depth * 14).pr(12).gap(6).items_center().text_size(12.5)
+      : this.list("explorer-tree", this.rows(), r => r.note ? h_flex().w_full().h(ROW).pl(28 + r.depth * 14).items_center().text_size(TEXT.small).text_color(t.dim).child(r.note) : h_flex().id(`file-${r.path}`).relative().cursor_pointer().w_full().h(ROW).pl(10 + r.depth * 14).pr(12).gap(6).items_center().text_size(TEXT.control)
         .bg(shown === r.path ? t.selected : t.background).hover(s => s.bg(t.hover))
         .children(Array.from({ length: r.depth }, (_, d) => div().absolute().top(0).left(16 + d * 14).w(1).h(ROW).bg(t.input)))
         .child(r.dir ? icon(`mods/files/chevron-${this.folders.has(r.path) ? "down" : "right"}.svg`, 12, t.dim) : div().w(12).flex_none())
         .child(icon(`mods/files/${r.dir ? "folder" : "file"}.svg`, 14, r.dir ? t.accent : t.dim))
-        .child(div().flex_1().min_w(0).truncate().text_color(r.dir ? above.has(r.path) ? t.working : t.muted : paint(r.path)).child(r.name))
-        .when(r.dir && above.has(r.path), el => el.child(div().flex_none().w(6).h(6).rounded(3).bg(t.working)))
+        .child(div().flex_1().min_w(0).truncate().text_color(r.dir ? above.has(r.path) ? t.warning : t.muted : paint(r.path)).child(r.name))
+        .when(r.dir && above.has(r.path), el => el.child(div().flex_none().w(6).h(6).rounded(circle(6)).bg(t.warning)))
         .when(!r.dir, el => el.child(letter(r.path))),
       (r, cx) => r.note ? null : r.dir ? this.toggle(r.path, cx) : this.open(r.path), this.tree);
     const note = this.error ?? (this.found ? this.found.length ? this.more && `The ${FOUND} best matches. Type more to narrow it down.` : "No file with that name" : !this.entries.get("") ? "Loading files…" : !this.entries.get("").length && "Empty folder");
     return v_flex().flex_1().min_h(0)
       .child(div().flex_none().px(10).pt(10).pb(8).child(this.box(this.filter, this.filtering, t, icon("search", 13, t.dim))))
-      .when(Boolean(note), el => el.child(div().flex_none().px(14).py(4).text_size(12).text_color(t.dim).child(note)))
+      .when(Boolean(note), el => el.child(div().flex_none().px(14).py(4).text_size(TEXT.body).text_color(t.dim).child(note)))
       .child(body);
   }
 
@@ -189,13 +191,13 @@ export class Explorer {
       this.shownAt = show.at;
       if (this.entries.has("")) this.reveal(show.path, cx); else this.shownAt = null;
     }
-    return v_flex().id("canopy-explorer").size_full().min_h(0).overflow_hidden().border_t(2).border_l(2).border_b(2).rounded_tl(10).rounded_bl(10).border_color(frameColor(t))
+    return v_flex().id("canopy-explorer").size_full().min_h(0).overflow_hidden().border_t(2).border_l(2).border_b(2).rounded_tl(ROUND.card).rounded_bl(ROUND.card).border_color(frameColor(t))
       .on_size_change((size, cx) => { this.width = zoomed(size).w; cx.notify(); }).text_color(t.foreground)
       .child(h_flex().flex_none().h(38).px(6).gap(2).items_center().border_b(1).border_color(t.input)
-        .children(TABS.map(([id, name, label]) => press(h_flex().id(`tab-${id}`).flex_none().h(26).px(8).gap(6).items_center().rounded(6).text_size(12).bg(tab === id ? t.selected : t.background)
+        .children(TABS.map(([id, name, label]) => press(h_flex().id(`tab-${id}`).flex_none().h(26).px(8).gap(6).items_center().rounded(ROUND.item).text_size(TEXT.body).bg(tab === id ? t.selected : t.background)
           .text_color(tab === id ? t.foreground : t.dim).when(id === "search", el => el.ml_auto()).hover(s => s.bg(t.hover)), () => { setShared("canopy.tab", id); if (id === "search") this.search.input.focus(); })
           .tooltip(label).child(icon(name, 14, tab === id ? t.accent : t.dim)).when(tab === id || (this.width ?? 300) >= 290, el => el.child(label))
-          .when(id === "changes" && count > 0, el => el.child(h_flex().h(15).min_w(15).px(4).items_center().justify_center().rounded(8).bg(t.solid).text_size(9.5).font_semibold().text_color(t.solid_foreground).child(count > 99 ? "99+" : String(count)))))))
+          .when(id === "changes" && count > 0, el => el.child(h_flex().h(15).min_w(15).px(4).items_center().justify_center().rounded(circle(15)).bg(t.solid).text_size(TEXT.mini).font_semibold().text_color(t.solid_foreground).child(count > 99 ? "99+" : String(count)))))))
       .child(tab === "changes" ? this.source.render(t, show?.path) : tab === "search" ? this.search.render(t, show) : this.files(t, show?.path));
   }
 }

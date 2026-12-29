@@ -21,6 +21,12 @@ export const INK = {
   clear: "#00000000",
 };
 
+/** The logo for a dark and for a light background: the stripes of its awning from left to right, and the rest of it. They are the brand's, so no theme and no palette changes them: see brand/README.md. */
+export const LOGO = { dark: { stripes: ["#44E1F9", "#BDDA49", "#EC8EF4", "#F0772D"], ink: "#F4F6FA" }, light: { stripes: ["#22B8D1", "#8DB520", "#C95BD3", "#F0772D"], ink: "#15171C" } };
+
+/** What is written on a button in your own main color: the one of the two that reads better on it. */
+export const ON_SOLID = { light: "#FFFFFF", dark: "#14171C" };
+
 /** Sticky notes. */
 export const PAPER = { sun: "#FFE58A", rose: "#FFC2D1", mint: "#BDEBC8", sky: "#BFDFFF", peach: "#FFD0A8" };
 
@@ -38,15 +44,17 @@ export const TINT = {
 /** Indentation in code, one per level. */
 export const RAINBOW = ["#FFFF4012", "#7FFF7F12", "#FF7FFF12", "#4FECEC12"];
 
-/** The themes to choose from. `file` is the whole theme, `ground` its background (tests/preferences.test.mjs compares the two), `ink` and
- *  `rainbow` are what it has instead of the ones above. `actions` are the colors that mean something, under the names they have in the theme, where the window takes them from:
- *  positive is `done`, negative `blocked`, warning `working`, info `accent`, neutral `dim`. Nothing else may look like them. */
+/** What an action's color means, and the name it has in a theme file, which is Herdr's. `info` is the color of what is selected or has the keyboard too: there the code says `t.accent`. */
+export const ROLES = { positive: "done", negative: "blocked", warning: "working", info: "accent", neutral: "dim" };
+
+/** The themes to choose from. `light`: is its background light. `file` is the whole theme, `ground` its background (tests/preferences.test.mjs compares the two), `ink` and
+ *  `rainbow` are what it has instead of the ones above. `actions` are the colors that mean something, by their role. The window takes them from the theme: see ROLES. Nothing else may look like them. */
 export const THEMES = {
-  proton: { name: "Proton", file: "theme.json", ground: "#282C34", worktrees: PALETTE, actions: { done: "#43D08A", blocked: "#FF3D3D", working: "#E0C285", accent: "#518FFF", dim: "#6B727E" }, ink: {}, rainbow: RAINBOW.slice() },
-  light: { name: "Light", file: "theme.light.json", ground: "#FFFFFF", worktrees: LIGHT, actions: { done: "#1A7F37", blocked: "#D9101C", working: "#8A5A00", accent: "#1F6FEB", dim: "#717B8A" }, rainbow: ["#C9A80024", "#2E9E4F1C", "#B04FB01C", "#1D9A9A1C"],
+  proton: { name: "Proton", file: "theme.json", ground: "#282C34", worktrees: PALETTE, actions: { positive: "#43D08A", negative: "#FF5C5C", warning: "#E0C285", info: "#5794FF", neutral: "#99A1AF" }, ink: {}, rainbow: RAINBOW.slice() },
+  light: { name: "Light", light: true, file: "theme.light.json", ground: "#FFFFFF", worktrees: LIGHT, actions: { positive: "#187533", negative: "#CA0F1A", warning: "#8A5A00", info: "#1B60CC", neutral: "#5B6573" }, rainbow: ["#C9A80024", "#2E9E4F1C", "#B04FB01C", "#1D9A9A1C"],
     ink: { review: "#566173", talk: "#BF1F7C", ticket: "#0B5FD6", pull: "#7440C9", setup: "#7440C9", hold: "#6B5000", holdFill: "#FFEA94", holdOver: "#FFE16B", holdLine: "#DDB62B", shell: "#1A7F37", claude: "#AD4F28", codex: "#2A7463", gemini: "#2B5FD0",
       agent: "#AD4F28", header: "#DBE1EA" } },
-  dark: { name: "Dark", file: "theme.dark.json", ground: "#141518", worktrees: PALETTE, actions: { done: "#43D08A", blocked: "#FF3D3D", working: "#E8C07D", accent: "#6EA8FF", dim: "#6E7580" }, ink: { header: "#08090A", hold: "#FFDF5E", holdFill: "#FFDF5E1F", holdOver: "#FFDF5E33", holdLine: "#A8933F" }, rainbow: RAINBOW.slice() },
+  dark: { name: "Dark", file: "theme.dark.json", ground: "#141518", worktrees: PALETTE, actions: { positive: "#43D08A", negative: "#FF5252", warning: "#E8C07D", info: "#6EA8FF", neutral: "#8A919D" }, ink: { header: "#08090A", hold: "#FFDF5E", holdFill: "#FFDF5E1F", holdOver: "#FFDF5E33", holdLine: "#A8933F" }, rainbow: RAINBOW.slice() },
 };
 export const themeOf = settings => THEMES[settings?.theme] ?? THEMES.proton;
 const PROTON = { ...INK };

@@ -1,4 +1,4 @@
-# BranchCanopy
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="brand/logo/BranchCanopy-on-dark.svg"><img src="brand/logo/BranchCanopy.svg" height="72" alt="BranchCanopy"></picture></h1>
 
 **Many branches under one roof.**
 
@@ -89,10 +89,11 @@ Every frame has the color of the worktree you are in. The green, red, amber, yel
 
 ### The cards
 
-Click one to go there. On it are the ends of its sticky notes, and three dots for everything else:
+Click one to go there. On it are the ends of its sticky notes, if it has any, and three dots for everything else:
 
 - **Open its ticket** or **its pull request** in the browser
 - **Run the app** and **run the tests**
+- **Write a sticky note**, or see those that are there
 - **Move to On hold**: clears its card away until you need it again
 
 The arrows and `Enter` work in that menu, and so do the numbers. What is in it is your choice, in the settings under **Look**.
@@ -134,7 +135,7 @@ Whatever you discard can come back: see *Looking back*. BranchCanopy never force
 
 ### Code
 
-Click into a file and type. `⌘S` or `Ctrl+S` saves. If the AI changed the same file meanwhile, you choose which version to keep.
+Click into a file and type. `⌘S` or `Ctrl+S` saves, and the `×` beside its name, or `Ctrl+W`, closes it. Edits you didn't save are still there when you open it again. If the AI changed the same file meanwhile, you choose which version to keep.
 
 `Diff` shows what you changed, and `History` every commit that touched the file. Put the cursor on a line to see who last changed it, and why.
 
@@ -181,7 +182,7 @@ The clock above the chat has two lists:
 
 ### Sticky notes
 
-Click the papers on a card and the drawer comes down. Peel one off the pad, write, and throw it away when it's done, or hand it to the AI tool as a task. Notes stay on your computer.
+Choose `Write a sticky note` in the menu on a card, and the drawer comes down. Peel one off the pad, write, and throw it away when it's done, or hand it to the AI tool as a task. What you write hangs on the card, beside the branch's name: click it to open the drawer again. Notes stay on your computer.
 
 ### Worktrees from tickets
 
@@ -223,7 +224,7 @@ When you close the tab, BranchCanopy presses Ctrl+C in it and waits for `stop`. 
 The gear at the top right. Changes show right away.
 
 - **Connections**: repositories, AI tool, code host and tickets.
-- **Look**: Proton, Light or Dark, or colors of your own. Give it a file that has your colors in it (CSS, design tokens, a Tailwind file, a VS Code theme, a GIMP palette), or copy some and paste them. A color that would be hard to read is adjusted, in its own hue. Also here: the icons on cards, the colored frames, the notes, the code's size and indentation, and the editor your files open in.
+- **Look**: Proton, Light or Dark, or colors of your own. Give it a file that has your colors in it (CSS, design tokens, a Tailwind file, a VS Code theme, a GIMP palette), or copy some and paste them. A color that would be hard to read is adjusted, in its own hue, so every text meets the WCAG AA contrast. Also here: the logo in the corner, the icons on cards, the colored frames, the notes, the code's size and indentation, and the editor your files open in.
 - **Notifications**: what you want to hear about. People's comments always reach you.
 
 Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` on every system:
@@ -242,6 +243,7 @@ Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` 
 | `theme` | `"proton"`, `"light"` or `"dark"` |
 | `palette` | your own colors on top of it, as the Look tab saves them |
 | `card_icons` | which of `"ticket"`, `"pull"`, `"stack"` and `"tests"` the menu on a card has |
+| `logo` | the logo in the top left corner (true) |
 | `colored_frames` | frames in the worktree's color (true) |
 | `notes`, `note_font` | sticky notes (true), and their font: `handwritten` (default), `app`, `comic`, `arial`, `verdana`, `georgia`, `times` or `courier` |
 | `code_size`, `indent_rainbow` | text size (11) and colored indentation (true) in the editor |
@@ -303,9 +305,11 @@ Still stuck? Open an issue, with what `Copy` gives you in the `Errors` tab. Read
 
 Tests: `python3 tests/run.py` and, with Node 22 or later, `node --test tests/*.mjs`. Some need Herdr, and are skipped without it: `python3 tests/get_herdr.py <folder>` downloads it without installing it, and prints the variables to set. GitHub runs all of them on the three systems for every change, and once a week with the newest Herdr.
 
+How it speaks, what its colors mean and where new code goes is in the [brand guide](brand/README.md). Sizes and components are in the [design system](design/README.md).
+
 Two rules that the tests check:
 
-- **Colors have names.** The themes' are in `theme.json`, `theme.light.json` and `theme.dark.json`, every other one in `mod/colors.js`.
+- **Colors and sizes have names.** The themes' colors are in `theme.json`, `theme.light.json` and `theme.dark.json`, every other one in `mod/colors.js`, and the sizes in `mod/sizes.js`.
 - **What differs between systems is in one place**, `mod/system.py`. Only a few `.js` files may ask which system it is: see `tests/test_guard.py`.
 
 ## License

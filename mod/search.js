@@ -3,7 +3,9 @@ import { div } from "gpui-kit";
 import { Input, InputState, Scrollbar, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { TINT } from "./colors.js";
 import { nothingYet, press, script } from "./data.js";
+import { legible } from "./palette.js";
 import { MAX_HITS, PER_FILE, parseHits } from "./parse.js";
+import { ROUND, TEXT } from "./sizes.js";
 
 const MAX_BYTES = 600000, ROW = 24;
 // The exit code goes to stderr: the pipe hides it, and cutting a flood of results short must not look like a failure.
@@ -61,35 +63,35 @@ export class Search {
     const from = at > 24 ? at - 18 : 0;
     return h_flex().flex_1().min_w(0).overflow_hidden().whitespace_nowrap()
       .child(div().flex_none().child((from ? "…" : "") + text.slice(from, at)))
-      .child(div().flex_none().rounded(2).bg(t.accent + TINT.strong).text_color(t.foreground).child(text.slice(at, at + size)))
+      .child(div().flex_none().rounded(ROUND.hair).bg(t.accent + TINT.strong).text_color(t.foreground).child(text.slice(at, at + size)))
       .child(div().flex_none().child(text.slice(at + size, at + size + 300)));
   }
 
   row(r, i, t, shown) {
     if (r.path) {
       const parts = r.path.split("/"), name = parts.pop();
-      return h_flex().w_full().h(ROW).px(12).gap(7).items_center().text_size(12.5)
+      return h_flex().w_full().h(ROW).px(12).gap(7).items_center().text_size(TEXT.control)
         .child(div().flex_none().text_color(t.foreground).child(name))
-        .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(parts.join("/")))
-        .child(div().flex_none().px(6).rounded(8).bg(t.raised).text_size(10.5).text_color(t.muted).child(r.n));
+        .child(div().flex_1().min_w(0).truncate().text_size(TEXT.small).text_color(t.dim).child(parts.join("/")))
+        .child(div().flex_none().px(6).rounded(ROUND.control).bg(t.raised).text_size(TEXT.badge).text_color(t.muted).child(r.n));
     }
     // No click handler here: a virtual list allows none in its rows and reports clicks itself.
-    return h_flex().id(`hit-${i}`).cursor_pointer().w_full().h(ROW).pl(12).pr(12).gap(10).items_center().text_size(12).text_color(t.muted).bg(shown?.path === r.file && shown.line === r.line ? t.selected : t.background).hover(s => s.bg(t.hover))
-      .child(div().flex_none().w(36).text_right().text_size(11).text_color(t.dim).child(String(r.line)))
+    return h_flex().id(`hit-${i}`).cursor_pointer().w_full().h(ROW).pl(12).pr(12).gap(10).items_center().text_size(TEXT.body).text_color(t.muted).bg(shown?.path === r.file && shown.line === r.line ? t.selected : t.background).hover(s => s.bg(t.hover))
+      .child(div().flex_none().w(36).text_right().text_size(TEXT.note).text_color(t.dim).child(String(r.line)))
       .child(this.marked(r.text, t));
   }
 
   render(t, shown) {
     const at = this.root;
-    const toggle = (id, text, tip) => press(div().id(`search-${id}`).flex_none().px(5).py(2).rounded(5).text_size(11.5).bg(this[id] ? t.accent + TINT.medium : t.canvas)
-      .text_color(this[id] ? t.accent : t.dim).hover(s => s.text_color(t.foreground)).tooltip(tip).child(text), (_e, cx) => { this[id] = !this[id]; this.search(cx, 0); });
+    const toggle = (id, text, tip) => press(div().id(`search-${id}`).flex_none().px(5).py(2).rounded(ROUND.chip).text_size(TEXT.small).bg(this[id] ? t.accent + TINT.medium : t.canvas)
+      .text_color(this[id] ? legible(t.accent, t, t.accent + TINT.medium) : t.dim).hover(s => s.text_color(t.foreground)).tooltip(tip).child(text), (_e, cx) => { this[id] = !this[id]; this.search(cx, 0); });
     const note = this.error ?? (this.busy && !this.rows.length ? "Searching…" : !at ? nothingYet() : this.query.trim().length < 2 ? "Type at least two characters"
       : this.count ? `${this.count}${this.limited ? "+" : ""} result${this.count === 1 ? "" : "s"} in ${this.files} file${this.files === 1 ? "" : "s"}` : "No results");
     return v_flex().id("canopy-search").flex_1().min_h(0)
-      .child(h_flex().flex_none().mx(10).mt(10).h(30).pl(9).pr(5).gap(3).items_center().rounded(7).bg(t.canvas).border_1().border_color(this.typing ? t.accent : t.input)
-        .child(div().id("search-box").flex_1().min_w(0).h_full().cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.input).h_full().text_size(12.5).text_color(t.foreground)))
+      .child(h_flex().flex_none().mx(10).mt(10).h(30).pl(9).pr(5).gap(3).items_center().rounded(ROUND.control).bg(t.canvas).border_1().border_color(this.typing ? t.accent : t.outline)
+        .child(div().id("search-box").flex_1().min_w(0).h_full().cursor_text().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.input).h_full().text_size(TEXT.control).text_color(t.foreground)))
         .child(toggle("matchCase", "Aa", "Match case")).child(toggle("regex", ".*", "Regular expression")))
-      .child(div().flex_none().px(12).py(6).text_size(11.5).text_color(this.error ? t.blocked : t.dim).child(note))
+      .child(div().flex_none().px(12).py(6).text_size(TEXT.small).text_color(this.error ? t.negative : t.dim).child(note))
       .child(div().flex_1().min_h(0).relative()
         .child(div().absolute().inset_0().child(v_virtual_list("search-results", this.rows.length, ROW, i => String(i), range => this.rows.slice(range.start, range.end).map((r, k) => this.row(r, range.start + k, t, shown)))
           .on_item_click((key, cx) => { const hit = this.rows[Number(key)]; if (hit?.file) { this.open(hit.file, hit.line); cx.notify(); } }).size_full()))

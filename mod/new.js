@@ -1,10 +1,16 @@
 // The dialog behind "+ New Worktree": paste a ticket, get a pushed branch named after it, its worktree, and the AI tool reading the ticket.
 // With a `branch` prop it checks that one out instead (a pull request without a worktree).
 import { div } from "gpui-kit";
-import { Input, InputState, Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, props, shared, theme } from "herdr";
-import { agentName, argv, argvWith, busy, closeX, icon, job, press, prs, reviews, startJob, ticketName, ticketUrl, ticketWord, tracker } from "./data.js";
-import { ask, progress, steps } from "./jobs.js";
+import { InputState, TextareaState, h_flex, v_flex } from "gpui-base";
+import { checking, closeOverlay, props, shared } from "herdr";
+import { button, closeX } from "./button.js";
+import { agentName, argv, argvWith, busy, icon, job, press, prs, reviews, startJob, ticketName, ticketUrl, ticketWord, tracker } from "./data.js";
+import { area, field, labeled } from "./field.js";
+import { ask, progress } from "./jobs.js";
+import { wrong } from "./notice.js";
+import { ROUND, TEXT } from "./sizes.js";
+import { steps } from "./steps.js";
+import { theme } from "./theme.js";
 
 /** What the chat starts with: the ticket, whatever else was pasted, and to plan before it changes anything. */
 export function firstPrompt(key, title, pasted) {
@@ -92,40 +98,31 @@ export class New {
   }
   close() { closeOverlay(props().overlay); }
 
-  field(id, focused, height, t, input) {
-    return div().id(id).flex_none().h(height).px(10).py(height > 40 ? 8 : 0).rounded(8).bg(t.background).border_1().border_color(focused ? t.accent : t.input).text_size(13).text_color(t.foreground).cursor_text().child(input);
-  }
-
   render() {
     const t = theme(), working = busy(), repos = shared("canopy.local")?.repos ?? [], pr = this.branch && [...prs(), ...reviews()].find(p => p.repo === this.repo && p.branch === this.branch), f = this.found;
     const theirs = pr && pr.author && pr.mine !== true;
-    const label = text => div().flex_none().text_size(11.5).font_medium().text_color(t.muted).child(text);
-    const button = (id, text, main, on, fn) => press(h_flex().id(id).flex_none().h(30).px(14).gap(7).items_center().rounded(8).text_size(12.5).font_medium().bg(main ? on ? t.solid : t.raised : t.popover)
-      .text_color(main ? on ? t.solid_foreground : t.dim : t.muted).hover(s => s.opacity(0.85)).child(text), fn);
-    return v_flex().id("canopy-new").track_focus(this.handle).size_full().p(18).gap(10).bg(t.popover).text_size(13).text_color(t.foreground)
+    return v_flex().id("canopy-new").track_focus(this.handle).size_full().p(18).gap(10).bg(t.popover).text_size(TEXT.lead).text_color(t.foreground)
       .on_key_down((e, cx) => { if (busy()) cx.stop_propagation(); else if (e.key === "escape") this.close(); else if (e.key === "enter" && this.branch) this.create(cx); })
-      .child(h_flex().flex_none().gap(8).items_center().child(icon("git-branch", 16, t.accent)).child(div().flex_1().text_size(14).font_semibold().child(this.branch ? theirs ? `Review ${pr.author}'s pull request` : "Check out a pull request" : tracker() === "none" ? "New worktree" : "New worktree from a ticket"))
-        .children(repos.length > 1 && !this.branch && !working ? repos.map(r => press(div().id(`repo-${r.path}`).flex_none().px(8).py(3).rounded(6).text_size(11.5).bg(this.repo === r.path ? t.selected : t.popover).text_color(this.repo === r.path ? t.foreground : t.dim).child(r.name), (_e, cx) => { this.repo = r.path; this.read(cx); }))
-          : [div().flex_none().text_size(11.5).text_color(t.dim).child((this.repo ?? "").split("/").pop())])
+      .child(h_flex().flex_none().gap(8).items_center().child(icon("git-branch", 16, t.accent)).child(div().flex_1().text_size(TEXT.title).font_semibold().child(this.branch ? theirs ? `Review ${pr.author}'s pull request` : "Check out a pull request" : tracker() === "none" ? "New worktree" : "New worktree from a ticket"))
+        .children(repos.length > 1 && !this.branch && !working ? repos.map(r => press(div().id(`repo-${r.path}`).flex_none().px(8).py(3).rounded(ROUND.item).text_size(TEXT.small).bg(this.repo === r.path ? t.selected : t.popover).text_color(this.repo === r.path ? t.foreground : t.dim).child(r.name), (_e, cx) => { this.repo = r.path; this.read(cx); }))
+          : [div().flex_none().text_size(TEXT.small).text_color(t.dim).child((this.repo ?? "").split("/").pop())])
         .when(!working, el => el.child(closeX("new-close", 24, "Close", t, () => this.close()))))
       .when(working, el => el.child(progress(t)))
       .when(!this.branch && !working, el => el
-        .child(label(ticketWord()))
-        .child(this.field("new-paste", this.pasting, 104, t, Textarea.new(this.paste).size_full()))
-        .child(h_flex().flex_none().h(20).gap(7).items_center().text_size(12).text_color(t.dim)
+        .child(labeled(ticketWord(), area("new-paste", this.paste, this.pasting, t).h(104), t))
+        .child(h_flex().flex_none().h(20).gap(7).items_center().text_size(TEXT.body).text_color(t.dim)
           .when(this.reading, el => el.child(icon("spinner", 13, t.accent).spin(900)).child("Reading the ticket…"))
-          .when(!this.reading && Boolean(f), el => el.child(icon(f.title ? "circle-check" : "clock", 13, f.title ? t.done : t.working)).when(Boolean(f.key), el => el.child(div().flex_none().font_semibold().text_color(t.accent).child(ticketName(f.key))))
+          .when(!this.reading && Boolean(f), el => el.child(icon(f.title ? "circle-check" : "clock", 13, f.title ? t.positive : t.warning)).when(Boolean(f.key), el => el.child(div().flex_none().font_semibold().text_color(t.accent).child(ticketName(f.key))))
             .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(f.title || `Couldn't read its title. Name the branch yourself, ${agentName()} can still open it.`)))
           .when(!this.reading && !f, el => el.child(tracker() === "none" ? "It names the branch" : "Its title names the branch")))
-        .child(label("Branch"))
-        .child(this.field("new-name", this.naming, 34, t, Input.new(this.name).h_full()))
-        .child(div().flex_none().text_size(12).line_height("18px").text_color(t.dim).child(`Starts from the latest main branch and is pushed. ${agentName()} then reads ${tracker() === "none" ? "the code" : "the ticket"} and proposes a plan before changing anything.`)))
-      .when(Boolean(this.branch) && !working, el => el.child(div().text_color(t.foreground).child(pr ? `#${pr.number}  ${pr.title}` : this.branch)).child(div().text_size(12).text_color(t.dim).child(`Checks out ${this.branch} in its own worktree and opens ${agentName()} there.${theirs ? " It is outlined in silver, so you can tell it isn't yours." : ""}`))
+        .child(labeled("Branch", field("new-name", this.name, this.naming, t), t))
+        .child(div().flex_none().text_size(TEXT.body).line_height("18px").text_color(t.dim).child(`Starts from the latest main branch and is pushed. ${agentName()} then reads ${tracker() === "none" ? "the code" : "the ticket"} and proposes a plan before changing anything.`)))
+      .when(Boolean(this.branch) && !working, el => el.child(div().text_color(t.foreground).child(pr ? `#${pr.number}  ${pr.title}` : this.branch)).child(div().text_size(TEXT.body).text_color(t.dim).child(`Checks out ${this.branch} in its own worktree and opens ${agentName()} there.${theirs ? " It is outlined in silver, so you can tell it isn't yours." : ""}`))
         .child(div().h(2)).child(steps({ kind: "create", existing: true }, t)))
-      .when(Boolean(this.error) && !working, el => el.child(div().flex_none().max_h(54).overflow_hidden().text_size(12).text_color(t.blocked).child(this.error)))
+      .when(Boolean(this.error) && !working, el => el.child(wrong(this.error ?? "", t)))
       .child(div().flex_1())
       .when(!working, el => el.child(h_flex().flex_none().gap(8).justify_end()
-        .child(this.made ? button("new-open", "Open without pushing", false, true, (_e, cx) => this.open(cx)) : button("new-cancel", "Cancel", false, true, () => this.close()))
-        .child(button("new-create", this.made ? "Push again" : this.branch ? "Create worktree" : "Create and push branch", true, this.ready, (_e, cx) => this.create(cx)))));
+        .child(this.made ? button("new-open", "Open without pushing", "quiet", t, (_e, cx) => this.open(cx)) : button("new-cancel", "Cancel", "quiet", t, () => this.close()))
+        .child(button("new-create", this.made ? "Push again" : this.branch ? "Create worktree" : "Create and push branch", "main", t, (_e, cx) => this.create(cx), { on: this.ready }))));
   }
 }

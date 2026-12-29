@@ -2,6 +2,11 @@
 
 Bugs and ideas: open an issue. For a bug, add your system, the AI tool and the code host, and leave out tokens and anything private. A security problem goes through [SECURITY.md](SECURITY.md) instead.
 
+## Before you start
+
+- The [brand guide](brand/README.md): what BranchCanopy is and isn't, how it speaks, what colors mean, and where new code goes.
+- The [design system](design/README.md): the components to build with, and when to use which.
+
 ## A change
 
 1. Branch from `main`, or from your fork. `main` only changes through a pull request.
@@ -13,6 +18,7 @@ For something large, open an issue first.
 
 ## What the tests insist on
 
-- Every color has a name, in `theme.json` or `mod/colors.js`.
+- Every color has a name, in `theme.json` or `mod/colors.js`, and so has every text size and corner, in `mod/sizes.js`.
+- Text fields and dialogs come from the shared components, and `design/components.html` is up to date: `node design/components.mjs`.
 - What differs between macOS, Linux and Windows is in `mod/system.py`.
 - Python programs are started through `mod/system.py`, and text files are read and written as UTF-8.
