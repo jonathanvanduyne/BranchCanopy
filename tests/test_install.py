@@ -33,7 +33,9 @@ class Install(unittest.TestCase):
         self.assertEqual({n for n, at in first.items() if (mod / n).stat().st_mtime_ns != at} - {"main.js", "__pycache__"}, set())
         self.assertEqual((self.app / "canopy.json").read_text(), '{"repos": ["mine"]}')
         self.assertTrue((self.app / "layouts" / "canopy.json").is_file() and (self.app / "themes" / "proton.json").is_file())
-        self.assertTrue(list((mod / "__pycache__").glob("system.*.pyc")))
+        where = "import importlib.util, sys; print(importlib.util.cache_from_source(sys.argv[1]))"  # Apple's Python keeps compiled files in a folder of its own
+        compiled = subprocess.run([install.system.python(), "-X", "utf8", "-c", where, str(mod / "system.py")], capture_output=True, encoding="utf-8").stdout.strip()
+        self.assertTrue(os.path.isfile(compiled), compiled)
 
     def test_what_it_found_runs_the_installed_helpers(self):
         self.app.mkdir()
