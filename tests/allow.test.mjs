@@ -16,6 +16,9 @@ function given(files, mark = "m1") {
 }
 const texts = part => part.render(cx).texts("#101010").map(x => x.text).join(" | ");
 
+/** Clicks Start, and waits for the last look at the branch. */
+async function yes(ask) { const spawn = cx.spawn; let over; try { cx.spawn = fn => { over = fn(cx); }; click(ask, "allow-start"); } finally { cx.spawn = spawn; } await over; }
+
 test("in your own worktree the AI tool starts right away", async () => {
   given([]);
   assert.equal(await startIn(own, spec), true);
@@ -29,7 +32,7 @@ test("in a teammate's it asks first, says what the branch changes, and remembers
   const ask = new Allow();
   ask.init(null, cx);
   assert.match(texts(ask), /This branch is sam's.*Read this file first.*\.claude\/settings\.json.*run commands by themselves/);
-  click(ask, "allow-start");
+  await yes(ask);
   assert.deepEqual(state.ran[0], ["tab.new", { space: "s1", folder: theirs.path, name: "Claude", argv: ["claude"], focus: true }]);
   assert.equal(await startIn(theirs, spec), true);
   state.exec = async () => ({ code: 0, stdout: JSON.stringify({ files: [], mark: "m2" }), stderr: "" });
@@ -42,9 +45,22 @@ test("it asks when it can't tell, too, and that yes is only for once", async () 
   const ask = new Allow();
   ask.init(null, cx);
   assert.match(texts(ask), /Couldn't check/);
-  click(ask, "allow-start");
+  await yes(ask);
   assert.equal(state.ran.length, 1);
   assert.equal(await startIn(theirs, spec), false);
+});
+test("a branch that changed after it asked is asked about again", async () => {
+  given([]);
+  await startIn(theirs, spec);
+  state.props = state.overlays[0].props;
+  const ask = new Allow();
+  ask.init(null, cx);
+  state.exec = async () => ({ code: 0, stdout: JSON.stringify({ files: [{ path: ".mcp.json", gone: false }], mark: "m2" }), stderr: "" });
+  await yes(ask);
+  assert.deepEqual(state.ran, []);
+  assert.match(texts(ask), /The branch changed since this opened.*\.mcp\.json/);
+  await yes(ask);
+  assert.equal(state.ran.length, 1);
 });
 test("nothing starts by itself in a teammate's worktree", () => {
   given([]);
