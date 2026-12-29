@@ -8,6 +8,7 @@ import { INK } from "./colors.js";
 import { EYE, agentName, busy, icon, openFile, ownerOf, press, tool, unsafe, warnUnsafe, worktrees } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
 import { looking, wrong } from "./notice.js";
+import { legible } from "./palette.js";
 import { heading, item } from "./row.js";
 import { ICON, ROUND, SPACE, TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
@@ -36,14 +37,26 @@ export async function startIn(w, spec) {
 const SHOWN = 6;
 export class Allow {
   init(_props, cx) {
-    this.handle = cx.focus_handle();
+    this.handle = cx.focus_handle(); this.found = props()?.found; this.busy = false;
     if (!checking()) this.handle.focus();
   }
   close() { closeOverlay(props().overlay); }
 
+  /** Looks once more before it starts: your yes is for the files that you saw, and somebody may have pulled meanwhile. */
+  go(w, cx) {
+    if (this.busy) return;
+    this.busy = true;
+    cx.spawn(async cx => {
+      const now = await bring(w).catch(() => ({})), same = now.mark === this.found.mark; // without a mark both times: it can't be checked, and you were told
+      this.busy = false;
+      if (same) return this.start(w);
+      this.changed = true; this.found = now.mark ? now : { ...this.found, ...now };
+      cx.notify();
+    });
+  }
   /** Only worktrees that are still there are remembered. */
-  go(w) {
-    const { spec, found } = props(), here = new Set(worktrees().map(w => w.path));
+  start(w) {
+    const { spec } = props(), { found } = this, here = new Set(worktrees().map(w => w.path));
     if (found.mark) setShared("canopy.allowed", { ...Object.fromEntries(Object.entries(shared("canopy.allowed") ?? {}).filter(([path]) => here.has(path))), [w.path]: found.mark });
     start(spec);
     this.close();
@@ -57,7 +70,7 @@ export class Allow {
   }
 
   render() {
-    const t = theme(), { path = "", found } = props() ?? {}, w = worktrees().find(w => w.path === path), owner = w && ownerOf(w), agent = agentName(), files = found?.files ?? [];
+    const t = theme(), { path = "" } = props() ?? {}, { found } = this, w = worktrees().find(w => w.path === path), owner = w && ownerOf(w), agent = agentName(), files = found?.files ?? [];
     if (!w) return backdrop(this, "canopy-allow", t).child(sheet(this, { id: "allow", mark: EYE, title: "This worktree is gone", color: t.dim, rows: div().text_color(t.muted).child("It was removed in the meantime.") }, t));
     return backdrop(this, "canopy-allow", t).child(sheet(this, {
       id: "allow", mark: EYE, title: `Start ${agent} in`, w, color: INK.review, dashed: true,
@@ -65,13 +78,14 @@ export class Allow {
         .child(div().text_size(TEXT.control).line_height("19px").text_color(t.foreground).child(`This branch is ${owner ? `${owner}'s` : "a teammate's"}. ${agent} reads what is in it, and may run it. It may not ask you first: a project you trusted once counts as trusted in all its worktrees.`))
         .when(!found, el => el.child(looking("Looking at what the branch brings along…", t)))
         .when(Boolean(found?.error), el => el.child(wrong(`Couldn't check what the branch brings along: ${found?.error}`, t)))
+        .when(Boolean(this.changed), el => el.child(div().text_size(TEXT.control).text_color(legible(t.warning, t)).child("The branch changed since this opened. Look at the list again.")))
         .when(files.length > 0, el => el.child(v_flex().gap(SPACE.tight).child(heading(`Read ${files.length === 1 ? "this file" : `these ${files.length} files`} first`, t.warning))
           .children(files.slice(0, SHOWN).map(f => this.file(f, w, t)))
           .when(files.length > SHOWN, el => el.child(div().px(SPACE.normal).text_size(TEXT.small).text_color(t.dim).child(`and ${files.length - SHOWN} more: ${files.slice(SHOWN, SHOWN + 3).map(f => f.path).join(", ")}${files.length > SHOWN + 3 ? "…" : ""}`)))))
         .when(Boolean(found) && !found?.error && !files.length, el => el.child(item("check", t.positive, `It changes none of ${agent}'s settings or instructions`, "Other code in it can still be run, for example by the project's own hooks and scripts", t))),
       foot: h_flex().child(div().flex_1())
         .child(button("allow-cancel", "Not now", "quiet", t, () => this.close()))
-        .child(button("allow-start", `Start ${agent}`, "main", t, () => this.go(w), { on: !busy() })),
+        .child(button("allow-start", `Start ${agent}`, "main", t, (_e, cx) => this.go(w, cx), { on: !busy() && !this.busy })),
     }, t));
   }
 }
