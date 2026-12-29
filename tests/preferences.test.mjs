@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { INK, PALETTE, THEMES, wear } from "../mod/colors.js";
-import { DEFAULTS, EDITORS, NOTE_FONTS } from "../mod/defaults.js";
+import { DEFAULTS, EDITORS, NOTE_FONTS, editorsFound } from "../mod/defaults.js";
 import { worktreeColors } from "../mod/palette.js";
 
 test("config.default.json and the code agree on every preference", () => {
@@ -21,6 +21,10 @@ test("ide.py can start every editor the settings offer, under the same name", ()
   const code = readFileSync(new URL("../mod/ide.py", import.meta.url), "utf8").split("EDITORS = {")[1].split("\n}")[0];
   const { other, ...known } = EDITORS;
   assert.deepEqual(Object.fromEntries([...code.matchAll(/^ {4}"(\w+)": (?:\{"name": |jetbrains\()"([^"]+)"/gm)].map(m => [m[1], m[2]])), known);
+});
+test("the editors to choose from are those found on this computer, and Other", () => {
+  assert.deepEqual(editorsFound({ vscode: true, cursor: false, zed: true }), { vscode: "VS Code", zed: "Zed", other: "Other" });
+  assert.deepEqual(editorsFound(undefined), { other: "Other" });
 });
 test("every theme is whole, and all worktree colors can be told apart in it", () => {
   const read = file => JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), "utf8")), names = theme => Object.keys(theme.colors).sort();

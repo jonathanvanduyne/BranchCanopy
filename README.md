@@ -129,7 +129,7 @@ Click into a file and type. `⌘S` or `Ctrl+S` saves. If the AI changed the same
 
 `Diff` shows what you changed, and `History` every commit that touched the file. Put the cursor on a line to see who last changed it, and why.
 
-`Open in VS Code` opens the file in your own editor, at the line you are on. Cursor, Zed, Sublime Text, IntelliJ IDEA, PyCharm, WebStorm and Xcode work too, or any other editor by its command: choose yours in the settings, under **Look**.
+`Open in VS Code` opens the file in your own editor, at the line you are on. Cursor, Zed, Sublime Text, IntelliJ IDEA, PyCharm, WebStorm and Xcode work too, or any other editor by its command: choose yours in the settings, under **Look**. The list there has the editors found on your computer, and **Other** for a command of your own.
 
 ### Tests
 

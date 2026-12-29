@@ -5,7 +5,7 @@ import { Popover, h_flex, v_flex } from "gpui-base";
 import { shared } from "herdr";
 import { THEMES, TINT, themeOf } from "./colors.js";
 import { agentName, closeX, icon, inNoteFont, prefers, press } from "./data.js";
-import { CARD_ICONS, CODE_SIZES, EDITORS, NOTE_FONTS } from "./defaults.js";
+import { CARD_ICONS, CODE_SIZES, EDITORS, NOTE_FONTS, editorsFound } from "./defaults.js";
 import { worktreeColors } from "./palette.js";
 
 const ICONS = { ticket: ["mods/canopy/external.svg", "Ticket"], pull: ["mods/canopy/pull-request.svg", "Pull request"], stack: ["server", "Dev stack"], tests: ["mods/canopy/flask.svg", "Tests"] };
@@ -64,10 +64,11 @@ function cards(dialog, t) {
     (_e, cx) => dialog.prefer(cx, "card_icons", CARD_ICONS.filter(i => on.includes(i) !== (i === id))))));
 }
 
-/** A list to choose one value of a preference from. `choices`: {value: name}. `look` may dress a name up. Only one list is open at a time. */
-function choice(dialog, key, choices, t, look = el => el) {
+/** A list to choose one value of a preference from. `choices`: {value: name}. `look` may dress a name up. `unlisted` is what to show
+ * when the value in use is not among the choices. Only one list is open at a time. */
+function choice(dialog, key, choices, t, look = el => el, unlisted = "") {
   const now = prefers(key), show = (open, cx) => { dialog.picking = open ? key : null; cx.notify(); };
-  const name = id => look(div().flex_1().min_w(0).truncate(), id).child(choices[id] ?? id);
+  const name = id => look(div().flex_1().min_w(0).truncate(), id).child(choices[id] ?? unlisted);
   return Popover.new(key).anchor("bottom_right").open(dialog.picking === key).on_open_change(show)
     .trigger(h_flex().id(`${key}-open`).flex_none().w(180).h(30).px(10).gap(6).items_center().rounded(7).bg(t.raised).border_1().border_color(t.input).text_size(12.5).cursor_pointer().hover(s => s.bg(t.hover))
       .child(name(now)).child(icon("chevron-down", 12, t.dim)))
@@ -79,10 +80,10 @@ function choice(dialog, key, choices, t, look = el => el) {
 /** The fonts, each written in itself. */
 const noteFont = (dialog, t) => choice(dialog, "note_font", Object.fromEntries(Object.entries(NOTE_FONTS).map(([id, [name]]) => [id, name])), t, inNoteFont);
 
-/** Your own editor, for the button above a file. Those that this computer doesn't have say so. */
+/** Your own editor, for the button above a file: those that this computer has, and any other by its command. */
 function editor(dialog, t) {
-  const here = dialog.state?.editors, choices = Object.entries(EDITORS).filter(([id]) => id === "other" || !here || id in here).map(([id, name]) => [id, here?.[id] === false ? `${name} (not found)` : name]);
-  return [row("Open files in", "The button above a file opens it there, at the same line", t, choice(dialog, "editor", Object.fromEntries(choices), t)),
+  const here = dialog.state?.editors, name = EDITORS[prefers("editor")], unlisted = here ? `${name} (not found)` : name;
+  return [row("Open files in", "The button above a file opens it there, at the same line", t, choice(dialog, "editor", editorsFound(here), t, undefined, unlisted)),
     ...(prefers("editor") === "other" ? [v_flex().gap(4).child(dialog.field("editor-command", dialog.opening, dialog.opener, t))
       .child(div().text_size(11.5).line_height("16px").text_color(t.dim).child("The command of an editor with a window of its own. $FILE, $LINE and $FOLDER are filled in."))] : [])];
 }

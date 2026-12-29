@@ -13,6 +13,9 @@ export const NOTE_FONTS = {
 /** The editors a file can be opened in, and what the settings call them. ide.py knows how to start each. */
 export const EDITORS = { vscode: "VS Code", cursor: "Cursor", zed: "Zed", sublime: "Sublime Text", idea: "IntelliJ IDEA", pycharm: "PyCharm", webstorm: "WebStorm", xcode: "Xcode", other: "Other" };
 
+/** The editors to choose from: those found on this computer, and Other. `found` is ide.py's {editor: whether it is here}. */
+export const editorsFound = (found = {}) => Object.fromEntries(Object.entries(EDITORS).filter(([id]) => id === "other" || found[id]));
+
 /** The smallest and the largest text for code. */
 export const CODE_SIZES = [9, 18];
 
