@@ -1,11 +1,11 @@
 // The dev stack of a worktree: is it up, start it in a tab where you can watch it, open the app, and which commands do that.
 import { div } from "gpui-kit";
 import { InputState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, panes, props, readTextFile, run, setShared, shared, spaces } from "herdr";
+import { checking, closeOverlay, notify, panes, props, readTextFile, run, setShared, shared, spaces } from "herdr";
 import { button, option, otherOptions } from "./button.js";
 import { dot } from "./chip.js";
 import { closeTab } from "./close.js";
-import { CONFIG, DATA, colorOf, icon, openUrl, openWorktree, python, spaceOf, stackOf, tool, worktrees } from "./data.js";
+import { CONFIG, DATA, colorOf, icon, openUrl, openWorktree, python, report, spaceOf, stackOf, tool, worktrees } from "./data.js";
 import { backdrop, gone, sheet } from "./dialog.js";
 import { field, labeled } from "./field.js";
 import { wrong } from "./notice.js";
@@ -58,6 +58,11 @@ export async function stopForSure(w, pause) {
     if (s?.running) throw new Error(`Something still answers at ${s.url}. If the app runs in the background, it needs a stop command, under “Change commands”.`);
     put(null);
   } catch (e) { put({ error: String(e.message ?? e), at: Date.now() }); throw e; }
+}
+/** The same, and tells how it went: its dialog may be closed by then. */
+export async function stopAndTell(w, pause) {
+  try { await stopForSure(w, pause); notify({ title: "The app is stopped", body: w.branch, level: "success", timeout: 5000 }); }
+  catch (e) { report("The app wasn't stopped", e, w); notify({ title: "The app wasn't stopped", body: String(e.message ?? e), level: "warning", timeout: 15000 }); }
 }
 
 export class Stack {

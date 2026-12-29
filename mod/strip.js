@@ -6,7 +6,7 @@ import { button, closeX } from "./button.js";
 import { badge } from "./chip.js";
 import { hint } from "./choices.js";
 import { INK, TINT } from "./colors.js";
-import { CONFIG, EYE, HERE, agentName, asideOf, assignColors, busy, calls, colorOf, current, icon, job, keepOwners, keepTheme, needsOf, newWorktree, nextColor, onMac, onWindows, openMenu, openOn, openReviews, openSetup, openStuck, openUrl, openWorktree, ownerOf, prOf, prefers, press, prs, removeWorktree, report, reviews, spaceOf, stateOf, testsOf, ticketOf, tidyAside, tool, tracker, worktrees, zoomed } from "./data.js";
+import { CONFIG, EYE, HERE, agentName, asideOf, assignColors, busy, calls, colorOf, current, icon, job, keepOwners, keepTheme, needsOf, newWorktree, nextColor, onMac, onWindows, openMenu, openOn, openReviews, openSetup, openStuck, openUrl, openWorktree, ownerOf, prOf, prefers, press, prs, removeWorktree, reviews, spaceOf, stateOf, testsOf, ticketOf, tidyAside, tool, tracker, worktrees, zoomed } from "./data.js";
 import { Jobs } from "./jobs.js";
 import { logo, logoWidth } from "./logo.js";
 import { mergeLook } from "./look.js";
@@ -15,7 +15,7 @@ import { noteRoom, noteTabs } from "./notes.js";
 import { legible } from "./palette.js";
 import { Requests } from "./past.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
-import { stackTool, stopForSure, stopOf } from "./stack.js";
+import { stackTool, stopAndTell, stopOf } from "./stack.js";
 import { ticketMinutes } from "./start.js";
 import { testTool } from "./tests.js";
 import { theme } from "./theme.js";
@@ -181,11 +181,7 @@ export class Strip {
     if (!asked || asked.at === this.stopAsked) return;
     this.stopAsked = asked.at;
     if (!w || stopOf(w)?.busy) return;
-    cx.spawn(async cx => {
-      try { await stopForSure(w, ms => cx.sleep(ms)); notify({ title: "The app is stopped", body: w.branch, level: "success", timeout: 5000 }); }
-      catch (e) { report("The app wasn't stopped", e, w); notify({ title: "The app wasn't stopped", body: String(e.message ?? e), level: "warning", timeout: 15000 }); }
-      cx.notify();
-    });
+    cx.spawn(async cx => { await stopAndTell(w, ms => cx.sleep(ms)); cx.notify(); });
   }
 
   /** Tells you when a chat is finished or asks something, unless you are looking at it. A state counts once it held for two seconds. */
