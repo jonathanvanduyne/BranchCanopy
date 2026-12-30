@@ -222,7 +222,7 @@ A ticket belongs to a worktree by its branch name: the key for Jira, the number 
 
 ### Removing a worktree
 
-The `×` on a card first shows what would go and what stays. Uncommitted files need a tick of their own, a branch with commits the remote doesn't have is kept, and nothing on the remote changes. When the local branch could go too, you pick that first, under *Decide*. On a repository's main checkout, it switches back to the default branch and stashes uncommitted files as `canopy: <branch>`.
+The `×` on a card, or `Remove this worktree` in its menu, first shows what would go and what stays. Uncommitted files need a tick of their own, a branch with commits the remote doesn't have is kept, and nothing on the remote changes. When the local branch could go too, you pick that first, under *Decide*. On a repository's main checkout, it switches back to the default branch and stashes uncommitted files as `canopy: <branch>`.
 
 ### Dev stacks
 

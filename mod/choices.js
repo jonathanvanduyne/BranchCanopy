@@ -76,6 +76,7 @@ export function choices({
     });
   for (const o of others) out.push({ id: `other-${o.path}`, icon: "git-branch", tone: null, title: o.title, about: told(o.doing), other: o.path });
   if (!home) out.push({ id: "hold", icon: "mods/canopy/hand.svg", tone: "hold", title: "Move to On hold", about: "Clears its card away for now" });
+  if (!home) out.push({ id: "remove", icon: "x", tone: "negative", title: "Remove this worktree…", about: "Shows first what would go and what stays" });
   return out;
 }
 
