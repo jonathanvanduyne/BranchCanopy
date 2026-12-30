@@ -33,6 +33,15 @@ class Ticket(unittest.TestCase):
             self.assertEqual(worktree.ticket(CFG, "AB-12")["error"], "offline")
 
 
+    def test_your_open_tickets_come_with_their_branch(self):
+        here = tempfile.gettempdir()
+        found = [{"key": "AB-7", "title": "Fix the slow cart", "status": "To Do"}]
+        with mock.patch.object(worktree.status.jira, "mine", return_value=(found, False)) as mine:
+            self.assertEqual(worktree.mine({**CFG, "tickets": "jira"}, here, "claude"), {"tickets": [{**found[0], "branch": "AB-7-slow-cart"}], "ask": False})
+        self.assertEqual(mine.call_args[0][1]["path"], here)
+        self.assertEqual(mine.call_args[0][2], "claude")
+        self.assertEqual(worktree.mine({"tickets": "none"}, here), {"tickets": [], "ask": False})
+
     def test_claude_gets_the_lookup_and_no_other_tool(self):
         with mock.patch.object(worktree.status.jira, "login", return_value=None), mock.patch.object(worktree.status.jira, "sh", return_value='{"result": "Slow"}') as sh:
             worktree.title_of({**CFG, "tickets": "jira", "agent": ["claude"]}, "AB-1")

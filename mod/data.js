@@ -35,7 +35,14 @@ export async function tool(file, args, timeout, { config = false, data = config 
   const [mode, ...rest] = args,
     [program, ...all] = python(file, [mode, ...(config ? [CONFIG()] : []), ...(data ? [DATA()] : []), ...rest]);
   const r = await exec(program, all, { timeout });
-  if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || "That didn't work");
+  if (r.code !== 0)
+    throw new Error(
+      r.stderr
+        .trim()
+        .split("\n")
+        .pop()
+        .replace(/^[\w.]*(Error|Exception): /, "") || "That didn't work",
+    );
   return JSON.parse(r.stdout);
 }
 /** Runs a few lines of shell in a folder; they find `args` as $1, $2… */
@@ -330,7 +337,7 @@ export const newWorktree = (repo, branch) =>
     kind: "dialog",
     modal: true,
     width: 540,
-    height: branch ? 388 : 452,
+    height: branch ? 388 : tracker() === "none" ? 452 : 604,
     props: { part: "new", repo, ...(branch ? { branch } : {}) },
   });
 

@@ -8,6 +8,7 @@ import { agentName, argv, argvWith, busy, icon, job, press, prefers, prs, review
 import { area, field, labeled } from "./field.js";
 import { ask, progress } from "./jobs.js";
 import { kept } from "./kept.js";
+import { Mine } from "./mine.js";
 import { wrong } from "./notice.js";
 import { ROUND, TEXT } from "./sizes.js";
 import { steps } from "./steps.js";
@@ -49,6 +50,7 @@ export class New {
   init(_props, cx) {
     this.branch = props()?.branch ?? null;
     this.repo = props()?.repo;
+    this.mine = this.branch || tracker() === "none" ? null : new Mine(); // your open tickets
     this.found = null;
     this.look = 0;
     this.error = null;
@@ -80,6 +82,14 @@ export class New {
     this.handle.focus();
     cx.timer.every(150, cx => this.follow(cx));
     if (!this.branch) cx.timer.after(100, () => this.paste.focus());
+    this.mine?.load(this.repo, cx);
+  }
+  /** Fills in one of your tickets, as if you had pasted its link. Its title is known, so it isn't looked up again. */
+  pick(ticket, cx) {
+    this.picked = { text: ticketUrl(ticket.key), found: ticket };
+    this.edited = false;
+    this.paste.set_value(this.picked.text);
+    this.read(cx);
   }
 
   /** Looks the pasted ticket up, and names the branch after it unless you already did. */
@@ -94,6 +104,12 @@ export class New {
       cx.notify();
       return;
     }
+    if (this.picked?.text === text) {
+      this.reading = false;
+      this.take(this.picked.found);
+      cx.notify();
+      return;
+    }
     this.reading = true;
     cx.notify();
     cx.spawn(async cx => {
@@ -102,11 +118,7 @@ export class New {
       try {
         const found = await ask("ticket", text, this.repo);
         if (id !== this.look) return;
-        this.found = found;
-        if (!this.edited) {
-          this.given = found.branch;
-          this.name.set_value(found.branch);
-        }
+        this.take(found);
       } catch (e) {
         if (id === this.look) this.error = String(e.message ?? e);
       } finally {
@@ -114,6 +126,14 @@ export class New {
         cx.notify();
       }
     });
+  }
+
+  take(found) {
+    this.found = found;
+    if (!this.edited) {
+      this.given = found.branch;
+      this.name.set_value(found.branch);
+    }
   }
 
   /** The pull request this is for, and whether it is a teammate's. */
@@ -231,6 +251,8 @@ export class New {
                       .child(r.name),
                     (_e, cx) => {
                       this.repo = r.path;
+                      this.picked = null;
+                      this.mine?.load(this.repo, cx);
                       this.read(cx);
                     },
                   ),
@@ -248,7 +270,19 @@ export class New {
       .when(working, el => el.child(progress(t)))
       .when(!this.branch && !working, el =>
         el
-          .child(labeled(ticketWord(), area("new-paste", this.paste, this.pasting, t).h(104), t))
+          .when(Boolean(this.mine), el =>
+            el.child(
+              this.mine.view(
+                {
+                  picked: this.found?.key,
+                  pick: (k, cx) => this.pick(k, cx),
+                  again: (insist, cx) => this.mine.load(this.repo, cx, insist),
+                },
+                t,
+              ),
+            ),
+          )
+          .child(labeled(this.mine ? `Or paste a ${ticketWord()}` : ticketWord(), area("new-paste", this.paste, this.pasting, t).h(this.mine ? 76 : 104), t))
           .child(
             h_flex()
               .flex_none()

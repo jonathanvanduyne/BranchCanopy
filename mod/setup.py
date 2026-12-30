@@ -44,6 +44,7 @@ TOOLS = {  # command: (name, ways to install it, its page)
 AGENTS = ("claude", "codex", "gemini")
 SWITCHES = {key for key, value in load(Path(__file__).with_name("config.default.json"), {}).items() if isinstance(value, bool)}
 DEEP = 4  # how many folders down `find` looks: workspace/group/team/repository
+REFUSED = "refused.json"  # {what you tried to sign in to: why that failed}
 SECONDS = 8  # and for how long, should somebody choose a whole disk
 SKIP = {"node_modules", "vendor", "venv", "__pycache__", "AppData", "Library"}  # besides folders with a dot in front
 
@@ -165,7 +166,7 @@ def state(cfg, state_dir):
         return {"repos": repos, "host": host, "agents": {n: done[n] for n in AGENTS}, "github": done["gh"], "azure": {o: f.result() for o, f in ado.items()},
                 "boards": {o: f.result() for o, f in items.items()}, "tokens": [o for o, f in saved.items() if f.result()], "unplaced": [r["name"] for r in repos if not boards.board_of(cfg, r)],
                 "tickets": settings.tracker(cfg), "site": settings.common_site(cfg), "jira_token": tokens[settings.common_site(cfg)].result(),
-                "own_sites": [{"path": p, "site": s, "host": settings.host_name(s), "token": tokens[s].result()} for p, s in own.items()], "editors": ide.here(), "store": system.STORE, "by_agent": jira.by_agent(cfg)}
+                "own_sites": [{"path": p, "site": s, "host": settings.host_name(s), "token": tokens[s].result()} for p, s in own.items()], "editors": ide.here(), "store": system.STORE, "by_agent": jira.by_agent(cfg), "refused": load(Path(state_dir) / REFUSED, {})}
 
 
 # --- changing the settings ------------------------------------------------------------
@@ -434,7 +435,7 @@ def jira_name(site, email, token):
     try:
         return jira.get(site, (email, token), "/rest/api/3/myself")["displayName"]
     except web.Refused as e:
-        raise SystemExit("Jira refused that email and token. Nothing was saved." if e.code in (401, 403) else f"{site} answered {e.code}. Is the address right?")
+        raise SystemExit("Jira refused that email and token. Nothing was saved. A token “with scopes” doesn't work here: make one with “Create API token”." if e.code in (401, 403) else f"{site} answered {e.code}. Is the address right?")
     except (OSError, ValueError, KeyError):
         raise SystemExit(f"Couldn't reach Jira at {site}. Is the address right?")
 
@@ -446,7 +447,7 @@ def connect_jira(cfg, path, what="jira"):
         raise SystemExit(f"Can't connect {what}")
     if not site:
         site = site_of(input("Your Jira address, like yourcompany.atlassian.net: "))
-    say(f"Site: {site}\n\nMake an API token on the page that opens, then come back here.\n  https://id.atlassian.com/manage-profile/security/api-tokens")
+    say(f"Site: {site}\n\nMake an API token on the page that opens, with “Create API token”. One “with scopes” doesn't work here. Then come back.\n  https://id.atlassian.com/manage-profile/security/api-tokens")
     browse("https://id.atlassian.com/manage-profile/security/api-tokens")
     email = input("\nYour Atlassian email: ").strip()
     token = ask_secret("API token")
@@ -524,6 +525,23 @@ def connect(cfg, path, what):
     return f"{title} is signed in"
 
 
+def connect_and_note(config, state_dir, what):
+    """Signs in. Why that didn't work is kept for the settings: the terminal's window may be closed by then."""
+    file = Path(state_dir) / REFUSED
+    note = lambda why: save(file, {**{k: v for k, v in load(file, {}).items() if k != what}, **({what: why} if why else {})})
+    try:
+        done = connect(settings.config(config), config, what)
+    except SystemExit as e:
+        if isinstance(e.code, str):
+            note(e.code.strip())
+        raise
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+        note(f"That didn't work: {e}")
+        raise
+    note(None)
+    return done
+
+
 def linger():
     """Keeps the window open until you have read it. What went wrong is printed first: it would come after this, and be gone at once."""
     why = sys.exc_info()[1]
@@ -553,7 +571,7 @@ def main():
     if mode == "connect":
         system.colors()
         try:
-            say(f"\n\033[1;32m✓ {connect(settings.config(path), path, args[0])}.\033[0m Close this window and go back to BranchCanopy.")
+            say(f"\n\033[1;32m✓ {connect_and_note(path, state_dir, args[0])}.\033[0m Close this window and go back to BranchCanopy.")
         except (KeyboardInterrupt, EOFError):
             say("\nStopped. Nothing was changed.")
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:  # OSError: also when there is no network
