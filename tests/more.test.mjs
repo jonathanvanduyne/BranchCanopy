@@ -41,15 +41,15 @@ test("as many cards as fit, and always the one you are in", () => {
 });
 test("cards that get narrower fill the room, and no more than that", () => {
   const sum = list => Math.round(list.reduce((a, b) => a + b, 0));
-  assert.deepEqual(shares([200, 300], 1000), [200, 300]);
-  const got = shares([200, 210, 400, 440], 1000);
+  assert.deepEqual(shares([220, 300], 1000), [220, 300]);
+  const got = shares([210, 220, 400, 440], 1000);
   assert.equal(sum(got), 1000);
-  assert.ok(Math.min(...got) >= 190 && got[3] > got[2]);
-  assert.deepEqual(shares([200, 200], 100), [190, 190], "never less than that: then the row scrolls");
+  assert.ok(Math.min(...got) >= 210 && got[3] > got[2]);
+  assert.deepEqual(shares([200, 200], 100), [210, 210], "never less than that: then the row scrolls");
   assert.deepEqual(shares([], 100), []);
   const own = shares([300, 300, 300, 300], 1000, 1);
   assert.deepEqual([own[1], sum(own)], [300, 1000], "the card you are in has its whole name");
-  assert.deepEqual(shares([300, 300], 400, 0), [210, 190]);
+  assert.deepEqual(shares([300, 300], 450, 0), [240, 210]);
 });
 test("the button has the number of cards that are hidden, at every width", () => {
   set();

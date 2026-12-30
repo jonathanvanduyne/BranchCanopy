@@ -74,7 +74,7 @@ const LIGHTS = 78,
   LOGO = 28.8 /* so that its stripes are whole pixels apart */,
   WORDS = 900 /* the narrowest header with its name in it */,
   AMPLE = 1200 /* and the narrowest one with words around the branch at its start */,
-  LEAST = 190,
+  LEAST = 210 /* room for a name that can be read */,
   MORE = 78 /* the button for the cards that don't fit */,
   TURN = 60 /* the words "Your turn" on a card */,
   MOST = 440; // LIGHTS clears the Mac's window buttons, which are as large at every zoom
@@ -214,6 +214,7 @@ export class Strip {
         .tooltip([...(told ? [told[1]] : []), "Everything else for this worktree"].join("\n")),
       (_e, cx) => {
         cx.stop_propagation();
+        this.over = null;
         this.menu(w, x);
       },
     );
@@ -251,7 +252,11 @@ export class Strip {
       alert = has.count > 0 || status === "blocked";
     const doing = mine ? (now.kind === "remove" ? "Removing" : "Opening") : status === "working" ? `${agentName()} is working` : null;
     // Only the card you are in always shows it. On the others it comes up under the pointer, over what stands there, so that the names get the room.
-    const close = () => closeX(`remove-${w.path}`, 17, w.main ? "Done with this branch…" : "Remove this worktree…", t, () => removeWorktree(w));
+    const leave = go => {
+        this.over = null; // what opens now lies between the card and the pointer, so the card never hears that it left
+        go(w);
+      },
+      close = () => closeX(`remove-${w.path}`, 17, w.main ? "Done with this branch…" : "Remove this worktree…", t, () => leave(removeWorktree));
     const over = endOf(endedOf(w)),
       fresh = newOf(sinceOf(w)),
       ground = selected ? color + TINT.soft : t.background;
@@ -298,7 +303,7 @@ export class Strip {
             else return;
             cx.notify();
           }),
-        () => goTo(w),
+        () => leave(goTo),
       )
         .child(
           h_flex()
