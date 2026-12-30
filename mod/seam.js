@@ -47,11 +47,12 @@ export class Seam {
   render() {
     const t = theme(), side = this.side, tall = side === "columns", { on } = this.drag, [mark, tip] = TIPS[side], lit = on || this.over;
     const root = div().id(`seam-${side}`).relative().size_full().on_hover((over, cx) => { this.over = over; cx.notify(); }), line = div().absolute().bg(lit ? t.accent : INK.clear);
+    const shown = this.over || this.near; // the button only shows while the mouse is on the line
     // The one between the columns is as high as both rows together.
     return this.drag.hold(tall ? root.cursor_col_resize().on_size_change(size => remember(kept.high, size.height)) : root.cursor_row_resize())
       .child(tall ? line.top(0).bottom(0).left(4).w(LINE) : line.left(0).right(0).top(4).h(LINE))
       .child(h_flex().absolute().inset_0().items_center().justify_center()
-        .child(press(h_flex().id(`turn-${side}`).flex_none().w(tall ? 10 : HEIGHT.small).h(tall ? HEIGHT.small : 10).items_center().justify_center().rounded(ROUND.hair).bg(t.chrome).cursor_pointer().tooltip(tip).on_hover((over, cx) => { this.near = over; cx.notify(); }).child(icon(mark, ICON.mini, this.near ? t.foreground : t.dim)), () => turn(side))));
+        .child(press(h_flex().id(`turn-${side}`).flex_none().w(tall ? 10 : HEIGHT.small).h(tall ? HEIGHT.small : 10).items_center().justify_center().rounded(ROUND.hair).bg(shown ? t.chrome : INK.clear).cursor_pointer().tooltip(tip).on_hover((over, cx) => { this.near = over; cx.notify(); }).when(shown, el => el.child(icon(mark, ICON.mini, this.near ? t.foreground : t.dim))), () => turn(side))));
   }
 }
 

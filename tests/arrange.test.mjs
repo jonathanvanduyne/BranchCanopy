@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { click, state, themeFrom } from "../design/draw.mjs";
+import { click, cx, state, themeFrom } from "../design/draw.mjs";
 import { dragged, measured, orderOf, turned } from "../mod/arrange.js";
 
 const { Drag, cornerOf } = await import("../mod/seam.js"), { Edge } = await import("../mod/edge.js");
@@ -48,6 +48,17 @@ test("the mouse is followed until its button is up, in the pixels of the window'
   assert.deepEqual(state.ran, [["layout.resize", { id: "updates-island", px: 315 }]]);
   assert.equal(drag.on, false);
   state.zoom = 1;
+});
+test("the button only shows while the mouse is on the line", () => {
+  for (const side of ["columns", "rows"]) {
+    state.props = { part: "edge", side };
+    const edge = new Edge();
+    edge.init();
+    const icons = () => edge.render(cx).html().match(/<svg|<img|mask/g)?.length ?? 0;
+    assert.equal(icons(), 0);
+    edge.seam.over = true;
+    assert.ok(icons() > 0);
+  }
 });
 test("a click on the button puts the other order into the layout's file", async () => {
   for (const [side, order] of [["columns", { swapped: true, flipped: false }], ["rows", { swapped: false, flipped: true }]]) {
