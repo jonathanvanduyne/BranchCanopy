@@ -9,7 +9,7 @@ import { agentName, argv, argvWith, busy, icon, job, press, prefers, prs, review
 import { area, field, labeled } from "./field.js";
 import { ask, progress } from "./jobs.js";
 import { kept } from "./kept.js";
-import { Mine } from "./mine.js";
+import { Mine } from "./assigned.js";
 import { wrong } from "./notice.js";
 import { ROUND, TEXT } from "./sizes.js";
 import { steps } from "./steps.js";
