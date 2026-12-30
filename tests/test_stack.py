@@ -199,8 +199,19 @@ class Stack(unittest.TestCase):
         with self.assertRaises(SystemExit) as failed:
             stack.login(self.cfg(login="echo 'no http://localhost/?token=s3cret' >&2; false"), self.dir, self.tree)
         self.assertNotIn("s3cret", str(failed.exception))
+        with self.assertRaises(SystemExit) as failed:  # not only an address may be a secret
+            stack.login(self.cfg(login="echo 'refused: password hunter2' >&2; exit 3"), self.dir, self.tree)
+        self.assertRegex(str(failed.exception), "ended with code 3")
+        self.assertNotIn("hunter2", str(failed.exception))
         with self.assertRaisesRegex(SystemExit, "no login command"):
             stack.login(self.cfg(), self.dir, self.tree)
+
+    def test_apps_that_start_together_are_all_remembered(self):
+        code = f"import sys; sys.path.insert(0, {str(Path(stack.__file__).parent)!r}); import stack; stack.note(sys.argv[1], 'used', sys.argv[2])"
+        paths = [f"/w/{n}" for n in range(8)]
+        for p in [subprocess.Popen([sys.executable, "-c", code, str(self.dir), path]) for path in paths]:
+            self.assertEqual(p.wait(60), 0)
+        self.assertEqual(sorted(stack.load(stack.memory(self.dir), {})["used"]), paths)
 
     def test_stop_only_works_in_a_worktree_of_yours(self):
         stack.stop(self.cfg(stop="echo > stopped"), self.dir, self.tree)

@@ -22,6 +22,7 @@ import signal
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 
@@ -62,9 +63,32 @@ def identity(path):
         return None
 
 
-def ports(state_dir, paths):
-    """{path: port}: every worktree keeps the port it once got, for as long as it exists. One made again at the same path starts over, with its setup too."""
-    known = load(memory(state_dir), {})
+@contextmanager
+def changing(state_dir):
+    """What is in the memory, to change it in place: it is written when that is done. One program at a time, or two apps that start together would each write
+    what they had read before, and the last one would win."""
+    holding = system.hold(os.path.join(state_dir, "running", "memory"), 10)
+    if holding is None:
+        raise SystemExit("BranchCanopy is busy with another worktree's app. Try again in a moment.")
+    try:
+        known = load(memory(state_dir), {})
+        before = json.dumps(known)
+        yield known
+        if json.dumps(known) != before:
+            save(memory(state_dir), known)
+    finally:
+        os.close(holding)
+
+
+def note(state_dir, part, path):
+    """Adds a worktree to a list in the memory: "ready" or "used"."""
+    with changing(state_dir) as known:
+        if path not in known.setdefault(part, []):
+            known[part].append(path)
+
+
+def settle(known, paths):
+    """Gives these worktrees a port, and forgets the ones that are gone. Says whether anything changed."""
     before = json.dumps(known)
     ports_, ids = known.setdefault("ports", {}), known.setdefault("ids", {})
     for path in {*ports_, *ids, *known.get("ready", []), *known.get("used", [])}:
@@ -78,9 +102,16 @@ def ports(state_dir, paths):
         if path not in ports_:
             ports_[path] = next(p for p in range(FIRST_PORT, 60000, 10) if p not in ports_.values())
             ids[path] = identity(path)
-    if json.dumps(known) != before:
-        save(memory(state_dir), known)
-    return ports_
+    return json.dumps(known) != before
+
+
+def ports(state_dir, paths):
+    """{path: port}: every worktree keeps the port it once got, for as long as it exists. One made again at the same path starts over, with its setup too."""
+    known = load(memory(state_dir), {})
+    if settle(known, paths):  # looking is most of what happens, and needs no lock
+        with changing(state_dir) as known:
+            settle(known, paths)
+    return known["ports"]
 
 
 def name_of(path):
@@ -194,10 +225,10 @@ def change(file, state_dir, path, given):
         raise SystemExit("The address has to start with http:// or https://")
     before = commands(cfg, repo["path"]) or {}
     edit(file, lambda raw: {**raw, "stacks": {**(raw.get("stacks") or {}), key_of(raw, repo["path"]) or repo["path"]: {k: v for k, v in spec.items() if v}}}, lambda f: load(f, {}))
-    known = load(memory(state_dir), {})
-    if spec["setup"] != (before.get("setup") or "") and known.get("ready"):  # another setup: every worktree needs it once
+    if spec["setup"] != (before.get("setup") or ""):  # another setup: every worktree needs it once
         trees = {w["path"] for w in repo["worktrees"]}
-        save(memory(state_dir), {**known, "ready": [p for p in known["ready"] if p not in trees]})
+        with changing(state_dir) as known:
+            known["ready"] = [p for p in known.get("ready", []) if p not in trees]
     return {"saved": True}
 
 
@@ -222,12 +253,15 @@ def stop(cfg, state_dir, path):
     return {"stopped": True}
 
 
-def said_by(command, path, env, seconds):
-    """What a command of the project prints. Fails with its own last words, but without an address in them: that may hold a token."""
+def said_by(command, path, env, seconds, quiet=False):
+    """What a command of the project prints. Fails with its own last words, but without an address in them: that may hold a token. `quiet`: without any of
+    them, for a command that signs in: whatever it says may be a secret."""
     try:
         r = system.run(system.shell(command), cwd=path, env=env, timeout=seconds, **system.apart())
     except subprocess.TimeoutExpired:
         raise SystemExit(f"It took longer than {seconds} seconds")
+    if r.returncode and quiet:
+        raise SystemExit(f"The login command ended with code {r.returncode}. Run it in a terminal to see why: what it says isn't shown here, since it may hold a password or token.")
     if r.returncode:
         last = ((r.stderr or r.stdout).strip().split("\n") or [""])[-1]
         raise SystemExit(re.sub(r"https?://\S+", "(an address)", last) or f"It ended with code {r.returncode}")
@@ -256,7 +290,7 @@ def login(cfg, state_dir, path, role=""):
     if role and role not in roles(spec) or not role and roles(spec):
         raise SystemExit(f"Sign in as one of: {', '.join(roles(spec)) or 'nobody in particular, without a role'}")
     env = {**os.environ, **values(path, main, ports(state_dir, [path])[path]), "CANOPY_ROLE": role}
-    return {"url": own_address(said_by(spec["login"], path, env, 60))}
+    return {"url": own_address(said_by(spec["login"], path, env, 60, quiet=True))}
 
 
 def cleanup(cfg, state_dir, path):
@@ -268,8 +302,8 @@ def cleanup(cfg, state_dir, path):
     if not ended(state_dir, path, 190 if spec.get("stop") else 10):
         raise SystemExit("The app still runs. Stop it first.")
     said_by(spec["cleanup"], path, {**os.environ, **values(path, main, ports(state_dir, [path])[path])}, 180)
-    known = load(memory(state_dir), {})
-    save(memory(state_dir), {**known, **{part: [p for p in known.get(part, []) if p != path] for part in ("ready", "used")}})
+    with changing(state_dir) as known:
+        known.update({part: [p for p in known.get(part, []) if p != path] for part in ("ready", "used")})
     return {"cleaned": True}
 
 
@@ -318,16 +352,12 @@ def run(cfg, state_dir, path):
 def start(spec, state_dir, path, main):
     env = {**os.environ, **values(path, main, ports(state_dir, [path])[path])}
     say = lambda text: print(f"\n\033[1;35m▸ {text}\033[0m", flush=True)
-    known = load(memory(state_dir), {})
-    if path not in known.get("used", []):  # from now on there may be something to clean up
-        known = {**known, "used": known.get("used", []) + [path]}
-        save(memory(state_dir), known)
-    if spec.get("setup") and path not in known.get("ready", []):
+    note(state_dir, "used", path)  # from now on there may be something to clean up
+    if spec.get("setup") and path not in load(memory(state_dir), {}).get("ready", []):
         say(f"Setting up: {spec['setup']}")
         if subprocess.call(system.shell(spec["setup"]), cwd=path, env=env):
             raise SystemExit("\nThat failed, see above. Start it again from the card once it's fixed.")
-        known = load(memory(state_dir), {})
-        save(memory(state_dir), {**known, "ready": known.get("ready", []) + [path]})
+        note(state_dir, "ready", path)
     say(f"{spec['start']}  (Ctrl+C ends this)")
     serve(spec, path, env, say)
 
