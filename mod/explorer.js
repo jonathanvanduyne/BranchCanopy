@@ -1,9 +1,10 @@
 // The code island's left half: the worktree's files, a search in them, and what changed. Picking anything shows it in the viewer.
 import { div } from "gpui-kit";
 import { Input, InputState, Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
-import { checking, setShared, shared } from "herdr";
+import { checking } from "herdr";
 import { MARK, drafts, frameColor, icon, nothingYet, onWindows, openFile, opened, press, script, zoomed } from "./data.js";
 import { Repo, git } from "./git.js";
+import { kept } from "./kept.js";
 import { ancestors, find } from "./parse.js";
 import { parts } from "./pulls.js";
 import { Search } from "./search.js";
@@ -59,7 +60,7 @@ export class Explorer {
     return input;
   }
 
-  get tab() { return shared("canopy.tab") ?? "files"; }
+  get tab() { return kept.tab.get() ?? "files"; }
   get root() { return this.repo?.data?.root ?? null; }
 
   visit(folder, cx) {
@@ -195,7 +196,7 @@ export class Explorer {
       .on_size_change((size, cx) => { this.width = zoomed(size).w; cx.notify(); }).text_color(t.foreground)
       .child(h_flex().flex_none().h(38).px(6).gap(2).items_center().border_b(1).border_color(t.input)
         .children(TABS.map(([id, name, label]) => press(h_flex().id(`tab-${id}`).flex_none().h(26).px(8).gap(6).items_center().rounded(ROUND.item).text_size(TEXT.body).bg(tab === id ? t.selected : t.background)
-          .text_color(tab === id ? t.foreground : t.dim).when(id === "search", el => el.ml_auto()).hover(s => s.bg(t.hover)), () => { setShared("canopy.tab", id); if (id === "search") this.search.input.focus(); })
+          .text_color(tab === id ? t.foreground : t.dim).when(id === "search", el => el.ml_auto()).hover(s => s.bg(t.hover)), () => { kept.tab.set(id); if (id === "search") this.search.input.focus(); })
           .tooltip(label).child(icon(name, 14, tab === id ? t.accent : t.dim)).when(tab === id || (this.width ?? 300) >= 290, el => el.child(label))
           .when(id === "changes" && count > 0, el => el.child(h_flex().h(15).min_w(15).px(4).items_center().justify_center().rounded(circle(15)).bg(t.solid).text_size(TEXT.mini).font_semibold().text_color(t.solid_foreground).child(count > 99 ? "99+" : String(count)))))))
       .child(tab === "changes" ? this.source.render(t, show?.path) : tab === "search" ? this.search.render(t, show) : this.files(t, show?.path));

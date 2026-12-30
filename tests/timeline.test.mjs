@@ -20,5 +20,5 @@ test("a step it skipped isn't shown as still to come, and one that wasn't planne
 });
 test("the planned steps are the ones that the job tells", () => {
   const code = ["jobs.js", "worktree.py"].map(f => readFileSync(new URL(`../mod/${f}`, import.meta.url), "utf8")).join("\n");
-  for (const job of [{ kind: "create" }, { kind: "open" }, { kind: "remove" }]) for (const step of planned(job, "${agentName()}")) assert.ok(code.includes(step), step);
+  for (const job of [{ kind: "create" }, { kind: "open" }, { kind: "open", plain: true }, { kind: "remove" }]) for (const step of planned(job, "${agentName()}")) assert.ok(code.includes(step), step);
 });

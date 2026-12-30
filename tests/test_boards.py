@@ -56,7 +56,7 @@ class Boards(unittest.TestCase):
             self.addCleanup(what.stop)
 
     def test_a_work_item_as_a_ticket(self):
-        got = boards.tickets(None, ["acme/My Shop#7", "acme/My Shop#8", "acme/My Shop#99"], status.waiting)
+        got = boards.tickets(["acme/My Shop#7", "acme/My Shop#8", "acme/My Shop#99"])
         t = got["acme/My Shop#7"]
         self.assertEqual([t[k] for k in ("summary", "status", "category", "assignee", "mine", "priority", "reporter", "type", "due", "updated")],
                          ["Fix the cart", "Active", "indeterminate", "Me", True, "P1", "Ann", "Bug", "2026-12-30", "2026-12-28T10:00:00Z"])
@@ -100,10 +100,10 @@ class Boards(unittest.TestCase):
 
     def test_a_pull_request_names_its_work_item(self):
         with mock.patch.object(branch.status, "place_of", return_value=ON_AZURE), mock.patch.object(branch, "push", return_value={"branch": "7-fix"}), \
-             mock.patch.object(branch.azure, "open_pr", return_value="u") as opened:
+             mock.patch.object(branch.status.azure, "open_pr", return_value="u") as opened:
             branch.open_pr(CFG, "/r", "main", "T", "For #7", False)
             branch.open_pr(CFG, "/r", "main", "T", "For #77", False)
-        self.assertEqual([c[0][-1] for c in opened.call_args_list], [["7"], []])
+        self.assertEqual([c[0][-2] for c in opened.call_args_list], [["7"], []])
 
     def test_setup(self):
         self.assertEqual(setup.change({"azure": {"x": 1}}, "azure.project", "https://dev.azure.com/acme/My%20Shop/")["azure"], {"x": 1, "project": "acme/My Shop"})

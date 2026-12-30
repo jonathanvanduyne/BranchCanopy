@@ -7,7 +7,8 @@ import re
 import sys
 
 import azure
-from status import place_of, sh
+from base import sh
+from status import place_of
 
 LINES, WIDTH = 60, 400
 JOB = re.compile(r"^https://github\.com/([^/]+/[^/]+)/actions/runs/\d+(?:/attempts/\d+)?/job/(\d+)")
@@ -36,7 +37,7 @@ def from_azure(slug, build):
     import web
     from urllib.parse import quote
     org, project, _ = azure.split(slug)
-    auth, base = azure.token(sh, org), f"{quote(org)}/{quote(project)}/_apis/build/builds/{build}"
+    auth, base = azure.token(org), f"{quote(org)}/{quote(project)}/_apis/build/builds/{build}"
     steps = [r for r in azure.call(auth, f"{base}/timeline?api-version=7.1").get("records") or [] if r.get("type") == "Task" and r.get("result") == "failed" and (r.get("log") or {}).get("id")]
     out = []
     for step in sorted(steps, key=lambda r: r.get("order") or 0)[:3]:

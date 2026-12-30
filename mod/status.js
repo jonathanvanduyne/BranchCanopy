@@ -2,15 +2,17 @@
 // Two tiles say it at a glance and open their pages; below them, the details, what to do, the unresolved comments and the errors.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { notify, setShared, shared } from "herdr";
+import { notify } from "herdr";
 import { INK, TINT } from "./colors.js";
-import { EYE, HOSTS, agentName, agentOf, ago, checksOf, current, frameColor, hostName, icon, isDefault, mono, nothingYet, openOn, openSetup, openUrl, ownerOf, prOf, prPage, press, report, reviewOf, ticketName, ticketOf, ticketUrl, tool, tracker, trackerName, zoomed } from "./data.js";
+import { EYE, HOSTS, agentName, agentOf, ago, checksOf, current, frameColor, hostName, icon, isDefault, lookAgain, mono, nothingYet, openOn, openSetup, openUrl, ownerOf, prOf, prPage, press, report, reviewOf, ticketName, ticketOf, ticketUrl, tool, tracker, trackerName, zoomed } from "./data.js";
 import { Errors, mistakes } from "./errors.js";
+import { kept } from "./kept.js";
 import { legible } from "./palette.js";
-import { bareTitle, counted } from "./pulls.js";
+import { bareTitle } from "./pulls.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
 import { promptFor, todoColor } from "./todo.js";
+import { many } from "./words.js";
 import { askAgent, fixConflicts, openPr } from "./work.js";
 
 const PR = "mods/canopy/pull-request.svg", OUT = "mods/canopy/external.svg", AGAIN = "mods/canopy/refresh.svg";
@@ -29,7 +31,7 @@ function toneOf(k, t) {
 export class Status {
   init() { this.width = 560; this.asked = new Map(); this.logs = new Map(); this.errors = new Errors(); } // row id -> "busy" or "sent"
 
-  get tab() { return shared("canopy.updates") ?? "details"; }
+  get tab() { return kept.updates.get() ?? "details"; }
   from(name) { return name === "ticket" ? ["file-text", INK.ticket] : [PR, INK.pull]; }
 
   /** A failed check's log: a first click reads and shows it, the next one folds it away. */
@@ -129,7 +131,7 @@ export class Status {
   }
 
   ticket(keys, t) {
-    const key = keys.includes(this.key) ? this.key : keys[0], k = ticketOf(key), jira = shared("canopy.jira"), known = Boolean(k?.status), state = shared("canopy.remote")?.tracker, app = trackerName(), short = app.replace(" DevOps", ""); // the status needs the room
+    const key = keys.includes(this.key) ? this.key : keys[0], k = ticketOf(key), jira = kept.jira.get(), known = Boolean(k?.status), state = kept.remote.get()?.tracker, app = trackerName(), short = app.replace(" DevOps", ""); // the status needs the room
     if (!known && state === "connect") return this.empty("no-tracker", "file-text", `${ticketName(key)} in ${app}`, `Connect ${app} to see its status`, openSetup, t);
     const others = keys.filter(o => o !== key).map(o => press(h_flex().id(`key-${o}`).flex_none().h(16).px(5).items_center().rounded(ROUND.mark).bg(t.raised).text_size(TEXT.mini).text_color(t.muted).hover(s => s.text_color(t.foreground)).tooltip(`Show ${ticketName(o)}`).child(ticketName(o)),
       (_e, cx) => { cx.stop_propagation(); this.key = o; }));
@@ -141,7 +143,7 @@ export class Status {
     return this.tile("tile-ticket", `${title}\nOpen in ${app}`, ticketUrl(key), t)
       .child(this.head("ticket", short, ticketName(key), k.status, toneOf(k, t), t, others))
       .child(this.title(title, t))
-      .child(this.facts([stops > 0 && [`Blocked by ${stops}`, t.negative], k.mine ? ["Yours"] : [k.assignee ?? "Unassigned", t.warning], k.priority && [/^\d+$/.test(k.priority) ? `Priority ${k.priority}` : `${k.priority} priority`, /high|critical|urgent/i.test(k.priority) ? t.warning : t.muted], talk > 0 && [counted(talk, "comment")]],
+      .child(this.facts([stops > 0 && [`Blocked by ${stops}`, t.negative], k.mine ? ["Yours"] : [k.assignee ?? "Unassigned", t.warning], k.priority && [/^\d+$/.test(k.priority) ? `Priority ${k.priority}` : `${k.priority} priority`, /high|critical|urgent/i.test(k.priority) ? t.warning : t.muted], talk > 0 && [many(talk, "comment")]],
         k.updated ? [ago(k.updated) === "now" ? "Updated now" : `Updated ${ago(k.updated)} ago`] : [], t));
   }
 
@@ -150,7 +152,7 @@ export class Status {
     return this.tile("tile-pr", `${pr.title}\nOpen on ${host}`, pr.url, t)
       .child(this.head("pr", host, `#${pr.number}`, words, t[rc], t))
       .child(this.title(bareTitle(pr.title, keys), t))
-      .child(this.facts([pr.conflict && ["Conflicts", t.negative], [bad ? `${counted(bad, "check")} failing` : checks, t[cc]], open > 0 && [`${open} unresolved`, INK.talk], pr.mine === false && [`By ${pr.author}`]],
+      .child(this.facts([pr.conflict && ["Conflicts", t.negative], [bad ? `${many(bad, "check")} failing` : checks, t[cc]], open > 0 && [`${open} unresolved`, INK.talk], pr.mine === false && [`By ${pr.author}`]],
         pr.files > 0 ? [div().text_color(t.positive).child(`+${pr.add}`), div().text_color(t.negative).child(`−${pr.del}`)] : [], t));
   }
 
@@ -213,7 +215,7 @@ export class Status {
   }
 
   render() {
-    const t = theme(), sel = current(), data = shared("canopy.remote"), jira = shared("canopy.jira"), pr = prOf(sel);
+    const t = theme(), sel = current(), data = kept.remote.get(), jira = kept.jira.get(), pr = prOf(sel);
     const keys = [...new Set([...(sel?.tickets ?? []), ...(pr?.tickets ?? [])])], { tickets, rows, open } = openOn(pr, sel?.tickets ?? [], t);
     const root = v_flex().id("canopy-status").size_full().min_h(0).overflow_hidden().rounded(ROUND.card).border_2().border_color(frameColor(t)).text_color(t.foreground)
       .on_size_change((size, cx) => {
@@ -223,11 +225,11 @@ export class Status {
     if (!sel) return root.child(div().p(14).text_size(TEXT.body).text_color(t.muted).child(nothingYet()))
       .when(mistakes().length > 0, el => el.child(div().id("canopy-errors").flex_1().min_h(0).overflow_y_scrollbar().children(this.errors.list(t))));
     const tab = this.tab;
-    const unplaced = tracker() === "azure" && !shared("canopy.config")?.azure?.project && hostName(sel.repo) !== HOSTS.azure;
-    const looking = Boolean(jira?.asking) || shared("canopy.looking") === true;
+    const unplaced = tracker() === "azure" && !kept.config.get()?.azure?.project && hostName(sel.repo) !== HOSTS.azure;
+    const looking = Boolean(jira?.asking) || kept.looking.get() === true;
     const error = data?.error ?? (keys.length ? jira?.error : null);
     const pick = (id, label, count, color) => press(h_flex().id(`updates-${id}`).flex_none().h(24).px(9).gap(6).items_center().rounded(ROUND.item).text_size(TEXT.body).bg(tab === id ? t.selected : t.background).text_color(tab === id ? t.foreground : t.dim).hover(s => s.bg(t.hover))
-      .child(label).when(count > 0, el => el.child(h_flex().h(15).min_w(15).px(4).items_center().justify_center().rounded(circle(15)).bg(color).text_size(TEXT.mini).font_semibold().text_color(t.chrome).child(String(count)))), () => setShared("canopy.updates", id));
+      .child(label).when(count > 0, el => el.child(h_flex().h(15).min_w(15).px(4).items_center().justify_center().rounded(circle(15)).bg(color).text_size(TEXT.mini).font_semibold().text_color(t.chrome).child(String(count)))), () => kept.updates.set(id));
     const owner = ownerOf(sel);
     return root
       .when(Boolean(owner), el => el.child(h_flex().flex_none().h(26).px(14).gap(7).items_center().bg(INK.review + TINT.soft).text_size(TEXT.body).text_color(legible(INK.review, t, INK.review + TINT.soft)).child(icon(EYE, 12, INK.review))
@@ -240,7 +242,7 @@ export class Status {
         .child(pick("details", "Details", 0, t.dim)).child(pick("todo", "To do", rows.length, todoColor(rows, t))).child(pick("talk", this.width < 520 ? "Comments" : "Unresolved comments", open.length, INK.talk)).child(pick("errors", "Errors", mistakes().length, t.negative))
         .child(div().flex_1())
         .child(press(h_flex().id("updates-refresh").flex_none().h(24).px(7).gap(5).items_center().rounded(ROUND.item).text_size(TEXT.note).text_color(error ? t.negative : t.dim).hover(s => s.bg(t.hover)).tooltip(error ?? `Ask ${[...new Set([hostName(sel.repo), ...(tracker() === "none" ? [] : [trackerName()])])].join(" and ")} again`)
-          .child(looking ? icon("spinner", 12, t.dim).spin(900) : icon(AGAIN, 12, error ? t.negative : t.dim)).child(error ? "Couldn't refresh" : data?.at ? ago(data.at) : "…"), () => { if (!looking) setShared("canopy.refresh", Date.now()); })))
+          .child(looking ? icon("spinner", 12, t.dim).spin(900) : icon(AGAIN, 12, error ? t.negative : t.dim)).child(error ? "Couldn't refresh" : data?.at ? ago(data.at) : "…"), () => { if (!looking) lookAgain(); })))
       .child(v_flex().id(`canopy-status-${tab}-${sel.path}`).flex_1().min_h(0).overflow_y_scrollbar().py(4)
         .children(tab === "errors" ? this.errors.list(t) : tab === "talk" ? this.comments(open, pr, t) : tab === "details" ? this.details(tickets, pr, t) : this.todo(rows, pr, t)));
   }

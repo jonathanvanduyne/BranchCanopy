@@ -2,16 +2,18 @@
 // down over the window: peel a paper off the pad, write on it, throw it away when it's done.
 import { div } from "gpui-kit";
 import { Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, props, setShared, shared } from "herdr";
+import { checking, closeOverlay, props } from "herdr";
 import { INK, PAPER, TINT } from "./colors.js";
 import { agentName, colorOf, icon, inNoteFont, openNotes, prefers, press, worktrees } from "./data.js";
+import { kept } from "./kept.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
+import { many } from "./words.js";
 import { askAgent } from "./work.js";
 
 const HEADER = 49 /* layout.json's strip */, HEIGHT = 300, SPARE = 20 /* of the drawer, always behind the header */, WIDTH = 196, SHOWN = 4 /* papers on a card */, TALL = 188, DROPS = [6, 14, 2, 10, 4, 16]; // the papers don't hang in a straight line
 const COLORS = Object.keys(PAPER);
-const notesOf = path => shared("canopy.notes")?.[path] ?? [];
+const notesOf = path => kept.notes.get()?.[path] ?? [];
 
 /** The first line of each of a worktree's notes, or null when you don't use notes. */
 export const noteLines = w => prefers("notes") ? notesOf(w.path).map(n => n.text.trim().split("\n")[0]) : null;
@@ -20,7 +22,7 @@ export function noteTabs(w) {
   const lines = noteLines(w), color = colorOf(w);
   if (!lines?.length) return null;
   return press(h_flex().id(`notes-${w.path}`).flex_none().h_full().px(4).gap(2).items_start().hover(s => s.bg(color + TINT.medium))
-    .tooltip([`${lines.length} sticky ${lines.length === 1 ? "note" : "notes"}`, ...lines.filter(Boolean).slice(0, SHOWN).map(l => `• ${l.slice(0, 60)}`)].join("\n")), (_e, cx) => { cx.stop_propagation(); openNotes(w); })
+    .tooltip([many(lines.length, "sticky note"), ...lines.filter(Boolean).slice(0, SHOWN).map(l => `• ${l.slice(0, 60)}`)].join("\n")), (_e, cx) => { cx.stop_propagation(); openNotes(w); })
     .children(notesOf(w.path).slice(0, SHOWN).map((n, i) => div().w(8).h(i % 2 ? 11 : 14).rounded_b(ROUND.hair).bg(PAPER[n.color] ?? PAPER.sun)));
 }
 /** How much room they take on a card. */
@@ -48,8 +50,8 @@ export class Notes {
   save() {
     if (!this.changed) return;
     this.changed = false;
-    const { [this.path]: _before, ...rest } = shared("canopy.notes") ?? {};
-    setShared("canopy.notes", this.notes.length ? { ...rest, [this.path]: this.notes.map(({ id, color, text }) => ({ id, color, text })) } : rest);
+    const { [this.path]: _before, ...rest } = kept.notes.get() ?? {};
+    kept.notes.set(this.notes.length ? { ...rest, [this.path]: this.notes.map(({ id, color, text }) => ({ id, color, text })) } : rest);
   }
   peel(color, cx) {
     const note = { id: `${Date.now()}`, color, text: "", falling: true };

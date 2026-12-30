@@ -20,8 +20,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import system
-from status import config, count_changes, default_of, load, save, sh
+from base import load, save, sh
+from settings import config
 from stack import key_of, name_of, ports, repo_of, values
+from status import count_changes, default_of
 
 LONGEST = 45 * 60  # seconds
 KEEP = 20 << 20  # bytes of output that are read
@@ -164,7 +166,7 @@ def run(cfg, state_dir, path, all_=None):
     out = {"path": path, "at": int(began * 1000), "all": bool(all_), "stamp": stamp_of(path), "print": fingerprint(path, base, before), "failures": [], "passed": None, "failed": None, "alone": [], "ran": [], "state": "none"}
     everything = [f for f in git(path, "ls-files", "-co", "--exclude-standard", "-z").split("\0") if f]
     env = {**os.environ, "CI": "true", "NO_COLOR": "1", "FORCE_COLOR": "0", **values(path, repo["path"], ports(state_dir, [w["path"] for w in repo["worktrees"]])[path])}
-    whole, codes = b"", []
+    codes = []
     with open(log, "wb") as to:
         for suite in suites:
             what = {"files": [], "changed": [], "alone": []} if all_ else plan(suite, before, everything)

@@ -1,9 +1,9 @@
 // The skills and commands that a worktree's chat can run: find one, read what it does, run it. Those you never use can be hidden.
 import { div } from "gpui-kit";
 import { InputState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, props, setShared, shared } from "herdr";
+import { checking, closeOverlay, props } from "herdr";
 import { button, iconButton } from "./button.js";
-import { agentName, argv, colorOf, icon, openFile, prefers, press, programName, tool, worktrees } from "./data.js";
+import { agentName, argv, colorOf, icon, openFile, prefers, press, programName, showSetting, tool, worktrees } from "./data.js";
 import { SKILL_GROUPS } from "./defaults.js";
 import { backdrop, gone, sheet } from "./dialog.js";
 import { field } from "./field.js";
@@ -58,7 +58,7 @@ export class Skills {
   hide(key, id, cx) {
     const value = this.changed[key] = flip(this.kept(key), id);
     this.error = null;
-    setShared("canopy.config", { ...shared("canopy.config"), [key]: value });
+    showSetting(key, value);
     // One after the other: two at once would each write the file without the other's change.
     this.saving = this.saving.then(() => tool("setup.py", ["prefer", key, JSON.stringify(value)], 30000, { config: true })).catch(e => { this.changed = {}; this.error = `That wasn't saved: ${e.message ?? e}`; });
     cx.spawn(async cx => { await this.saving; cx.notify(); });

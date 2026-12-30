@@ -16,8 +16,8 @@ import time
 from datetime import datetime, timedelta
 
 import system
+from base import load, save
 from stack import name_of
-from status import load, save
 
 DAYS, MOST, LARGE = 14, 60, 10 * 1024 * 1024
 

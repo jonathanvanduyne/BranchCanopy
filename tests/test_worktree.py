@@ -34,7 +34,7 @@ class Ticket(unittest.TestCase):
 
 
     def test_claude_gets_the_lookup_and_no_other_tool(self):
-        with mock.patch.object(worktree.status, "jira_login", return_value=None), mock.patch.object(worktree.status, "sh", return_value='{"result": "Slow"}') as sh:
+        with mock.patch.object(worktree.status.jira, "login", return_value=None), mock.patch.object(worktree.status.jira, "sh", return_value='{"result": "Slow"}') as sh:
             worktree.title_of({**CFG, "tickets": "jira", "agent": ["claude"]}, "AB-1")
         args = sh.call_args[0][0]
         self.assertEqual(args[args.index("--tools") + 1], "ToolSearch")
@@ -122,6 +122,22 @@ class Create(unittest.TestCase):
 
     def branches(self):
         return self.git("branch", "--format=%(refname:short)").split()
+
+    def test_what_a_branch_brings_along_for_the_ai_tool(self):
+        path = worktree.create(self.repo, "theirs", os.path.join(self.base, "wt"))["path"]
+        self.git("config", "user.name", "t"); self.git("config", "user.email", "t@example.com")
+        before = worktree.brings(self.repo, path)
+        self.assertEqual(before["files"], [])
+        os.makedirs(os.path.join(path, "web", ".claude"))
+        for name in (".mcp.json", "web/.claude/settings.json", "web/agents.md", "web/settings.json", "notes-CLAUDE.md"):
+            self.write(path, name)
+        self.git("add", "-A", cwd=path); self.git("commit", "-qm", "x", cwd=path)
+        got = worktree.brings(self.repo, path)
+        self.assertEqual([f["path"] for f in got["files"]], [".mcp.json", "web/.claude/settings.json", "web/agents.md"])
+        self.assertNotEqual(got["mark"], before["mark"])
+        self.write(path, "web/agents.md", "other")
+        self.git("commit", "-qam", "y", cwd=path)
+        self.assertNotEqual(worktree.brings(self.repo, path)["mark"], got["mark"], "it asks again once one of them is another")
 
     def test_a_folder_in_use_is_not_taken(self):
         os.mkdir(self.base + "/x"); Path(self.base, "x", "f").touch()

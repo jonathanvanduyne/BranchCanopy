@@ -13,7 +13,7 @@ import tempfile
 from itertools import islice
 from pathlib import Path
 
-import status
+import settings
 import system
 from sessions import home
 
@@ -191,7 +191,7 @@ def more(claude):
 
 def main():
     mode, config, *rest = sys.argv[1:]
-    agent = status.agent(status.config(config))
+    agent = settings.agent(settings.config(config))
     tool = system.program_name(agent)
     print(json.dumps(skills(rest[0], tool) if mode == "list" else more(agent) if tool == "claude" else []))
 

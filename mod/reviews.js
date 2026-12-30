@@ -1,15 +1,17 @@
 // Teammates' pull requests that wait for your review. A click checks one out in its own worktree, outlined in silver.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, props, run, shared } from "herdr";
+import { checking, closeOverlay, props, run } from "herdr";
 import { chip, strongChip } from "./chip.js";
 import { INK, TINT } from "./colors.js";
 import { EYE, HOSTS, ago, hostName, icon, newWorktree, openUrl, openWorktree, press, reviews, spaceOf, worktrees } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
+import { kept } from "./kept.js";
 import { nothing, wrong } from "./notice.js";
 import { legible, over } from "./palette.js";
 import { ROUND, SPACE, TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
+import { many } from "./words.js";
 
 const CHECKS = { SUCCESS: ["Checks pass", "positive"], FAILURE: ["Checks fail", "negative"], ERROR: ["Checks fail", "negative"], PENDING: ["Checks running", "warning"], EXPECTED: ["Checks running", "warning"] };
 
@@ -36,7 +38,7 @@ export class Reviews {
         .child(h_flex().gap(8).items_center().text_size(TEXT.small).text_color(written(t.muted)).overflow_hidden()
           .child(div().flex_none().text_color(written(INK.review)).child(r.author)).child(div().flex_none().child(`#${r.number}`))
           .child(h_flex().flex_none().gap(5).child(div().text_color(written(t.positive)).child(`+${r.add}`)).child(div().text_color(written(t.negative)).child(`−${r.del}`)))
-          .child(div().flex_none().child(`${r.files} ${r.files === 1 ? "file" : "files"}`)).child(div().flex_none().child(ago(r.at)))))
+          .child(div().flex_none().child(many(r.files, "file"))).child(div().flex_none().child(ago(r.at)))))
       .when(Boolean(r.yours), el => el.child(strongChip("Assigned to you", t)))
       .when(r.draft, el => el.child(chip("Draft", t.muted, t, under)))
       .when(Boolean(checks), el => el.child(chip(checks?.[0] ?? "", t[checks?.[1] ?? "neutral"], t, under)))
@@ -48,7 +50,7 @@ export class Reviews {
   }
 
   render() {
-    const t = theme(), all = worktrees(), list = [...reviews()].sort((a, b) => Boolean(b.yours) - Boolean(a.yours) || a.draft - b.draft || (a.at < b.at ? 1 : -1)), error = shared("canopy.remote")?.error;
+    const t = theme(), all = worktrees(), list = [...reviews()].sort((a, b) => Boolean(b.yours) - Boolean(a.yours) || a.draft - b.draft || (a.at < b.at ? 1 : -1)), error = kept.remote.get()?.error;
     return backdrop(this, "canopy-reviews", t).child(sheet(this, {
       id: "reviews", mark: EYE, title: "Waiting for your review", count: list.length, color: INK.review, dashed: true, flush: true,
       rows: v_flex().py(SPACE.close)

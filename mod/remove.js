@@ -11,8 +11,7 @@ import { decision, heading, item } from "./row.js";
 import { SPACE } from "./sizes.js";
 import { theme } from "./theme.js";
 import { check } from "./toggle.js";
-
-const many = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+import { many } from "./words.js";
 
 export class Remove {
   init(_props, cx) {

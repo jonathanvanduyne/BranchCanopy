@@ -7,7 +7,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).parent.parent / "mod"))
 sys.dont_write_bytecode = True
 import azure
-import status
+import pulls
 
 ME, ANN = {"id": "1", "displayName": "Me"}, {"id": "2", "displayName": "Ann"}
 
@@ -44,28 +44,29 @@ class Azure(unittest.TestCase):
                 return {"authenticatedUser": {"id": "1", "providerDisplayName": "Me"}}
             return {"value": threads if "/threads" in path else builds if "evaluations" in path else [] if "/statuses" in path else [{"name": "do not merge", "active": True}, {"name": "old", "active": False}] if "/labels" in path else prs}
         with mock.patch.object(azure, "call", call), mock.patch.object(azure, "token", return_value="x"):
-            me, mine, waiting = azure.prs_of(None, "org/proj/repo", ["AB-1-x"])
+            me, mine, waiting = azure.prs_of("org/proj/repo", ["AB-1-x"])
         self.assertEqual((me, [p["number"] for p in mine], [p["number"] for p in waiting]), ("Me", [1], [2]))
-        pr, events = status.summarize(mine[0], me)
+        pr, events = pulls.summarize(mine[0], me)
         self.assertEqual((pr["mine"], pr["conflict"], pr["checks"]["bad"], pr["url"]), (True, True, 1, "https://dev.azure.com/org/proj/_git/repo/pullrequest/1"))
         self.assertEqual([(u["path"], u["line"]) for u in pr["unresolved"] if u.get("path")], [("a/b.py", 4)])
         self.assertEqual((pr["labels"], pr["at"]), (["do not merge"], "2026-01-03T00:00:00Z"))
         self.assertIn("az-1-7-1", [e["id"] for e in events])
         self.assertEqual(mine[0]["failing"], [{"name": "CI", "url": "https://dev.azure.com/org/proj/_build/results?buildId=5"}])
-        self.assertTrue(status.asked(waiting[0], "/r", me)["yours"])
+        self.assertTrue(pulls.asked(waiting[0], "/r", me)["yours"])
 
     def test_the_token_is_a_saved_one_or_the_clis(self):
         with mock.patch.object(azure.system, "secret", return_value=("org", "pat")):
-            self.assertEqual(azure.token(None, "org"), "Basic OnBhdA==")
+            self.assertEqual(azure.token("org"), "Basic OnBhdA==")
 
         def only_az(args):
             if args[0] == "az":
                 return "jwt\n"
             raise RuntimeError
         with mock.patch.object(azure.system, "secret", return_value=None):
-            self.assertEqual(azure.token(only_az, "org"), "Bearer jwt")
-            with self.assertRaisesRegex(RuntimeError, "not signed in"):
-                azure.token(mock.Mock(side_effect=OSError), "org")
+            with mock.patch.object(azure, "sh", only_az):
+                self.assertEqual(azure.token("org"), "Bearer jwt")
+            with mock.patch.object(azure, "sh", side_effect=OSError), self.assertRaisesRegex(RuntimeError, "not signed in"):
+                azure.token("org")
 
 
 if __name__ == "__main__":

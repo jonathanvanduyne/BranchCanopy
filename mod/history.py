@@ -4,7 +4,8 @@ import re
 import sys
 
 import azure
-from status import place_of, sh
+from base import sh
+from status import place_of
 
 
 def on_github(slug, sha):

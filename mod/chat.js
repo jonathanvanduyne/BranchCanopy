@@ -1,27 +1,30 @@
 // The left column's lower island: the tabs over the chat. Keeps Claude there: a space that only has plain terminals gets a Claude tab of its own.
 import { div, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, checking, panes, run, shared, spaces } from "herdr";
+import { agents, checking, panes, run, spaces } from "herdr";
+import { startIn } from "./allow.js";
 import { closeX } from "./button.js";
 import { closeTab } from "./close.js";
 import { INK, TINT } from "./colors.js";
-import { agentName, agentOf, argv, busy, frameColor, icon, nothingYet, openPast, openSkills, press, served, unsafe, warnUnsafe, worktreeOf, worktrees, zoomed } from "./data.js";
+import { EYE, agentName, agentOf, argv, busy, frameColor, icon, nothingYet, openPast, openSkills, ownerOf, press, served, worktreeOf, worktrees, zoomed } from "./data.js";
+import { kept } from "./kept.js";
 import { legible } from "./palette.js";
 import { homeSpace } from "./home.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
+import { CORNER, Drag, corner, cornerNow } from "./seam.js";
 import { theme } from "./theme.js";
 
 const WORDS = { working: "Working", blocked: "Needs you", done: "Done" };
 
-/** Opens the agent in a new tab of the space, in the space's worktree (or where its terminal is). */
+/** Opens the agent in a new tab of the space, in the space's worktree (or where its terminal is). In a teammate's it asks first. */
 function startAgent(space) {
   const tabs = new Set(space.tabs.map(t => t.id)), w = worktreeOf(space, worktrees());
-  if (unsafe(w)) return warnUnsafe(w);
   const folder = w?.path ?? panes().find(p => tabs.has(p.tab) && p.cwd)?.cwd ?? space.folder;
-  run("tab.new", { space: space.id, name: agentName(), argv: argv(), ...(folder ? { folder } : {}), focus: true });
+  return startIn(w, { space: space.id, folder, name: agentName(), argv: argv() });
 }
 
 export class Chat {
+  drag = new Drag(["columns", "rows"]);
   init(_props, cx) {
     if (checking()) return;
     this.closing = new Set(); // tabs whose programs are being ended
@@ -33,18 +36,18 @@ export class Chat {
   /** Once per set of terminals: quitting Claude leaves the plain terminal alone, a restart's new terminals get Claude again. */
   keep() {
     const all = spaces(), space = all.find(s => s.active);
-    if (!space || space.machine || !shared("canopy.config") || busy()) return;
+    if (!space || space.machine || !kept.config.get() || busy()) return;
     this.known ??= new Set(all.map(s => s.id));
     if (homeSpace(space)) return; // nobody works in a main checkout, so no AI tool starts there by itself
     const tabs = new Set(space.tabs.map(t => t.id)), terminals = panes().filter(p => tabs.has(p.tab) && p.terminal).map(p => p.terminal);
     if (!terminals.length) return;
-    const mine = shared("canopy.served")?.[space.id] ?? [], serve = () => served(space.id, terminals);
+    const mine = kept.served.get()?.[space.id] ?? [], serve = () => served(space.id, terminals);
     if (agents().some(a => a.space === space.id)) {
       this.since.delete(space.id);
       if (terminals.some(id => !mine.includes(id))) serve();
       return;
     }
-    if (terminals.some(id => mine.includes(id))) return;
+    if (terminals.some(id => mine.includes(id)) || ownerOf(worktreeOf(space, worktrees()))) return; // in a teammate's worktree it is yours to start
     // A space just made may have an agent that is still starting up.
     const from = this.since.get(space.id) ?? Date.now();
     this.since.set(space.id, from);
@@ -78,13 +81,16 @@ export class Chat {
 
   render() {
     const t = theme(), space = spaces().find(s => s.active), live = agents(), w = space && worktreeOf(space, worktrees());
+    const owner = ownerOf(w), waits = Boolean(owner) && !live.some(a => a.space === space.id);
     const roomy = (this.width ?? 600) - 260 >= (space?.tabs.length ?? 0) * 105; // else the buttons keep to their icons, so that the tabs can be read
     const button = (id, label, name, color, tip, fn) => press(h_flex().id(id).flex_none().h(28).px(10).gap(6).items_center().rounded(ROUND.control).bg(color + TINT.soft).border_1().border_color(color + TINT.line)
       .text_size(TEXT.body).font_medium().text_color(legible(color, t, color + TINT.medium)).hover(s => s.bg(color + TINT.medium)).tooltip(tip).child(icon("plus", 12, color)).child(icon(name, 13, color)).when(roomy, el => el.child(label)), fn);
-    return h_flex().id("canopy-chat").size_full().px(8).gap(12).items_center().border_t(2).border_l(2).border_r(2).rounded_tl(ROUND.card).rounded_tr(ROUND.card).border_color(frameColor(t)).overflow_hidden().opacity(busy() ? 0.45 : 1)
+    const at = cornerNow();
+    return h_flex().id("canopy-chat").relative().size_full().pl(at.top && !at.right ? CORNER + 6 : 8).pr(at.top && at.right ? CORNER + 6 : 8).gap(12).items_center().border_t(2).border_l(2).border_r(2).rounded_tl(ROUND.card).rounded_tr(ROUND.card).border_color(frameColor(t)).overflow_hidden().opacity(busy() ? 0.45 : 1)
       .on_size_change((size, cx) => { this.width = zoomed(size).w; cx.notify(); })
       .child(h_flex().flex_1().min_w(0).gap(6).overflow_hidden().children((space?.tabs ?? []).map(tab => this.tab(tab, space, live.find(a => a.tab === tab.id), t)))
-        .when(!space, el => el.child(div().px(6).min_w(0).truncate().text_size(TEXT.body).text_color(t.muted).child(shared("canopy.config")?.repos?.length ? `Choose a card at the top to chat with ${agentName()}` : nothingYet()))))
+        .when(!space, el => el.child(div().px(6).min_w(0).truncate().text_size(TEXT.body).text_color(t.muted).child(kept.config.get()?.repos?.length ? `Choose a card at the top to chat with ${agentName()}` : nothingYet()))))
+      .when(waits && (this.width ?? 600) - 380 >= (space?.tabs.length ?? 0) * 105, el => el.child(h_flex().flex_none().gap(6).items_center().text_size(TEXT.body).text_color(t.muted).tooltip(`This branch is ${owner}'s, and may bring settings for ${agentName()} that nobody here has looked at.\nStart it with the button beside this when you're ready`).child(icon(EYE, 14, INK.review)).child(`${agentName()} waits`)))
       .when(Boolean(space), el => el.child(h_flex().flex_none().gap(6).items_center()
         .when(Boolean(w), el => el.child(press(h_flex().id("chat-skills").h(28).px(8).gap(6).items_center().rounded(ROUND.control).text_size(TEXT.body).text_color(t.muted).hover(s => s.bg(t.hover)).tooltip(`What ${agentName()} can run here`).child(icon("mods/canopy/skills.svg", 13, t.muted)).when(roomy, el => el.child("Skills")), () => openSkills(w))))
         .when(Boolean(w), el => el.child(press(h_flex().id("chat-past").size(28).justify_center().items_center().rounded(ROUND.control).hover(s => s.bg(t.hover)).tooltip("Undo a request, or open a past chat").child(icon("clock", 14, t.muted)), () => openPast(w))))
@@ -92,6 +98,7 @@ export class Chat {
         .child(button("chat-new-terminal", "Terminal", "icons/shell.svg", INK.shell, "New plain terminal in this worktree", () => {
           const folder = w?.path;
           run("tab.new", { space: space.id, ...(folder ? { folder } : {}), focus: true });
-        }))));
+        }))))
+      .when(at.top, el => el.child(corner(this.drag, at, t)));
   }
 }

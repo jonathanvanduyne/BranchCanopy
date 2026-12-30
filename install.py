@@ -37,6 +37,35 @@ def rename_layout(layouts):
             old.rename(new)
 
 
+def as_arranged(new, file):
+    """The new layout with the islands in the order and of the sizes that you gave them: in the window their order is changed in Herdr's file of the layout (mod/seam.js), and an update would undo it."""
+    try:
+        old = json.loads(file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return new
+    tree = json.loads(new)
+
+    def nodes(node):
+        yield node
+        for child in node.get("children") or []:
+            yield from nodes(child)
+
+    try:
+        before = {n.get("id"): n for n in nodes(old)}
+        for node in nodes(tree):
+            was = before.get(node["id"])
+            if was and "size" in was and node["id"] in ("left-side", "right-side", "updates-island", "explorer"):
+                node["size"] = was["size"]
+            if was and node["id"] in ("islands", "left", "left-side", "right-side"):  # what these hold is a pair, with the line between them
+                place = {c.get("id"): i for i, c in enumerate(was.get("children") or [])}
+                known = [c["id"] for c in node["children"] if c["id"] in place]
+                if len(known) > 1 and place[known[0]] > place[known[-1]]:
+                    node["children"].reverse()
+    except (AttributeError, KeyError, TypeError):  # not a layout as this one knows it
+        return new
+    return new if tree == json.loads(new) else (json.dumps(tree, indent=2, ensure_ascii=False) + "\n").encode()
+
+
 def install(app):
     """Everything but showing it. Returns the folder of the mod."""
     if not app.is_dir():
@@ -57,8 +86,9 @@ def install(app):
         put(mod / file, (HERE / file).read_bytes())
     put(app / "themes" / "proton.json", (HERE / "theme.json").read_bytes())
     rename_layout(app / "layouts")
-    for kind in ("svg", "json"):  # the picture first: the layout names it
-        put(app / "layouts" / f"{LAYOUT}.{kind}", (HERE / f"layout.{kind}").read_bytes())
+    shown = app / "layouts" / f"{LAYOUT}.json"
+    put(shown.with_suffix(".svg"), (HERE / "layout.svg").read_bytes())  # the picture first: the layout names it
+    put(shown, as_arranged((HERE / "layout.json").read_bytes(), shown))
     subprocess.run([python, "-m", "compileall", "-q", str(mod)], stdout=subprocess.DEVNULL)  # else Python would do that anew at every look at your worktrees
     return mod
 

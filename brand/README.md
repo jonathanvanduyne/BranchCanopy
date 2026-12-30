@@ -100,9 +100,9 @@ So no worktree gets a color that could be taken for one that means something, an
 | A setting | what it is until someone sets it in `defaults.js`; a row in `preferences.js`; which values are allowed in `setup.py`; a line in the README |
 | A component | a file of its own if nothing in the [design system](../design/README.md) does it, a place in `design/components.mjs`, and a line in the design system |
 | A color, a size | `colors.js` or the theme files, `sizes.js` |
-| A code host or a tracker | a Python file next to `azure.py` and `issues.py`, which `status.py` asks |
+| A code host or a tracker | a Python file with the same functions as `github.py` or `jira.py`, and a line in `CODE` or `TICKETS` of `status.py` |
 | Something that runs a program | a Python file, started with `tool` in `data.js`. Programs are started through `system.py` |
 | What differs between systems | `system.py`, and nowhere else |
 | Rules without a window | a `.js` file without Herdr's modules, like `stuck.js` or `timeline.js`, so that Node can test it |
 
-What the parts of the window share is under `canopy.…` with `shared` and `setShared`. The header (`strip.js`) is always there, so it runs what has to go on after a dialog closes.
+What the parts of the window share is in `kept.js`, each thing with what it holds and which file may change it. What has to go on after a dialog closes runs in `background.js`, and what BranchCanopy tells you by itself is in `bell.js`.

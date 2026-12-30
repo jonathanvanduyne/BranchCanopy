@@ -9,13 +9,12 @@ branch.py pr <config.json> <path> <base> <title> <body> <draft 0|1>   {url}: pus
 The default branch is never pushed. Python 3.9 stdlib only.
 """
 import json
-import os
 import re
 import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-import azure
+import settings
 import status
 import system
 import worktree
@@ -114,7 +113,7 @@ def fill(text, heading, lines):
 
 
 def jira_link(cfg, key):
-    site, key = status.site_and_key(cfg, key)
+    site, key = settings.site_and_key(cfg, key)
     return f"[{key}]({site}/browse/{key})" if site else key
 
 
@@ -124,32 +123,29 @@ def draft(cfg, path, titles):
     commits = [s for s in git(path, "log", "--no-merges", "--reverse", "--format=%s", f"refs/remotes/origin/{base}..HEAD").split("\n") if s]
     place = {**status.place_of(path), "path": status.trees_of(path)[0]["path"]}
     keys = status.tickets_of(branch, cfg, place)
-    kind, host = status.tracker(cfg), place["host"]
+    kind, host = settings.tracker(cfg), place["host"]
     issue = kind in ("github", "azure")
     word = "Closes #" if kind == "github" else "#" if host == "azure" else "AB#"  # AB# is how a GitHub pull request names a work item
     what = next((titles[k] for k in keys if titles.get(k)), None) or (re.sub(rf"^({cfg['ticket']})[:\s-]*", "", commits[0]) if commits else "")
     body = fill(template(path), "description", [f"- {c}" for c in commits])
-    body = fill(body, "ticket", [f"{word}{status.short(k)}" if issue else jira_link(cfg, k) for k in keys])
-    return {"title": ": ".join(filter(None, [status.short(keys[0]) if keys and not issue else "", what])) or branch, "body": body, "base": base, "branch": branch, "commits": len(commits),
+    body = fill(body, "ticket", [f"{word}{settings.short(k)}" if issue else jira_link(cfg, k) for k in keys])
+    return {"title": ": ".join(filter(None, [settings.short(keys[0]) if keys and not issue else "", what])) or branch, "body": body, "base": base, "branch": branch, "commits": len(commits),
             "dirty": len([l for l in git(path, "status", "--porcelain", "--untracked-files=all").split("\n") if l])}
 
 
 def open_pr(cfg, path, base, title, body, is_draft):
     branch = push(path)["branch"]
     place = status.place_of(path)
-    if place["host"] == "azure":
-        keys = status.tickets_of(branch, cfg, place) if status.tracker(cfg) == "azure" else []
-        items = [n for slug, _, n in (k.rpartition("#") for k in keys) if slug.split("/")[0] == place["slug"].split("/")[0] and re.search(rf"#{n}\b", body)]  # not one you took out of the text
-        return {"url": azure.open_pr(status.sh, place["slug"], branch, base, title, body, is_draft, items)}
-    if place["host"] != "github":
+    if not place["host"]:
         raise RuntimeError("The branch is pushed. BranchCanopy can only open pull requests on GitHub and Azure DevOps.")
-    out = status.sh(["gh", "pr", "create", "--base", base, "--head", branch, "--title", title, "--body", body, *(["--draft"] if is_draft else [])], path, 120)
-    return {"url": next((l.strip() for l in reversed(out.split("\n")) if l.startswith("https://")), None)}
+    keys = status.tickets_of(branch, cfg, place) if settings.tracker(cfg) == "azure" and place["host"] == "azure" else []
+    items = [n for slug, _, n in (k.rpartition("#") for k in keys) if slug.split("/")[0] == place["slug"].split("/")[0] and re.search(rf"#{n}\b", body)]  # not one you took out of the text
+    return {"url": status.CODE[place["host"]].open_pr(place["slug"], branch, base, title, body, is_draft, items, path)}
 
 
 def main():
     mode, config, path, *args = sys.argv[1:]
-    cfg = status.config(config)
+    cfg = settings.config(config)
     try:
         if mode == "push":
             out = push(path)

@@ -1,10 +1,11 @@
 // The Source Control tab: what goes into the next commit, and getting the branch to and from the remote. This is what it does; source-view.js draws it.
 import { TextareaState } from "gpui-base";
-import { exec, setShared } from "herdr";
-import { agentName, current, ownerOf, report, script, tool } from "./data.js";
+import { exec } from "herdr";
+import { agentName, current, lookAgain, ownerOf, report, script, tool } from "./data.js";
 import { git } from "./git.js";
-import { counted, parts } from "./pulls.js";
+import { parts } from "./pulls.js";
 import { drawSource } from "./source-view.js";
+import { many } from "./words.js";
 import { askAgent, branchTool, fixConflicts } from "./work.js";
 
 const names = (paths, most = 3) => paths.slice(0, most).map(p => p.split("/").pop()).join(", ") + (paths.length > most ? ` and ${paths.length - most} more` : "");
@@ -98,12 +99,12 @@ export class Source {
   /** `paths` is null for every change that isn't staged. */
   discard(paths, cx) {
     const some = paths ?? this.data.files.filter(f => f.unstaged && !f.conflict).map(f => f.path), fresh = this.data.files.filter(f => f.fresh && some.includes(f.path)).length;
-    this.ask(`Discard ${paths ? `the changes in ${names(some)}` : "every change that isn't staged"}?${fresh ? ` ${fresh === some.length ? some.length === 1 ? "It is new and gets deleted" : "They are new and get deleted" : `${counted(fresh, "new file")} will be deleted`}.` : ""} You can bring them back under Looking back.`, "Discard", cx, cx =>
+    this.ask(`Discard ${paths ? `the changes in ${names(some)}` : "every change that isn't staged"}?${fresh ? ` ${fresh === some.length ? some.length === 1 ? "It is new and gets deleted" : "They are new and get deleted" : `${many(fresh, "new file")} will be deleted`}.` : ""} You can bring them back under Looking back.`, "Discard", cx, cx =>
       this.go("discard", cx, async root => {
         // One call for all of them, so that Looking back lists it once. A very long list doesn't fit in a command.
         const lists = paths ? parts(paths) : [[]];
         if (lists.length > 1) throw new Error("Too many files for one step. Discard all changes, or a smaller folder.");
-        return `Discarded ${counted((await this.source("discard", root, ...lists[0])).files, "file")}`;
+        return `Discarded ${many((await this.source("discard", root, ...lists[0])).files, "file")}`;
       }));
   }
 
@@ -150,13 +151,13 @@ export class Source {
 
   // --- the remote ---
 
-  async send(root) { const r = await branchTool("push", root); setShared("canopy.refresh", Date.now()); return `Pushed ${r.branch}`; }
+  async send(root) { const r = await branchTool("push", root); lookAgain(); return `Pushed ${r.branch}`; }
   push(cx) { this.go("push", cx, root => this.send(root)); }
-  fetch(cx) { this.go("fetch", cx, async root => { await this.source("fetch", root); setShared("canopy.refresh", Date.now()); return "Up to date with what is on the remote"; }); }
+  fetch(cx) { this.go("fetch", cx, async root => { await this.source("fetch", root); lookAgain(); return "Up to date with what is on the remote"; }); }
   update(from, cx) {
     this.go("update", cx, async root => {
       const r = await branchTool("update", root, from, "0");
-      if (r.state === "conflicts") return { text: `${from} conflicts with this branch in ${counted(r.files.length, "file")}: ${names(r.files, 6)}. Nothing was changed.`, bad: true, fix: from };
+      if (r.state === "conflicts") return { text: `${from} conflicts with this branch in ${many(r.files.length, "file")}: ${names(r.files, 6)}. Nothing was changed.`, bad: true, fix: from };
       return r.state === "current" ? `Already up to date with ${from}` : `Merged ${from} in. Push it to share that.`;
     });
   }
@@ -188,7 +189,7 @@ export class Source {
     this.go(`${mode} ${mode === "switch" ? "to " : ""}the branch`, cx, async root => {
       await this.source(mode, root, name);
       this.picking = false;
-      setShared("canopy.refresh", Date.now());
+      lookAgain();
       return mode === "rename" ? `The branch is now called ${name}` : `You are on ${name}`;
     });
   }

@@ -1,0 +1,80 @@
+// What the parts of the window tell each other. Each part is a copy of its own that sees nothing of the others, so what they share goes through Herdr's `shared`, under one of these names. It also survives
+// a restart. This is the only file that knows the keys: use `kept.colors.get()` and `kept.colors.set(…)`. Each has one owner, or a few, that may set it; the others call a function of theirs, such as `report`.
+// tests/kept.test.mjs holds the files to it.
+import { setShared, shared } from "herdr";
+
+/** `by`: the files that set it. A value isn't changed in place: give `set` another one, or nobody hears of it. */
+const part = (name, by) => ({ by, get: () => shared(`canopy.${name}`), set: value => setShared(`canopy.${name}`, value) });
+
+export const kept = {
+  /** canopy.json: the repositories and every setting. `readSettings` in data.js has it here again after a change */
+  config: part("config", ["data.js"]),
+  /** { repos }: the worktrees of every repository, as status.py's `local` prints them */
+  local: part("local", ["background.js"]),
+  /** { prs, reviews, error, … }: pull requests and what waits for your review, as status.py's `remote` prints them, put together by look.js */
+  remote: part("remote", ["background.js"]),
+  /** { ticket's key: the ticket, with `at`, when it was read } */
+  tickets: part("tickets", ["background.js"]),
+  /** { asking, error } of the slower way to read tickets, through the AI tool */
+  jira: part("jira", ["background.js"]),
+  /** True while pull requests are being looked up */
+  looking: part("looking", ["background.js"]),
+  /** When somebody last asked for a look at everything, right now */
+  refresh: part("refresh", ["data.js"]),
+  /** { worktree's path: which color of the palette } */
+  colors: part("colors", ["data.js"]),
+  /** { branch: its author }, of teammates' branches. Kept, since a merged pull request is in no answer anymore */
+  owners: part("owners", ["data.js"]),
+  /** { worktree's path: { branch, aside } } of what is on hold: see stuck.js */
+  aside: part("aside", ["data.js"]),
+  /** { worktree's path: [{ id, text, color }] }, the sticky notes */
+  notes: part("notes", ["notes.js"]),
+  /** The one slow thing going on, or null: see jobs.js */
+  job: part("job", ["data.js", "jobs.js"]),
+  /** { path, at } of the card's menu that is open, for the dots on that card */
+  menu: part("menu", ["menu.js"]),
+  /** { space: [terminals] } that need no AI tool opened beside them */
+  served: part("served", ["data.js"]),
+  /** { worktree's path: mark } of teammates' branches in which you let the AI tool start: see allow.js */
+  allowed: part("allowed", ["allow.js"]),
+  /** { stacks: { worktree's path: … } }, the dev stacks as stack.py knows them */
+  stacks: part("stacks", ["stack.js"]),
+  /** { worktree's path: the tabs its dev stack was started in } */
+  stackTabs: part("stackTabs", ["stack.js"]),
+  /** When somebody asked to look at the dev stacks right now */
+  stacksAsk: part("stacksAsk", ["stack.js"]),
+  /** { path, at }: the app that somebody asked to stop */
+  stopAsk: part("stopAsk", ["stack.js"]),
+  /** { worktree's path: { busy } or { error, at } } of apps being stopped */
+  stops: part("stops", ["stack.js"]),
+  /** { worktree's path: how its last test run went }, as testing.py prints it */
+  tests: part("tests", ["background.js"]),
+  /** { path, all, at }: the tests that somebody asked for */
+  testAsk: part("testAsk", ["tests.js"]),
+  /** { worktree's path: when the request that its chat works on began } */
+  asked: part("asked", ["past.js"]),
+  /** When undo.py last noted or changed something */
+  undone: part("undone", ["past.js"]),
+  /** What git says about the selected worktree: see git.js */
+  git: part("git", ["git.js"]),
+  /** { worktree's path: { path, mode, line, at } }, the file that the viewer shows */
+  open: part("open", ["data.js"]),
+  /** { file: { text, base } }, edits that aren't saved */
+  drafts: part("drafts", ["data.js"]),
+  /** Which tab of the explorer is open */
+  tab: part("tab", ["explorer.js"]),
+  /** Whether the changes are shown as a tree of folders */
+  tree: part("tree", ["source-view.js"]),
+  /** Which tab of the summary is open */
+  updates: part("updates", ["status.js"]),
+  /** What went wrong lately, for the Errors tab: see mistakes.js */
+  errors: part("errors", ["data.js"]),
+  /** What is signed in and set up, as setup.py prints it */
+  setup: part("setup", ["setup.js", "viewer.js"]),
+  /** Palettes that you gave a name */
+  palettes: part("palettes", ["setup.js"]),
+  /** How wide the window is, in pixels of the screen, for dragging the lines between the islands */
+  wide: part("wide", ["seam.js"]),
+  /** How high the islands are together, for the same */
+  high: part("high", ["seam.js"]),
+};

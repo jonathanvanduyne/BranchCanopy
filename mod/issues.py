@@ -1,8 +1,9 @@
-"""GitHub Issues as tickets, through `gh`. A ticket's key is "owner/repo#123". Python 3.9 stdlib only."""
+"""GitHub Issues as tickets, through `gh`. The same functions as jira.py has: `keys_in`, `look` and `title`. A ticket's key is "owner/repo#123". Python 3.9 stdlib only."""
 import json
 import re
 
 import system
+from base import waiting
 
 ISSUE = """number title url state stateReason updatedAt author{login} assignees(first:10){nodes{login}} labels(first:20){nodes{name}}
  milestone{title dueOn} comments(last:20){nodes{id url createdAt bodyText author{login __typename}}}"""
@@ -35,8 +36,8 @@ def ask(slug, wanted):
         raise RuntimeError((r.stderr or r.stdout).strip().split("\n")[0] or "gh gave no answer")
 
 
-def ticket(issue, me, waiting):
-    """An issue as the panel shows a ticket. `waiting` picks the comments that need your reply, as for Jira."""
+def ticket(issue, me):
+    """An issue as the panel shows a ticket."""
     login = lambda a: (a or {}).get("login") or "ghost"
     people = [login(a) for a in issue["assignees"]["nodes"]]
     labels = [l["name"] for l in issue["labels"]["nodes"]]
@@ -53,7 +54,27 @@ def ticket(issue, me, waiting):
             "talk": [c for c in talk if not c["app"]], "needs": waiting(talk, mine, state, me)}
 
 
-def tickets(keys, waiting):
+def keys_in(branch, _cfg, repo=None):
+    return [f"{repo['slug']}#{n}" for n in numbers(branch)] if repo and repo.get("host") == "github" else []
+
+
+def look(_cfg, keys, _state_dir):
+    """(state, {key: ticket}, []): state is "ok", or what went wrong."""
+    try:
+        return "ok", tickets(keys), []
+    except Exception as e:
+        return f"GitHub Issues: {e}", {}, []
+
+
+def title(_cfg, key):
+    slug, _, n = key.rpartition("#")
+    issue = ask(slug, [n])[1][n]
+    if not issue:
+        raise RuntimeError(f"There is no issue #{n} in {slug}")
+    return issue["title"]
+
+
+def tickets(keys):
     """{key: ticket} for keys of any repositories."""
     by, out = {}, {}
     for key in keys:
@@ -63,5 +84,5 @@ def tickets(keys, waiting):
         for at in range(0, len(wanted), PER_ASK):
             me, found = ask(slug, wanted[at:at + PER_ASK])
             for n, issue in found.items():
-                out[f"{slug}#{n}"] = ticket(issue, me, waiting) if issue else {"error": "There is no issue with this number"}
+                out[f"{slug}#{n}"] = ticket(issue, me) if issue else {"error": "There is no issue with this number"}
     return out

@@ -1,7 +1,7 @@
 // The code island's right half: the picked file, open for editing, its diff against the last commit, or its history.
 import { div } from "gpui-kit";
 import { Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
-import { checking, notify, readTextFile, setShared, shared, window, writeTextFile } from "herdr";
+import { checking, notify, readTextFile, window, writeTextFile } from "herdr";
 import { button, closeX } from "./button.js";
 import { chip } from "./chip.js";
 import { INK, RAINBOW, TINT } from "./colors.js";
@@ -10,6 +10,7 @@ import { EDITORS } from "./defaults.js";
 import { CodeEditor } from "./editor.js";
 import { git } from "./git.js";
 import { indentOf, stepOf } from "./indent.js";
+import { kept } from "./kept.js";
 import { legible } from "./palette.js";
 import { LOG, diffRows, parseBlame, parseLog } from "./parse.js";
 import { ROUND, SPACE, TEXT, circle } from "./sizes.js";
@@ -33,19 +34,19 @@ export class Viewer {
     cx.timer.every(400, cx => this.blame(cx));
   }
 
-  get open() { const repo = shared("canopy.git"); return repo ? opened(repo.root) : null; }
+  get open() { const repo = kept.git.get(); return repo ? opened(repo.root) : null; }
   /** Without a file it shows the steps to get going, unless a worktree is chosen and nothing is known to be missing. */
-  get guiding() { const now = shared("canopy.setup"); return !this.open && !(current() && (!now || ready(now))); }
+  get guiding() { const now = kept.setup.get(); return !this.open && !(current() && (!now || ready(now))); }
   /** Asks how far the setup is: once, and while the guide is on screen again every half minute or when the settings change. The setup dialog tells it too. */
   check(cx) {
-    const set = shared("canopy.config"), text = JSON.stringify(set);
+    const set = kept.config.get(), text = JSON.stringify(set);
     if (this.looking || this.open || !set || window()?.active === false || (this.asked && (!this.guiding || (text === this.asked && Date.now() < this.next)))) return;
     this.asked = text; this.looking = true;
-    const before = shared("canopy.setup");
+    const before = kept.setup.get();
     cx.spawn(async cx => {
       try {
-        const done = progress(await tool("setup.py", ["state"], 120000, { config: true }), shared("canopy.config"));
-        if (JSON.stringify(shared("canopy.setup")) === JSON.stringify(before) && JSON.stringify(before) !== JSON.stringify(done)) setShared("canopy.setup", done);
+        const done = progress(await tool("setup.py", ["state"], 120000, { config: true }), kept.config.get());
+        if (JSON.stringify(kept.setup.get()) === JSON.stringify(before) && JSON.stringify(before) !== JSON.stringify(done)) kept.setup.set(done);
         this.unsure = false;
       } catch { this.unsure = true; }
       finally { this.looking = false; this.next = Date.now() + 30000; }
@@ -55,7 +56,7 @@ export class Viewer {
 
   /** Loads when another file was picked, and again when the worktree changed under the shown one. */
   sync(cx) {
-    const repo = shared("canopy.git"), open = repo && opened(repo.root), key = open ? [repo.root, open.path, open.mode].join("\0") : null;
+    const repo = kept.git.get(), open = repo && opened(repo.root), key = open ? [repo.root, open.path, open.mode].join("\0") : null;
     if (key === this.key && (!open || (open.at === this.at && repo.stamp === this.stamp))) return;
     const moved = key !== this.key, jump = open && open.at !== this.at;
     if (moved) this.leave();
@@ -208,7 +209,7 @@ export class Viewer {
   }
   /** Opens one of these commits: what it changed in this file. */
   look(commit, cx) {
-    const { root } = shared("canopy.git"), before = this.past[this.past.indexOf(commit) + 1]?.path; // it may have had another name
+    const { root } = kept.git.get(), before = this.past[this.past.indexOf(commit) + 1]?.path; // it may have had another name
     this.commit = commit; this.rows = null; this.said = "Loading…"; this.list.scroll_to_item(0);
     cx.spawn(async cx => {
       const r = await git(root, ["show", "--format=", "--no-ext-diff", "--no-textconv", "--no-color", "-M", commit.sha, "--", ...new Set([commit.path, before].filter(Boolean))]);
@@ -225,7 +226,7 @@ export class Viewer {
     this.asking = true;
     cx.spawn(async cx => {
       try {
-        const { url } = await tool("history.py", ["pull", shared("canopy.git").root, commit.sha], 60000);
+        const { url } = await tool("history.py", ["pull", kept.git.get().root, commit.sha], 60000);
         if (url) openUrl(cx, url); else notify({ title: "No pull request found", body: "This commit came in without one, or its code host isn't known.", timeout: 6000 });
       } catch (e) { report("The pull request couldn't be found", e, current()); }
       this.asking = false; cx.notify();
@@ -240,7 +241,7 @@ export class Viewer {
     if (key === this.blamed) return;
     if (key !== this.resting) { this.resting = key; return; }
     this.blamed = key; this.blaming = true;
-    const r = line ? await git(shared("canopy.git").root, ["blame", "--porcelain", "--no-textconv", "-L", `${line},${line}`, "--", path]).catch(() => null) : null;
+    const r = line ? await git(kept.git.get().root, ["blame", "--porcelain", "--no-textconv", "-L", `${line},${line}`, "--", path]).catch(() => null) : null;
     this.blaming = false;
     if (this.full === full) { this.author = r?.code === 0 ? parseBlame(r.stdout) : null; cx.notify(); }
   }
@@ -305,7 +306,7 @@ export class Viewer {
 
   /** Nothing is chosen yet, or something is missing: the steps that lead to a first task. */
   guide(t) {
-    const now = shared("canopy.setup"), all = steps(now, shared("canopy.config")), fit = ready(now);
+    const now = kept.setup.get(), all = steps(now, kept.config.get()), fit = ready(now);
     const link = (id, words) => press(div().id(id).text_size(TEXT.body).text_color(t.accent).hover(s => s.text_color(t.foreground)).child(words), openSetup);
     if (fit) return v_flex().flex_1().min_h(0).items_center().justify_center().gap(6).px(24).text_center()
       .child(icon("circle-check", 26, t.positive)).child(div().text_size(TEXT.title).font_semibold().child("Ready to work"))
@@ -343,14 +344,14 @@ export class Viewer {
   close(root, cx) { closeFile(root); this.sync(cx); }
 
   render() {
-    const t = theme(), repo = shared("canopy.git"), open = repo && opened(repo.root), f = open && repo.files.find(f => f.path === open.path);
+    const t = theme(), repo = kept.git.get(), open = repo && opened(repo.root), f = open && repo.files.find(f => f.path === open.path);
     const root = v_flex().id("canopy-viewer").size_full().min_h(0).overflow_hidden().border_t(2).border_r(2).border_b(2).rounded_tr(ROUND.card).rounded_br(ROUND.card).border_color(frameColor(t)).text_color(t.foreground)
       .track_focus(this.keys).on_key_down((e, cx) => {
         const save = e.keystroke === "cmd-s" || e.keystroke === "ctrl-s", close = open && e.keystroke === "ctrl-w" /* Herdr's own Cmd+W closes a tab of the chat */;
         if (save) this.save(cx); else if (close) this.close(repo.root, cx); else return;
         cx.stop_propagation(); cx.notify();
       });
-    const all = worktrees(), set = shared("canopy.setup");
+    const all = worktrees(), set = kept.setup.get();
     if (!open && all.length && all.every(isHome) && (!set || ready(set))) return root.child(this.empty(t, "No worktrees yet", "Each ticket gets a branch and a folder of its own, made from the newest default branch", h_flex().pt(SPACE.normal).child(button("viewer-new", "New Worktree", "main", t, () => newWorktree((current(all) ?? all[0]).repo), { mark: "plus" }))));
     if (this.guiding) return root.child(this.guide(t));
     if (!open) return root.child(this.empty(t, "No file open", "Pick a file, a search result or a change on the left"));

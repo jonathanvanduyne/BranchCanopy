@@ -1,9 +1,10 @@
-"""Azure DevOps work items as tickets, with azure.py's sign-in. A ticket's key is "organization/project#123". Python 3.9 stdlib only."""
+"""Azure DevOps work items as tickets, with azure.py's sign-in. The same functions as jira.py has: `keys_in`, `look` and `title`. A ticket's key is "organization/project#123". Python 3.9 stdlib only."""
 import re
 from urllib.parse import quote, unquote
 
 import azure
 import issues
+from base import plain, waiting
 
 CATEGORY = {"Proposed": "new", "InProgress": "indeterminate", "Resolved": "indeterminate", "Completed": "done", "Removed": "done"}
 PARENT, BLOCKER = "System.LinkTypes.Hierarchy-Reverse", "System.LinkTypes.Dependency-Reverse"
@@ -51,10 +52,10 @@ def get(auth, org, ids, more):
     return out
 
 
-def title(sh, key):
+def title(_cfg, key):
     slug, _, n = key.rpartition("#")
     org = slug.split("/")[0]
-    item = get(azure.token(sh, org), org, [n], "fields=System.Title").get(n)
+    item = get(azure.token(org), org, [n], "fields=System.Title").get(n)
     if not item:
         raise RuntimeError(f"There is no work item {n} in {org}, or it isn't yours to see")
     return item["fields"]["System.Title"]
@@ -67,12 +68,11 @@ def linked(item, kind):
 
 def said(text):
     """(who it mentions, the text without markup). Mentions are links in HTML comments and @<id> in Markdown ones."""
-    from status import plain
     ids = re.findall(r'data-vss-mention="[^"]*?([0-9a-f-]{36})"|@<([0-9a-f-]{36})>', text or "", re.I)
     return [(a or b).lower() for a, b in ids], " ".join(plain(re.sub(r"@<[0-9a-f-]{36}>", "@someone", text or "", flags=re.I)).split())
 
 
-def ticket(item, me, waiting, category, comments, others, org):
+def ticket(item, me, category, comments, others, org):
     """A work item as the panel shows a ticket. `category`: (project, type, state) -> new, indeterminate or done. `others`: the linked ones."""
     f, n, name = item["fields"], str(item["id"]), azure.naming(me)
     who = lambda key: f.get(key) if isinstance(f.get(key), dict) else {"displayName": re.sub(r"\s*<.*", "", f[key])} if f.get(key) else None
@@ -97,13 +97,26 @@ def ticket(item, me, waiting, category, comments, others, org):
             "talk": [c for c in talk if not c["app"]], "needs": waiting(talk, mine, state, me["id"].lower())}
 
 
-def tickets(sh, keys, waiting):
+def keys_in(branch, cfg, repo=None):
+    board = board_of(cfg, repo)
+    return [f"{board}#{n}" for n in numbers(branch)] if board else []
+
+
+def look(_cfg, keys, _state_dir):
+    """(state, {key: ticket}, []): state is "ok", or what went wrong."""
+    try:
+        return "ok", tickets(keys), []
+    except Exception as e:
+        return f"Azure DevOps: {e}", {}, []
+
+
+def tickets(keys):
     """{key: ticket} for keys of any projects."""
     by, out = {}, {}
     for key in keys:
         by.setdefault(key.split("/")[0], []).append(key)
     for org, wanted in by.items():
-        auth, number, stages = azure.token(sh, org), lambda key: key.rpartition("#")[2], {}
+        auth, number, stages = azure.token(org), lambda key: key.rpartition("#")[2], {}
         me, found = azure.whoami(auth, org), get(auth, org, sorted({number(k) for k in wanted}), "$expand=relations")
         near = sorted({n for w in found.values() for kind in (PARENT, BLOCKER) for n in linked(w, kind)})
         others = get(auth, org, near, "fields=System.Title,System.State,System.WorkItemType,System.TeamProject")
@@ -126,5 +139,5 @@ def tickets(sh, keys, waiting):
             talks = dict(zip(found, pool.map(talk, found.values())))
         for key in wanted:
             w = found.get(number(key))
-            out[key] = ticket(w, me, waiting, category, talks[number(key)], others, org) if w else {"error": "There is no work item with this number"}
+            out[key] = ticket(w, me, category, talks[number(key)], others, org) if w else {"error": "There is no work item with this number"}
     return out

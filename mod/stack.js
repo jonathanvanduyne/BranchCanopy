@@ -1,20 +1,21 @@
 // The dev stack of a worktree: is it up, start it in a tab where you can watch it, open the app, and which commands do that.
 import { div } from "gpui-kit";
 import { InputState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, notify, panes, props, readTextFile, run, setShared, shared, spaces } from "herdr";
+import { checking, closeOverlay, notify, panes, props, run, spaces } from "herdr";
 import { button, option, otherOptions } from "./button.js";
 import { dot } from "./chip.js";
 import { closeTab } from "./close.js";
-import { CONFIG, DATA, colorOf, icon, openUrl, openWorktree, python, report, spaceOf, stackOf, tool, worktrees } from "./data.js";
+import { CONFIG, DATA, colorOf, icon, openUrl, openWorktree, python, readSettings, report, spaceOf, stackOf, tool, worktrees } from "./data.js";
 import { backdrop, gone, sheet } from "./dialog.js";
 import { field, labeled } from "./field.js";
+import { kept } from "./kept.js";
 import { wrong } from "./notice.js";
 import { TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
 
 const FIELDS = [["start", "Start", "The command that starts the app"], ["setup", "Set up, once per worktree", "Optional, like npm install"], ["stop", "Stop", "Optional, if Ctrl+C isn't enough"], ["url", "Address", "http://localhost:$CANOPY_PORT"]];
 
-export const stackTool = (...args) => tool("stack.py", args, 200000, { config: true });
+const stackTool = (...args) => tool("stack.py", args, 200000, { config: true });
 
 /** [words, theme color] for a stack. The tab that starts it is where its output shows. */
 export function stackState(s, tab) {
@@ -26,33 +27,35 @@ export function stackState(s, tab) {
   return tab ? ["It ended. Its terminal shows why", "warning"] : ["Stopped", "neutral"];
 }
 /** The tab BranchCanopy started a worktree's stack in, while it is still there. */
-export const stackTab = w => { const id = shared("canopy.stackTabs")?.[w.path]; return spaces().flatMap(s => s.tabs).find(tab => tab.id === id) ?? null; };
+export const stackTab = w => { const id = kept.stackTabs.get()?.[w.path]; return spaces().flatMap(s => s.tabs).find(tab => tab.id === id) ?? null; };
 
 /** False when there was nothing it could stop: it was started elsewhere, and has no stop command. */
 export async function stopStack(w) {
   const tab = stackTab(w), command = Boolean(stackOf(w)?.stop);
   if (tab) await closeTab(tab);
-  const { [w.path]: _gone, ...tabs } = shared("canopy.stackTabs") ?? {};
-  setShared("canopy.stackTabs", tabs);
+  const { [w.path]: _gone, ...tabs } = kept.stackTabs.get() ?? {};
+  kept.stackTabs.set(tabs);
   if (command) await stackTool("stop", w.path);
-  setShared("canopy.stacksAsk", Date.now());
+  kept.stacksAsk.set(Date.now());
   return Boolean(tab) || command;
 }
 /** Asks the header, which is always there, to stop a worktree's app: the menu or the dialog that asks may be gone before it has ended. */
-export const askStop = w => setShared("canopy.stopAsk", { path: w.path, at: Date.now() });
+export const askStop = w => kept.stopAsk.set({ path: w.path, at: Date.now() });
+/** Looks which dev stacks run. */
+export async function readStacks() { const now = await stackTool("state"); kept.stacks.set(now); return now; }
+/** When BranchCanopy opens: what was being stopped then isn't anymore. */
+export const forgetStops = () => kept.stops.set({});
 /** How stopping it goes or went: { busy } or { error, at }, or null. */
-export const stopOf = w => shared("canopy.stops")?.[w?.path] ?? null;
+export const stopOf = w => kept.stops.get()?.[w?.path] ?? null;
 /** Stops it, and makes sure of it. `pause`: waits so many milliseconds. Throws what to do when it still runs. */
 export async function stopForSure(w, pause) {
-  const put = how => { const { [w.path]: _before, ...rest } = shared("canopy.stops") ?? {}; setShared("canopy.stops", how ? { ...rest, [w.path]: how } : rest); };
+  const put = how => { const { [w.path]: _before, ...rest } = kept.stops.get() ?? {}; kept.stops.set(how ? { ...rest, [w.path]: how } : rest); };
   put({ busy: true });
   try {
     if (!await stopStack(w)) throw new Error("It was started outside BranchCanopy, and this project has no stop command. Stop it where you started it.");
     let s = null;
     for (const until = Date.now() + 8000; ; await pause(500)) { // it may take a moment to let go of its address
-      const now = await stackTool("state");
-      setShared("canopy.stacks", now);
-      s = now.stacks[w.path];
+      s = (await readStacks()).stacks[w.path];
       if (!s?.running || Date.now() >= until) break;
     }
     if (s?.running) throw new Error(`Something still answers at ${s.url}. If the app runs in the background, it needs a stop command, under “Change commands”.`);
@@ -76,7 +79,7 @@ export class Stack {
     }
     if (checking()) return;
     this.handle.focus();
-    setShared("canopy.stacksAsk", Date.now());
+    kept.stacksAsk.set(Date.now());
     this.suggest(cx);
     cx.timer.every(1000, cx => cx.notify());
   }
@@ -100,8 +103,8 @@ export class Stack {
     cx.spawn(async cx => {
       try {
         await stackTool("set", w.path, JSON.stringify(Object.fromEntries(Object.entries(this.inputs).map(([key, input]) => [key, input.value()]))));
-        setShared("canopy.config", JSON.parse(await readTextFile(CONFIG())));
-        setShared("canopy.stacks", await stackTool("state"));
+        await readSettings();
+        await readStacks();
         this.editing = false; this.busy = null;
         if (start) this.start(w, cx);
       } catch (e) { this.error = String(e.message ?? e); }
@@ -115,14 +118,14 @@ export class Stack {
     cx.spawn(async cx => {
       try {
         const space = spaceOf(w), had = stackTab(w), known = new Set(spaces().flatMap(s => s.tabs).map(tab => tab.id));
-        const look = async () => { const now = await stackTool("state"); setShared("canopy.stacks", now); return now.stacks[w.path]; };
+        const look = async () => (await readStacks()).stacks[w.path];
         if ((await look())?.alive) { this.error = "It is already starting."; return; }
         // Its own shell: when a step fails, what it said stays on screen.
         const argv = python("stack.py", ["run", CONFIG(), DATA(), w.path]);
         await run("tab.new", { space: space.id, name: "Dev stack", folder: w.path, argv, focus: true });
         for (const until = Date.now() + 5000; Date.now() < until; await cx.sleep(100)) {
           const tab = spaces().flatMap(s => s.tabs).find(tab => !known.has(tab.id) && tab.name === "Dev stack");
-          if (tab) { setShared("canopy.stackTabs", { ...(shared("canopy.stackTabs") ?? {}), [w.path]: tab.id }); break; }
+          if (tab) { kept.stackTabs.set({ ...(kept.stackTabs.get() ?? {}), [w.path]: tab.id }); break; }
         }
         // The ended one goes, now that there is a new one, unless someone uses its terminal.
         if (had && panes().every(p => p.tab !== had.id || p.program?.shell)) await closeTab(had);

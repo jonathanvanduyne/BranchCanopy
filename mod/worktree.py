@@ -19,14 +19,16 @@ import re
 import subprocess
 import sys
 import unicodedata
+from functools import partial
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 import boards
 import issues
+import settings
 import status
 import system
-from status import sh
+from base import load, sh
 
 os.environ["GIT_TERMINAL_PROMPT"] = "0"  # nobody sees a prompt here: fail and say why
 SMALL = set("a an and are as at be by can for from has in into is it not of on or so that the their then this to we when with should add update fix make".split())
@@ -40,43 +42,20 @@ def words_of(title):
 
 
 def branch_for(key, title):
-    return "-".join(filter(None, [status.short(key), words_of(title)]))  # an issue is only its number in a branch
+    return "-".join(filter(None, [settings.short(key), words_of(title)]))  # an issue is only its number in a branch
 
 
 def title_of(cfg, key):
-    """The ticket's title: from GitHub Issues, Azure DevOps, or from Jira with the saved token, else by asking Claude, whose Jira connector is already signed in."""
-    if status.tracker(cfg) == "github":
-        slug, _, n = key.rpartition("#")
-        issue = issues.ask(slug, [n])[1][n]
-        if not issue:
-            raise RuntimeError(f"There is no issue #{n} in {slug}")
-        return issue["title"]
-    if status.tracker(cfg) == "azure":
-        return boards.title(sh, key)
-    site, key = status.site_and_key(cfg, key)
-    if not site:
-        return ""
-    auth = status.jira_login(cfg, site)
-    if auth:
-        try:
-            return status.jira_get(site, auth, f"/rest/api/3/issue/{key}?fields=summary")["fields"]["summary"]
-        except Exception:
-            pass
-    if not status.by_agent(cfg):
-        raise RuntimeError("Jira isn't connected. Open BranchCanopy's setup to sign in")
-    prompt = (f"Read the Jira issue {key} on the site {status.host_name(site)} with the Atlassian tools. Reply with only its summary field, exactly as written, "
-              "and nothing else. If you can't read it, reply NONE.")
-    out = json.loads(status.ask_claude(prompt, ["getJiraIssue", "getAccessibleAtlassianResources"], ["--output-format", "json"], 60))
-    title = " ".join(str(out.get("result") or "").split())
-    return "" if out.get("is_error") or title.strip(".").upper() == "NONE" or len(title) > 300 else title
+    """The ticket's title, from where the tickets live."""
+    return status.TICKETS[settings.tracker(cfg)].title(cfg, key)
 
 
 def key_in(cfg, text, repo):
-    kind = status.tracker(cfg)
+    kind = settings.tracker(cfg)
     if kind not in ("github", "azure"):
         key = next(iter(status.tickets_of(text, cfg, {"path": repo})), None)
-        pasted, home = re.search(r"https?://([\w.-]+)/(?:browse|jira)/", text), status.host_name(status.site_and_key(cfg, key)[0]) if key else ""
-        if pasted and home != pasted.group(1).lower() and pasted.group(1).lower() in map(status.host_name, [status.common_site(cfg), *status.own_sites(cfg).values()]):
+        pasted, home = re.search(r"https?://([\w.-]+)/(?:browse|jira)/", text), settings.host_name(settings.site_and_key(cfg, key)[0]) if key else ""
+        if pasted and home != pasted.group(1).lower() and pasted.group(1).lower() in map(settings.host_name, [settings.common_site(cfg), *settings.own_sites(cfg).values()]):
             raise RuntimeError(f"That ticket is on {pasted.group(1)}, and this repository's are on {home or 'no site yet'}")
         return key
     if kind == "azure":
@@ -99,7 +78,7 @@ def key_in(cfg, text, repo):
 def ticket(cfg, text, repo=None):
     key = key_in(cfg, text, repo)
     rest = re.sub(r"https?://\S+", " ", text)
-    line = next((l.strip(" :-–\t") for l in re.sub(rf"(?:\bAB)?#?{re.escape(status.short(key))}\b" if key else "\0", " ", rest).split("\n") if re.search(r"\w", l)), "")
+    line = next((l.strip(" :-–\t") for l in re.sub(rf"(?:\bAB)?#?{re.escape(settings.short(key))}\b" if key else "\0", " ", rest).split("\n") if re.search(r"\w", l)), "")
     title, error = "", None
     if key:
         try:
@@ -112,7 +91,7 @@ def ticket(cfg, text, repo=None):
 
 def root():
     home = Path(__file__).resolve().parents[2]
-    where = (status.load(home / "settings.json", {}).get("worktrees") or {}).get("directory") or "~/.herdr/worktrees"
+    where = (load(home / "settings.json", {}).get("worktrees") or {}).get("directory") or "~/.herdr/worktrees"
     return Path(os.path.expanduser(where))
 
 
@@ -241,6 +220,20 @@ def inspect(repo, path):
             "seen": hashlib.sha1("\0".join([head, branch or "", changes]).encode()).hexdigest()}
 
 
+# What an AI tool takes its settings, its hooks, its other programs and its instructions from, at any depth of a repository.
+STEERS = re.compile(r"(^|/)(\.(claude|codex|gemini|agents)/.+|\.mcp\.json|\.env|(CLAUDE|CLAUDE\.local|AGENTS|AGENTS\.override|GEMINI)\.md)$", re.I)
+
+
+def brings(repo, path):
+    """What a branch changes of the files that steer an AI tool, against where it left the default branch: {files: [{path, gone}], mark}. The mark is another
+    one as soon as any of them is."""
+    git = lambda *a, cwd=path: sh(["git", "--no-optional-locks", *a], cwd, 60)
+    base = git("merge-base", default_ref(partial(git, cwd=repo)), "HEAD").strip()
+    raw = git("diff", "--raw", "--no-abbrev", "--no-renames", "-z", base, "HEAD").split("\0")
+    found = [(name, about) for about, name in zip(raw[::2], raw[1::2]) if STEERS.search(name)]
+    return {"files": [{"path": name, "gone": about.endswith(" D")} for name, about in found], "mark": hashlib.sha1(json.dumps(found).encode()).hexdigest()}
+
+
 def has_submodules(git, path):
     """Whether submodules are checked out in this worktree. Git only removes such a worktree by force."""
     return os.path.isdir(os.path.join(git("rev-parse", "--absolute-git-dir", cwd=path).strip(), "modules"))
@@ -304,7 +297,7 @@ def remove(repo, path, seen, discard=False, drop_branch=False):
 
 def main():
     mode, config, *args = sys.argv[1:]
-    cfg = status.config(config)
+    cfg = settings.config(config)
     try:
         if mode == "ticket":
             out = ticket(cfg, *args[:2])
@@ -314,6 +307,8 @@ def main():
             out = create(args[0], args[1], root(), lambda step: steps.write_text(step, encoding="utf-8"), "existing" in args[2:])
         elif mode == "inspect":
             out = inspect(args[0], args[1])
+        elif mode == "brings":
+            out = brings(args[0], args[1])
         else:
             out = remove(args[0], args[1], args[2], args[3] == "1", args[4] == "1")
         print(json.dumps(out))

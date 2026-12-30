@@ -10,10 +10,9 @@ import json
 import os
 import re
 import sys
-from datetime import datetime
 from pathlib import Path
 
-from status import load
+from base import load
 
 PART, MOST, LOOK = 64 * 1024, 40, 400  # bytes from each end, chats in the list, files looked at per tool
 

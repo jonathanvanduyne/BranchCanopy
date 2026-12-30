@@ -1,0 +1,68 @@
+// Run: node --test tests/*.mjs. Clicks through a card's menu, On hold, Skills and New worktree, with design/draw.mjs in place of Herdr. Removing a worktree and stopping its app are in dialogs.test.mjs.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { click, cx, state, themeFrom } from "../design/draw.mjs";
+
+const { default: BranchCanopy } = await import("../mod/main.js"), { kept } = await import("../mod/kept.js");
+const A = { path: "/w/a", branch: "a", tickets: [], dirty: 0 }, B = { ...A, path: "/w/b", branch: "b" };
+/** The window with two worktrees, and one of its parts as main.js makes it. */
+function part(props, more = {}) {
+  Object.assign(state, { theme: themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8"))), props: { overlay: "1", ...props }, unfolded: true, overlays: [], ran: [], told: [], files: {}, exec: null,
+    spaces: [{ id: "s", name: "a", folder: A.path, active: true, tabs: [{ id: "t", active: true }] }], agents: [] });
+  state.shared = new Map(Object.entries({ "canopy.config": { repos: ["/shop"], tickets: "none" }, "canopy.local": { repos: [{ path: "/shop", name: "shop", default: "main", host: "github", worktrees: [A, B] }] }, ...more }));
+  const all = new BranchCanopy();
+  all.init(null, cx);
+  return all.part;
+}
+const opened = () => state.overlays.at(-1)?.props;
+
+test("the menu of a card opens what it names", () => {
+  for (const [id, name] of [["menu-notes", "notes"], ["menu-stack", "stack"], ["menu-tests", "tests"]]) {
+    click(part({ part: "menu", path: A.path, x: 0 }, { "canopy.stacks": { stacks: { [A.path]: { set: true, running: false, url: "http://localhost:4100" } } } }), id);
+    assert.deepEqual([opened()?.part, opened()?.path], [name, A.path], id);
+  }
+});
+test("On hold is one click in the menu, and one click back", () => {
+  click(part({ part: "menu", path: A.path, x: 0 }), "menu-hold");
+  assert.deepEqual(kept.aside.get()[A.path], { branch: "a", aside: true });
+  const list = part({ part: "stuck" }, { "canopy.aside": { [B.path]: { branch: "b", aside: true } } });
+  click(list, `back-${B.path}`);
+  assert.equal(kept.aside.get()[B.path], undefined);
+  assert.throws(() => click(list, `back-${B.path}`), /Nothing to click/);
+});
+test("a click on a worktree on hold goes there, or opens it when it has no space yet", () => {
+  const held = { "canopy.aside": { [A.path]: { branch: "a", aside: true }, [B.path]: { branch: "b", aside: true } } };
+  click(part({ part: "stuck" }, held), `stuck-${A.path}`);
+  assert.deepEqual(state.ran, [["space.select", { id: "s" }]]);
+  click(part({ part: "stuck" }, held), `stuck-${B.path}`);
+  assert.deepEqual([kept.job.get().kind, kept.job.get().path], ["open", B.path]);
+});
+test("a skill unfolds, and hiding it is saved", async () => {
+  const s = part({ part: "skills", path: A.path }), saved = [];
+  s.rows = [{ name: "tidy", say: "/tidy", about: "Tidies up", origin: "repo", file: "f" }];
+  assert.ok(!s.render(cx).html().includes("Run in the chat"));
+  click(s, "skill-/tidy");
+  assert.match(s.render(cx).html(), /Run in the chat/);
+  state.exec = async (_program, args) => { saved.push(args.slice(-2)); return { code: 0, stdout: "null", stderr: "" }; };
+  click(s, "skill-hide-/tidy");
+  await s.saving;
+  assert.deepEqual(kept.config.get().skills_hidden, ["/tidy"]);
+  assert.deepEqual(saved, [["skills_hidden", '["/tidy"]']]);
+});
+test("a new worktree can be made once it has a name, and only one at a time", () => {
+  const n = part({ part: "new", repo: "/shop" });
+  assert.throws(() => click(n, "new-create"), /Nothing to click/);
+  n.name.set_value("fix-the-menu"); n.paste.set_value("Fix the menu");
+  click(n, "new-create");
+  const { kind, branch, existing, argv } = kept.job.get();
+  assert.deepEqual([kind, branch, existing, argv[0]], ["create", "fix-the-menu", false, "claude"]);
+  assert.match(argv.at(-1), /Fix the menu/);
+  assert.throws(() => click(n, "new-create"), /Nothing to click/);
+});
+test("a pull request without a worktree is checked out under its own branch", () => {
+  const n = part({ part: "new", repo: "/shop", branch: "theirs" }, { "canopy.remote": { prs: [], reviews: [{ repo: "/shop", branch: "theirs", author: "ann", number: 4, title: "Theirs" }] } });
+  assert.match(n.render(cx).html(), /Review ann's pull request/);
+  click(n, "new-create");
+  assert.deepEqual([kept.job.get().branch, kept.job.get().existing, kept.job.get().plain], ["theirs", true, true]);
+});

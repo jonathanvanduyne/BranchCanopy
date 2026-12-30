@@ -85,7 +85,7 @@ Then do it again with a second ticket. That is where it gets good.
 └───────────────────────────┴──────────────────────────────┘
 ```
 
-Every frame has the color of the worktree you are in. The green, red, amber, yellow and blue of the buttons mean something, so no worktree has those: at most a clearly different shade. Drag the gap between two islands to resize them.
+Every frame has the color of the worktree you are in. The green, red, amber, yellow and blue of the buttons mean something, so no worktree has those: at most a clearly different shade. Drag the gap between two islands to resize them, or the small arrow in the chat's corner to make the chat wider and higher at once. With the mouse on a gap, little arrows show in its middle: click them to swap what is on its two sides. The order and the sizes stay, also after an update.
 
 ### The cards
 
@@ -110,7 +110,7 @@ The arrows and `Enter` work in that menu, and so do the numbers. What is in it i
 | Red dots | its last tests failed |
 | A dashed card | your open pull request without a worktree here. A click checks it out |
 
-**Reviews**, at the right, lists teammates' pull requests that wait for a review, those that ask you by name first. A click checks one out, and the GitHub button beside it opens it in the browser. Work that isn't yours is silver, with an eye and its author's name, and committing and pushing are off there.
+**Reviews**, at the right, lists teammates' pull requests that wait for a review, those that ask you by name first. A click checks one out, and the GitHub button beside it opens it in the browser. Work that isn't yours is silver, with an eye and its author's name, and committing and pushing are off there. Your AI tool doesn't start there by itself: a branch can bring settings and instructions of its own for it. The first time you start it, a dialog lists the ones the branch changes, so that you can read them before.
 
 **On hold**, the hand between it and `+ New Worktree`, is there once you put a worktree on hold. The number is how many there are, and it is red while somebody waits for your answer in one. Their cards are out of the header, and nothing else about them changes. The list tells what holds each one up, if anything does: a label like `do not merge`, conflicts, a blocked ticket, or two weeks without any change. Click one to go there, or `Return to header` to have its card back.
 

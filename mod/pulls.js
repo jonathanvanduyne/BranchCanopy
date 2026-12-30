@@ -63,7 +63,6 @@ export function ago(iso) {
   return m < 1 ? "now" : m < 60 ? `${Math.floor(m)}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
 }
 
-export const counted = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
 /** A pull request's title without the ticket it starts with: that ticket's own card is right beside it. */
 export function bareTitle(title, keys) {
   for (const key of keys) {
