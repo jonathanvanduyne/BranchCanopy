@@ -1,4 +1,5 @@
 """Run: python3 tests/run.py. Installs into a temporary folder, never into your Herdr."""
+import io
 import json
 import os
 import re
@@ -82,6 +83,31 @@ class Install(unittest.TestCase):
         r = subprocess.run([python, "-X", "utf8", str(mod / "status.py"), "local", str(self.app / "canopy.json"), str(self.app / "canopy-data")], capture_output=True, text=True)
         self.assertEqual(json.loads(r.stdout or "null"), {"repos": []}, r.stderr)
         self.assertEqual(subprocess.run([sh, "-c", "echo yes"], capture_output=True, text=True).stdout.strip(), "yes")
+
+    def main(self, *args):
+        """What it prints, and whether it switched the window."""
+        self.app.mkdir(exist_ok=True)
+        with mock.patch.object(install, "app_home", return_value=self.app), mock.patch.object(install, "show", return_value=True) as show, mock.patch("sys.stdout", io.StringIO()) as out:
+            install.main(args)
+        return out.getvalue(), show.called
+
+    def test_an_open_window_switches_unless_you_say_no(self):
+        said, switched = self.main()
+        self.assertTrue(switched and "It is open in Herdr" in said, said)
+        said, switched = self.main("--no-switch")
+        self.assertFalse(switched)
+        self.assertIn('choose the layout "BranchCanopy"', said)
+
+    def test_an_option_it_does_not_know_installs_nothing(self):
+        with mock.patch("sys.stderr", io.StringIO()) as said, self.assertRaises(SystemExit):
+            self.main("--no-swich")
+        self.assertIn("--no-swich", said.getvalue())
+        self.assertEqual(list(self.app.iterdir()), [])
+
+    @unittest.skipIf(install.system.WINDOWS, "Windows runs install.py itself")
+    def test_install_sh_passes_its_options_on(self):
+        r = subprocess.run(["sh", str(HERE / "install.sh"), "--help"], capture_output=True, encoding="utf-8")
+        self.assertIn("--no-switch", r.stdout, r.stderr)
 
     @unittest.skipUnless(os.environ.get("CANOPY_HERDR"), "needs the Herdr app: its path in CANOPY_HERDR")
     def test_herdr_can_load_it(self):
