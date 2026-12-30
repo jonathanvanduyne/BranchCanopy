@@ -1,20 +1,20 @@
 // When a worktree is opened that has an earlier chat: go on with that one, or begin a new one.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, props } from "herdr";
+import { closeOverlay, props } from "herdr";
 import { startIn } from "./allow.js";
 import { button } from "./button.js";
 import { AGENTS, ago, argv, agentName, colorOf, icon, resume, showSetting, startOpening, tool, worktrees } from "./data.js";
 import { backdrop, gone, sheet } from "./dialog.js";
+import { atRest, holdKeys } from "./keys.js";
 import { ROUND, SPACE, TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
 import { check } from "./toggle.js";
 
 export class Again {
   init(_props, cx) {
-    this.handle = cx.focus_handle();
+    holdKeys(this, cx);
     this.always = false;
-    if (!checking()) this.handle.focus();
   }
   close() {
     closeOverlay(props().overlay);
@@ -41,7 +41,7 @@ export class Again {
       w = worktrees().find(w => w.path === path),
       root = backdrop(this, "canopy-again", t).on_key_down((e, cx) => {
         // the same as its main button; Escape is the backdrop's
-        if (e.key === "enter" && w && chat && this.handle.is_focused()) this.go(w, true, cx);
+        if (e.key === "enter" && w && chat && atRest(this.handle)) this.go(w, true, cx);
         else if (e.key === "escape") {
           this.close();
           cx.stop_propagation();
