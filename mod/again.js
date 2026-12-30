@@ -80,13 +80,7 @@ export class Again {
                     .gap(1)
                     .child(div().truncate().text_size(TEXT.lead).font_medium().child(chat.title))
                     .when(Boolean(chat.last) && chat.last !== chat.title, el =>
-                      el.child(
-                        div()
-                          .truncate()
-                          .text_size(TEXT.small)
-                          .text_color(t.muted)
-                          .child(`You last said: ${chat.last.replace(/\s+/g, " ")}`),
-                      ),
+                      el.child(div().truncate().text_size(TEXT.small).text_color(t.muted).child(`You last said: ${chat.last}`)),
                     ),
                 )
                 .child(
