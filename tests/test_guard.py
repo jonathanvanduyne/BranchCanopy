@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-MOD = Path(__file__).resolve().parent.parent / "mod"
+MOD = Path(__file__).resolve().parent.parent / "mods" / "canopy"
 sys.path.insert(0, str(MOD))
 sys.dont_write_bytecode = True
 import status

@@ -2,16 +2,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { INK, PALETTE, THEMES, wear } from "../mod/colors.js";
-import { DEFAULTS, EDITORS, NOTE_FONTS, editorsFound } from "../mod/defaults.js";
-import { worktreeColors } from "../mod/palette.js";
+import { INK, PALETTE, THEMES, wear } from "../mods/canopy/colors.js";
+import { DEFAULTS, EDITORS, NOTE_FONTS, editorsFound } from "../mods/canopy/defaults.js";
+import { worktreeColors } from "../mods/canopy/palette.js";
 
 test("config.default.json and the code agree on every preference", () => {
-  const file = JSON.parse(readFileSync(new URL("../mod/config.default.json", import.meta.url), "utf8"));
+  const file = JSON.parse(readFileSync(new URL("../mods/canopy/config.default.json", import.meta.url), "utf8"));
   for (const [key, value] of Object.entries(DEFAULTS)) assert.deepEqual(file[key], value, key);
 });
 test("setup.py saves every font and every editor the settings offer", () => {
-  const code = readFileSync(new URL("../mod/setup.py", import.meta.url), "utf8");
+  const code = readFileSync(new URL("../mods/canopy/setup.py", import.meta.url), "utf8");
   for (const [key, choices] of [
     ["note_font", NOTE_FONTS],
     ["editor", EDITORS],
@@ -24,7 +24,7 @@ test("setup.py saves every font and every editor the settings offer", () => {
   }
 });
 test("ide.py can start every editor the settings offer, under the same name", () => {
-  const code = readFileSync(new URL("../mod/ide.py", import.meta.url), "utf8")
+  const code = readFileSync(new URL("../mods/canopy/ide.py", import.meta.url), "utf8")
     .split("EDITORS = {")[1]
     .split("\n}")[0];
   const { other, ...known } = EDITORS;
@@ -35,7 +35,7 @@ test("the editors to choose from are those found on this computer, and Other", (
   assert.deepEqual(editorsFound(undefined), { other: "Other" });
 });
 test("every theme is whole, and all worktree colors can be told apart in it", () => {
-  const read = file => JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), "utf8")),
+  const read = file => JSON.parse(readFileSync(new URL(`../mods/canopy/${file}`, import.meta.url), "utf8")),
     names = theme => Object.keys(theme.colors).sort();
   for (const [theme, { file, ground }] of Object.entries(THEMES)) {
     assert.deepEqual(names(read(file)), names(read("theme.json")));

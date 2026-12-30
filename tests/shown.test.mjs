@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { SKILL_GROUPS } from "../mod/defaults.js";
-import { flip, sorted } from "../mod/shown.js";
+import { SKILL_GROUPS } from "../mods/canopy/defaults.js";
+import { flip, sorted } from "../mods/canopy/shown.js";
 
 const all = [
   { say: "/release", origin: "repo" },
@@ -25,7 +25,7 @@ test("hiding twice brings it back, and leaves the others and the list itself alo
   assert.deepEqual(list, ["a", "b"]);
 });
 test("setup.py knows the same groups", () => {
-  const code = readFileSync(new URL("../mod/setup.py", import.meta.url), "utf8");
+  const code = readFileSync(new URL("../mods/canopy/setup.py", import.meta.url), "utf8");
   assert.deepEqual(
     [...code.match(/key == "skill_groups_hidden":\s+return .* in \(([^)]*)\)/)[1].matchAll(/"(\w+)"/g)].map(m => m[1]),
     Object.keys(SKILL_GROUPS),

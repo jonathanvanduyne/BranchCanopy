@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import * as tokens from "../mod/colors.js";
-import { APART, apart, worktreeColors } from "../mod/palette.js";
+import * as tokens from "../mods/canopy/colors.js";
+import { APART, apart, worktreeColors } from "../mods/canopy/palette.js";
 import { code, linesOf } from "./code.mjs";
 
 const lines = linesOf(code("colors.js"));
@@ -26,7 +26,7 @@ test("every color and tint that is used has a definition", () => {
   );
 });
 test("every color that is taken from the theme is in it", () => {
-  const theme = JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")),
+  const theme = JSON.parse(readFileSync(new URL("../mods/canopy/theme.json", import.meta.url), "utf8")),
     known = name =>
       name in theme.colors || name in tokens.ROLES || name === "outline" /* theme.js makes it */ || Boolean(theme.ansi[/^ansi(\d+)$/.exec(name)?.[1]]);
   const used = lines.flatMap(l =>
@@ -70,7 +70,7 @@ test("On hold can be read on its yellow in every theme, and isn't the color of a
 });
 test("the colors of actions are the theme's", () => {
   for (const [id, { file, actions }] of Object.entries(tokens.THEMES)) {
-    const { colors } = JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), "utf8"));
+    const { colors } = JSON.parse(readFileSync(new URL(`../mods/canopy/${file}`, import.meta.url), "utf8"));
     assert.deepEqual(Object.keys(actions), Object.keys(tokens.ROLES));
     for (const [name, color] of Object.entries(actions)) assert.equal(color, colors[tokens.ROLES[name]], `${name} in ${id}`);
   }
@@ -79,7 +79,7 @@ test("no worktree can be taken for an action, for On hold, for a teammate's work
   for (const theme of Object.keys(tokens.THEMES)) {
     tokens.wear({ theme });
     const all = worktreeColors({ theme }),
-      { colors } = JSON.parse(readFileSync(new URL(`../${tokens.THEMES[theme].file}`, import.meta.url), "utf8"));
+      { colors } = JSON.parse(readFileSync(new URL(`../mods/canopy/${tokens.THEMES[theme].file}`, import.meta.url), "utf8"));
     const taken = { ...tokens.THEMES[theme].actions, solid: colors.solid, hold: tokens.INK.hold, holdLine: tokens.INK.holdLine, review: tokens.INK.review };
     for (const [i, color] of all.entries()) {
       for (const [name, other] of Object.entries(taken))

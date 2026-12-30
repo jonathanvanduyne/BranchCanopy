@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
-import { dragged, measured, orderOf, turned } from "../mod/arrange.js";
+import { dragged, measured, orderOf, turned } from "../mods/canopy/arrange.js";
 
-const { Drag, cornerOf } = await import("../mod/seam.js"),
-  { Edge } = await import("../mod/edge.js");
-state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
-const own = JSON.parse(readFileSync(new URL("../layout.json", import.meta.url), "utf8")),
+const { Drag, cornerOf } = await import("../mods/canopy/seam.js"),
+  { Edge } = await import("../mods/canopy/edge.js");
+state.theme = themeFrom(JSON.parse(readFileSync(new URL("../mods/canopy/theme.json", import.meta.url), "utf8")));
+const own = JSON.parse(readFileSync(new URL("../layouts/BranchCanopy.json", import.meta.url), "utf8")),
   ids = (node, id) => (node.id === id ? node.children.map(c => c.id) : (node.children ?? []).map(c => ids(c, id)).find(Boolean));
 const both = turned(turned(own, "columns"), "rows"),
   WIDE = 1510,

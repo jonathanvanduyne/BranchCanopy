@@ -3,16 +3,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { cx, state, themeFrom } from "../design/draw.mjs";
-const { Strip } = await import("../mod/strip.js"),
-  { Viewer } = await import("../mod/viewer.js"),
-  { hold, isHome } = await import("../mod/data.js"),
-  { goHome, leaveHome, stirring } = await import("../mod/home.js");
+const { Strip } = await import("../mods/canopy/strip.js"),
+  { Viewer } = await import("../mods/canopy/viewer.js"),
+  { hold, isHome } = await import("../mods/canopy/data.js"),
+  { goHome, leaveHome, stirring } = await import("../mods/canopy/home.js");
 
 const tree = (branch, more = {}) => ({ path: `/shop/${branch}`, branch, tickets: [], dirty: 0, active: 1, main: false, ...more }),
   space = (w, active = false) => ({ id: w.path, name: w.branch, folder: w.path, active, status: "idle", tabs: [] });
 /** `open`: the worktrees with a space, the first one is shown. */
 function set(worktrees, open, more = {}) {
-  state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
+  state.theme = themeFrom(JSON.parse(readFileSync(new URL("../mods/canopy/theme.json", import.meta.url), "utf8")));
   state.shared = new Map(
     Object.entries({
       "canopy.config": { repos: ["/shop"] },

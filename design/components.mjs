@@ -6,20 +6,20 @@ import { fileURLToPath } from "node:url";
 import { cx, state, themeFrom } from "./draw.mjs";
 
 const read = file => readFileSync(new URL(file, import.meta.url), "utf8");
-const { INK, ROLES, THEMES, TINT, wear } = await import("../mod/colors.js"),
-  { contrast, dress, over, themeWith, worktreeColors } = await import("../mod/palette.js");
-const { closeX, button, iconButton, option, otherOptions, tab } = await import("../mod/button.js"),
-  { badge, chip, dot, strongChip } = await import("../mod/chip.js"),
-  { area, field, labeled } = await import("../mod/field.js");
-const { check, tick, toggle } = await import("../mod/toggle.js"),
-  { locked, looking, nothing, wrong } = await import("../mod/notice.js"),
-  { heading, item, tile } = await import("../mod/row.js"),
-  { sheet } = await import("../mod/dialog.js");
-const { steps } = await import("../mod/steps.js"),
-  { logo } = await import("../mod/logo.js"),
-  { theme } = await import("../mod/theme.js"),
-  { ROUND, SPACE, TEXT } = await import("../mod/sizes.js"),
-  { default: BranchCanopy } = await import("../mod/main.js");
+const { INK, ROLES, THEMES, TINT, wear } = await import("../mods/canopy/colors.js"),
+  { contrast, dress, over, themeWith, worktreeColors } = await import("../mods/canopy/palette.js");
+const { closeX, button, iconButton, option, otherOptions, tab } = await import("../mods/canopy/button.js"),
+  { badge, chip, dot, strongChip } = await import("../mods/canopy/chip.js"),
+  { area, field, labeled } = await import("../mods/canopy/field.js");
+const { check, tick, toggle } = await import("../mods/canopy/toggle.js"),
+  { locked, looking, nothing, wrong } = await import("../mods/canopy/notice.js"),
+  { heading, item, tile } = await import("../mods/canopy/row.js"),
+  { sheet } = await import("../mods/canopy/dialog.js");
+const { steps } = await import("../mods/canopy/steps.js"),
+  { logo } = await import("../mods/canopy/logo.js"),
+  { theme } = await import("../mods/canopy/theme.js"),
+  { ROUND, SPACE, TEXT } = await import("../mods/canopy/sizes.js"),
+  { default: BranchCanopy } = await import("../mods/canopy/main.js");
 const { div } = state.kit,
   { h_flex, v_flex, InputState, TextareaState } = state.base;
 
@@ -305,7 +305,7 @@ export function contrasts(t) {
 /** [name, settings, theme] of every look, and calls `each` while it is worn. */
 export function looks(each) {
   return LOOKS.map(([name, settings]) => {
-    const file = JSON.parse(read(`../${THEMES[settings.theme].file}`));
+    const file = JSON.parse(read(`../mods/canopy/${THEMES[settings.theme].file}`));
     state.theme = themeFrom(settings.palette ? themeWith(file, settings.palette) : file);
     sample(settings);
     wear(settings);
@@ -326,6 +326,6 @@ export function page() {
     return `<section style="background:${t.popover};color:${t.foreground}"><h2>${name}</h2>\n<div class="strip"><div style="width:1200px;height:49px">${strip[3].html()}</div></div>\n${parts}\n<h3>Contrast</h3>\n<table>${rows}</table></section>`;
   });
   wear(undefined);
-  return `<!doctype html>\n<!-- Written by design/components.mjs from the code in mod/. Don't edit it: change the component, and run that again. -->\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>BranchCanopy's components</title><style>${css}</style></head><body>\n<header><h1>BranchCanopy's components</h1>Drawn from the code in <code>mod/</code>, in every theme and in a palette of your own. When to use which is in <code>design/README.md</code>.</header>\n<main>${all.join("\n")}</main></body></html>\n`;
+  return `<!doctype html>\n<!-- Written by design/components.mjs from the code in mods/canopy/. Don't edit it: change the component, and run that again. -->\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>BranchCanopy's components</title><style>${css}</style></head><body>\n<header><h1>BranchCanopy's components</h1>Drawn from the code in <code>mods/canopy/</code>, in every theme and in a palette of your own. When to use which is in <code>design/README.md</code>.</header>\n<main>${all.join("\n")}</main></body></html>\n`;
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) writeFileSync(new URL("components.html", import.meta.url), page());

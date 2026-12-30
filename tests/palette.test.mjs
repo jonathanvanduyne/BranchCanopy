@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { ON_SOLID, PALETTE } from "../mod/colors.js";
-import { colorsIn, paletteOf, themeWith, worktreeColors } from "../mod/palette.js";
+import { ON_SOLID, PALETTE } from "../mods/canopy/colors.js";
+import { colorsIn, paletteOf, themeWith, worktreeColors } from "../mods/canopy/palette.js";
 
-const theme = JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")),
+const theme = JSON.parse(readFileSync(new URL("../mods/canopy/theme.json", import.meta.url), "utf8")),
   base = theme.colors.background;
 const list = text => colorsIn(text).map(f => [f.name, f.color]);
 

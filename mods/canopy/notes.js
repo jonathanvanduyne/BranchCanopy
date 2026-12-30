@@ -11,7 +11,7 @@ import { theme } from "./theme.js";
 import { many } from "./words.js";
 import { askAgent } from "./work.js";
 
-const HEADER = 49 /* layout.json's strip */,
+const HEADER = 49 /* layouts/BranchCanopy.json's strip */,
   HEIGHT = 300,
   SPARE = 20 /* of the drawer, always behind the header */,
   WIDTH = 196,

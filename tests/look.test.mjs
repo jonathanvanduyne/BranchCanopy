@@ -1,9 +1,9 @@
 // Run: node --test tests/*.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mergeLook } from "../mod/look.js";
-import { INK } from "../mod/colors.js";
-import { failedTests, openIn, promptFor, testState } from "../mod/todo.js";
+import { mergeLook } from "../mods/canopy/look.js";
+import { INK } from "../mods/canopy/colors.js";
+import { failedTests, openIn, promptFor, testState } from "../mods/canopy/todo.js";
 
 const COLORS = { negative: "red", warning: "yellow", accent: "blue" };
 const comment = { id: "c1", kind: "thread", author: "sam", text: "rename this", url: "u", at: "2026-12-28", path: "a.ts", line: 3 };

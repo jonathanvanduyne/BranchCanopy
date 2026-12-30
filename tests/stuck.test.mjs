@@ -1,8 +1,8 @@
 // Run: node --test tests/*.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEFAULTS } from "../mod/defaults.js";
-import { decide, isAside, pruned, signs } from "../mod/stuck.js";
+import { DEFAULTS } from "../mods/canopy/defaults.js";
+import { decide, isAside, pruned, signs } from "../mods/canopy/stuck.js";
 
 const NOW = Date.parse("2026-12-29T00:00:00Z"),
   DAYS = n => (NOW - n * 86400000) / 1000;

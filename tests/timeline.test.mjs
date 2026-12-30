@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { planned, timeline } from "../mod/timeline.js";
+import { planned, timeline } from "../mods/canopy/timeline.js";
 
 const read = job => timeline(job, "Claude").map(s => `${s.state} ${s.name}`);
 const read3 = job => read(job).slice(0, 3);
@@ -40,7 +40,7 @@ test("a step it skipped isn't shown as still to come, and one that wasn't planne
   ]);
 });
 test("the planned steps are the ones that the job tells", () => {
-  const code = ["jobs.js", "worktree.py"].map(f => readFileSync(new URL(`../mod/${f}`, import.meta.url), "utf8")).join("\n");
+  const code = ["jobs.js", "worktree.py"].map(f => readFileSync(new URL(`../mods/canopy/${f}`, import.meta.url), "utf8")).join("\n");
   for (const job of [{ kind: "create" }, { kind: "open" }, { kind: "open", plain: true }, { kind: "remove" }])
     for (const step of planned(job, "${agentName()}")) assert.ok(code.includes(step), step);
 });

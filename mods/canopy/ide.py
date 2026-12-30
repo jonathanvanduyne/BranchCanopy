@@ -18,7 +18,7 @@ def jetbrains(name, command, app):
     return {"name": name, "command": command, "args": JETBRAINS, "bundle": app, "windows": [f"JetBrains/{app}/bin/{command}64", f"{app}/bin/{command}64"]}
 
 
-# The editors in the settings (mod/defaults.js has the same). `command` is what it's called on the PATH, `inside` the same program inside its app, which is there
+# The editors in the settings (mods/canopy/defaults.js has the same). `command` is what it's called on the PATH, `inside` the same program inside its app, which is there
 # even if you never installed the command. `windows`: where its installer puts it, within the folder for programs, without its ending.
 EDITORS = {
     "vscode": {"name": "VS Code", "command": "code", "args": GO_TO, "inside": "Visual Studio Code.app/Contents/Resources/app/bin/code",

@@ -5,9 +5,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { carry, drawable, tabbed } from "../mod/columns.js";
-import { LOG, MAX_HITS, PER_FILE, ancestors, diffRows, find, parseBlame, parseHits, parseLog, parseStatus, treeRows, untab } from "../mod/parse.js";
-import { ago, bareTitle, checksOf, forGitSh, holding, parts, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "../mod/pulls.js";
+import { carry, drawable, tabbed } from "../mods/canopy/columns.js";
+import { LOG, MAX_HITS, PER_FILE, ancestors, diffRows, find, parseBlame, parseHits, parseLog, parseStatus, treeRows, untab } from "../mods/canopy/parse.js";
+import { ago, bareTitle, checksOf, forGitSh, holding, parts, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "../mods/canopy/pulls.js";
 
 test("git status: staged, unstaged, new, deleted and conflicts, with their line counts", () => {
   const got = parseStatus("M  a\0 M b\0MM c\0?? new file\0 D gone\0UU both\0", "3\t1\ta\0-\t-\tb\0");

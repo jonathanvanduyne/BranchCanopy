@@ -5,14 +5,14 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
 
-const { default: BranchCanopy } = await import("../mod/main.js"),
-  { kept } = await import("../mod/kept.js");
+const { default: BranchCanopy } = await import("../mods/canopy/main.js"),
+  { kept } = await import("../mods/canopy/kept.js");
 const A = { path: "/w/a", branch: "a", tickets: [], dirty: 0 },
   B = { ...A, path: "/w/b", branch: "b" };
 /** The window with two worktrees, and one of its parts as main.js makes it. */
 function part(props, more = {}) {
   Object.assign(state, {
-    theme: themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8"))),
+    theme: themeFrom(JSON.parse(readFileSync(new URL("../mods/canopy/theme.json", import.meta.url), "utf8"))),
     props: { overlay: "1", ...props },
     unfolded: true,
     overlays: [],

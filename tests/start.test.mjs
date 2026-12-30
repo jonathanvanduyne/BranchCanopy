@@ -1,7 +1,7 @@
 // Run: node --test tests/*.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { claudeReads, progress, ready, steps, trackerOf, trackersFor } from "../mod/start.js";
+import { claudeReads, progress, ready, steps, trackerOf, trackersFor } from "../mods/canopy/start.js";
 
 const claude = { claude: { installed: true, signed: true } },
   on = (host, more) => ({ repos: [{ path: "/r", host }], host, agents: claude, ...more });

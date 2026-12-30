@@ -56,7 +56,7 @@ jobs:
           rm herdr.env
       - name: How the JavaScript is written
         if: runner.os == 'Linux'
-        run: npx --yes prettier@3.10.3 --check "mod/*.js" "tests/*.mjs" "design/*.mjs"
+        run: npx --yes prettier@3.10.3 --check "mods/canopy/*.js" "tests/*.mjs" "design/*.mjs"
       - name: JavaScript
         run: node --test tests/*.mjs
       - name: Python, a real terminal, and Herdr's own check
