@@ -5,7 +5,7 @@ import { terminalsOf } from "./close.js";
 import { DATA, ownerOf, report, spaceOf, tool, worktrees } from "./data.js";
 import { kept } from "./kept.js";
 import { serve } from "./serve.js";
-import { readStacks, stackTab, stopForSure, stopOf } from "./stack.js";
+import { readStacks, stackTab, stackTool, stopForSure, stopOf } from "./stack.js";
 
 const LINES = 60,
   FRESH = 15000; // milliseconds: whoever asked longer ago has given up
@@ -33,7 +33,12 @@ async function log(w) {
   if (r.code !== 0) throw new Error(r.stderr.trim() || "Its tab couldn't be read.");
   return { text: r.stdout.trimEnd().split("\n").slice(-LINES).join("\n") };
 }
-const DO = { start, stop, log };
+/** An address that opens the app signed in. It may hold a token, so it goes to whoever asked and nowhere else. */
+async function login(w, _cx, { role = "" }) {
+  check(w);
+  return stackTool("login", w.path, String(role));
+}
+const DO = { start, stop, log, login };
 
 export class Asks {
   /** Once a second. */
@@ -60,11 +65,11 @@ export class Asks {
     this.taught = settings;
     tool("app.py", ["teach"], 60000).catch(e => report("Your AI tool wasn't told about the worktrees' apps", e));
   }
-  async carryOut({ path, what }, cx) {
+  async carryOut({ path, what, ...more }, cx) {
     try {
       const w = worktrees().find(w => w.path === path);
       if (!w || !Object.hasOwn(DO, what)) throw new Error("BranchCanopy doesn't show this worktree yet. Try again in a moment.");
-      return (await DO[what](w, cx)) ?? {};
+      return (await DO[what](w, cx, more)) ?? {};
     } catch (e) {
       return { error: String(e.message ?? e) };
     }

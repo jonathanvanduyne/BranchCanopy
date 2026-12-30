@@ -7,8 +7,9 @@ const ABOUT = {
   "Opening a terminal": "The AI tool waits until you start it",
   "Loading the files": "Almost there",
   "Checking it once more": "Nothing may have changed since you looked",
-  "Stopping its dev stack": "And what it started",
+  "Stopping its app": "And what it started",
   "Closing its chats and terminals": "Their programs end first",
+  "Cleaning up its data": "With the project's own command",
   "Deleting the folder": "The last step",
 };
 /** The steps that a job is known to take. It may skip one, and removing may have more. */

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""The app of the worktree you are in, for the AI tool in its chat: `app.py [state|start|stop|log]`, from any folder of the worktree. It prints plain
+"""The app of the worktree you are in, for the AI tool in its chat: `app.py [state|start|stop|log|login]`, from any folder of the worktree. It prints plain
 sentences, so any tool can use it.
 
 state   its address, whether it runs, and the CANOPY_* values its commands get
-start   starts it as the card does, in a tab “Dev stack”, and waits until it answers
+start   starts it as the card does, in a tab “App”, and waits until it answers
 stop    stops it as the card does
 log     the last lines that its tab shows
+login   an address that opens the app signed in, as `login <role>` if the project has roles
 teach   for BranchCanopy itself: writes the skill that tells your AI tool about this command (see `teach`)
 
 Starting, stopping and reading a tab is the window's work (asks.js), so an app started here is the same as one started on its card. What this file asks
@@ -51,6 +52,7 @@ Several worktrees of a project may run its app at the same time. Use the one tha
 - `start` starts the app and waits until it answers.
 - `stop` stops it. Only do that when you need to, since the user may be looking at it.
 - `log` prints the last lines of the app's output, to find out why it fails.
+- `login` prints an address that opens the app signed in, if this project has set that up. `state` names the roles to choose from, for `login <role>`. The address may work only once, so ask for a new one each time, and don't write it down anywhere.
 
 Don't start a second copy with the project's own command, and don't use the project's usual port: another worktree's app may answer there. If the command says that this folder isn't one of BranchCanopy's, run the app the project's own way.
 """
@@ -82,7 +84,7 @@ def check_reach():
     raise SystemExit(f"A sandbox keeps this command from looking at the app. Run it outside the sandbox: it needs local network connections, and to write in {DATA}.")
 
 
-def ask(state_dir, path, what):
+def ask(state_dir, path, what, **more):
     """Has the window do something, and returns its answer."""
     question, reply = os.path.join(state_dir, "app-ask.json"), os.path.join(state_dir, "app-answer.json")
     holding = system.hold(os.path.join(state_dir, "running", "app-ask"), DONE)
@@ -90,7 +92,7 @@ def ask(state_dir, path, what):
         raise SystemExit("BranchCanopy is still busy with another worktree's app. Try again in a moment.")
     try:
         mine, begun = f"{time.time_ns()}-{os.getpid()}", time.monotonic()
-        save(question, {"id": mine, "path": path, "what": what, "at": int(time.time() * 1000)})
+        save(question, {"id": mine, "path": path, "what": what, "at": int(time.time() * 1000), **more})
         while True:
             answer = load(reply, None) or {}
             heard = answer.get("id") == mine
@@ -105,6 +107,8 @@ def ask(state_dir, path, what):
         except OSError:
             pass
         os.close(holding)
+    if answer.get("url"):
+        save(reply, {"id": mine})  # it may hold a token: it doesn't stay on the disk
     if answer.get("error"):
         raise SystemExit(answer["error"])
     return answer
@@ -124,12 +128,20 @@ def about(s):
 def state(cfg, state_dir, folder):
     _, s = here(cfg, state_dir, folder)
     given = " ".join(f"{k}={v}" for k, v in s.get("env", {}).items())
-    return about(s) + (f"\nIts commands get {given}" if given else "")
+    signed = f"\n`login{' <role>' if s.get('roles') else ''}` opens it signed in{': ' + ', '.join(s['roles']) if s.get('roles') else ''}" if s.get("login") else ""
+    return about(s) + signed + (f"\nIts commands get {given}" if given else "")
 
 
 def log(cfg, state_dir, folder):
     path, _ = here(cfg, state_dir, folder)
     return ask(state_dir, path, "log")["text"]
+
+
+def login(cfg, state_dir, folder, role=""):
+    path, s = here(cfg, state_dir, folder)
+    if not s["running"]:
+        raise SystemExit(about(s))
+    return ask(state_dir, path, "login", role=role)["url"]
 
 
 def start(cfg, state_dir, folder):
@@ -181,7 +193,7 @@ def teach(cfg):
     return {"wrote": file}
 
 
-DO = {"state": state, "start": start, "stop": stop, "log": log}
+DO = {"state": state, "start": start, "stop": stop, "log": log, "login": login}
 
 
 def main():
@@ -189,10 +201,10 @@ def main():
     if what == "teach":
         return print(json.dumps(teach(config(CONFIG))))
     if what not in DO:
-        raise SystemExit("Use it as: app.py state | start | stop | log")
+        raise SystemExit("Use it as: app.py state | start | stop | log | login [role]")
     check_reach()
     try:
-        print(DO[what](config(CONFIG), DATA, os.getcwd()))
+        print(DO[what](config(CONFIG), DATA, os.getcwd(), *(sys.argv[2:3] if what == "login" else [])))
     except OSError as e:
         if e.errno not in (errno.EACCES, errno.EPERM, errno.EROFS):
             raise

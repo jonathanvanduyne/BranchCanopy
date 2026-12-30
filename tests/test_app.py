@@ -98,6 +98,15 @@ class App(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "start command is over(.|\n)*`state`(.|\n)*no such module"):
             app.start({}, self.data, self.tree)
 
+    def test_a_sign_in_address_is_passed_on_and_not_kept(self):
+        with self.assertRaisesRegex(SystemExit, "doesn't run"):
+            app.login({}, self.data, self.tree, "admin")
+        self.now(running=True, login=True, roles=["admin", "viewer"])
+        self.assertIn("`login <role>` opens it signed in: admin, viewer", app.state({}, self.data, self.tree))
+        self.window(lambda q: {"url": "http://localhost:4110/?token=" + q["role"]})
+        self.assertEqual(app.login({}, self.data, self.tree, "admin"), "http://localhost:4110/?token=admin")
+        self.assertNotIn("token", Path(self.data, "app-answer.json").read_text())
+
     def test_stop_asks_only_when_something_runs(self):
         self.window(lambda q: {})
         self.assertIn("doesn't run", app.stop({}, self.data, self.tree))

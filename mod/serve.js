@@ -12,9 +12,9 @@ export async function serve(w, had, cx, focus) {
   const known = new Set(tabs(w).map(tab => tab.id)),
     argv = python("stack.py", ["run", CONFIG(), DATA(), w.path]);
   // Its own shell: when a step fails, what it said stays on screen.
-  await run("tab.new", { space: spaceOf(w).id, name: "Dev stack", folder: w.path, argv, focus });
+  await run("tab.new", { space: spaceOf(w).id, name: "App", folder: w.path, argv, focus });
   for (const until = Date.now() + 5000; Date.now() < until; await cx.sleep(100)) {
-    const tab = tabs(w).find(tab => !known.has(tab.id) && tab.name === "Dev stack");
+    const tab = tabs(w).find(tab => !known.has(tab.id) && tab.name === "App");
     if (tab) {
       kept.stackTabs.set({ ...(kept.stackTabs.get() ?? {}), [w.path]: tab.id });
       break;

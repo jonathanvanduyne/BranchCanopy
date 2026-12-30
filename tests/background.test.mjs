@@ -188,13 +188,13 @@ const opened = () => state.ran.filter(([what]) => what === "tab.new").map(([, sp
 test("an app that the chat asks for starts once, in a tab of its worktree, and the chat stays in front", async () => {
   const { window, answer } = await chatAsks({ what: "start" }, { "stack.py state": app() });
   assert.deepEqual(answer, { id: "1", busy: true });
-  state.spaces[0].tabs.push({ id: "app", name: "Dev stack" });
+  state.spaces[0].tabs.push({ id: "app", name: "App" });
   await window.pass(5000);
   assert.deepEqual(JSON.parse(state.files["/app/canopy-data/app-answer.json"]), { id: "1" });
   assert.equal(kept.stackTabs.get()["/w/a"], "app");
   assert.deepEqual(
     opened().map(({ space, name, folder, focus }) => [space, name, folder, focus]),
-    [["s1", "Dev stack", "/w/a", false]],
+    [["s1", "App", "/w/a", false]],
   );
 });
 test("the chat can't start what already starts, a teammate's app, or one of a worktree that isn't there", async () => {
@@ -223,10 +223,10 @@ test("while an app is being stopped, the chat neither starts it nor stops it aga
 });
 test("two apps that start at once each keep their own tab", async () => {
   const { window } = await chatAsks({ what: "start" }, { "stack.py state": app() });
-  state.spaces.push({ id: "s2", folder: "/w/b", tabs: [{ id: "other", name: "Dev stack" }] });
+  state.spaces.push({ id: "s2", folder: "/w/b", tabs: [{ id: "other", name: "App" }] });
   await window.pass(1000);
   assert.equal(kept.stackTabs.get()?.["/w/a"], undefined);
-  state.spaces[0].tabs.push({ id: "app", name: "Dev stack" });
+  state.spaces[0].tabs.push({ id: "app", name: "App" });
   await window.pass(1000);
   assert.equal(kept.stackTabs.get()["/w/a"], "app");
 });

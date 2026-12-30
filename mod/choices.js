@@ -86,5 +86,5 @@ const told = doing => doing.join(", ").replace(/^./, c => c.toUpperCase());
 export function hint({ on, stack, tests, stamp }) {
   const [words, tone] = on.includes("tests") && tests ? testState(tests, stamp) : [null, "neutral"];
   if (tone === "warning" || tone === "negative") return [tone, `Tests: ${words}`];
-  return on.includes("stack") && stack && stack[1] !== "neutral" ? [stack[1], `Dev stack: ${stack[0]}`] : null;
+  return on.includes("stack") && stack && stack[1] !== "neutral" ? [stack[1], `App: ${stack[0]}`] : null;
 }
