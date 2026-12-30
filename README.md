@@ -272,7 +272,9 @@ Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` 
 
 The password store is the login keychain on macOS, your desktop's keyring on Linux, and the Credential Manager on Windows. Without one, a token isn't saved: BranchCanopy never writes it to a file.
 
-With Claude Code, Jira also works without a token if you have added Claude's Atlassian connector: a short `claude -p` run reads your tickets every 15 minutes. It may only read, and it counts towards your Claude usage. A token is faster and costs nothing.
+**An Atlassian API token is the best way to connect Jira, whichever AI tool you use.** It also covers the Confluence pages linked to your tickets. BranchCanopy then asks Jira directly: updates come sooner, and no AI usage is spent. Codex, Gemini CLI and other tools need one.
+
+Only Claude Code can also do without, if you have added Claude's Atlassian connector: a short `claude -p` run reads your tickets every 15 minutes while Herdr is open. It may only read, and it counts towards your Claude usage, even when you don't chat.
 
 For the Atlassian token, choose **Create API token**, not the one *with scopes*, which works at another address. It lasts a year at most; then sign in again. Only Atlassian's cloud works (`something.atlassian.net`), not a Jira on your company's own server.
 
