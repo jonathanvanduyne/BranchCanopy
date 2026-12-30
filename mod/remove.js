@@ -2,12 +2,12 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, checking, closeOverlay, props } from "herdr";
-import { button } from "./button.js";
+import { button, option } from "./button.js";
 import { agentName, asideOf, busy, colorOf, drafts, hold, hostName, job, startJob, worktrees } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
 import { ask, madeIn, progress } from "./jobs.js";
 import { looking, wrong } from "./notice.js";
-import { heading, item } from "./row.js";
+import { decision, heading, item } from "./row.js";
 import { SPACE } from "./sizes.js";
 import { theme } from "./theme.js";
 import { check } from "./toggle.js";
@@ -17,7 +17,7 @@ const many = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export class Remove {
   init(_props, cx) {
     this.state = null; this.error = null; this.job = null;
-    this.discard = false; this.drop = true;
+    this.discard = false; this.drop = null; // whether the local branch goes too: null until you decide
     this.handle = cx.focus_handle();
     if (checking()) return;
     this.handle.focus();
@@ -45,21 +45,29 @@ export class Remove {
   /** Work that would exist nowhere anymore. */
   get lost() { const s = this.state; return Boolean(s && !s.main && (s.files.length || (!s.branch && s.commits))); }
   get stuck() { const s = this.state; return Boolean(s?.main && (s.branch === s.default || (!s.branch && s.commits))); }
-  get ready() { return Boolean(this.state && !busy() && !this.stuck && (!this.lost || this.discard)); }
+  /** What still waits for your answer, or null. Only a branch whose commits are all on the remote can go. */
+  get open() { const s = this.state; return s?.droppable && this.drop === null ? "First decide about the local branch" : this.lost && !this.discard ? "First tick what may be discarded" : null; }
+  get ready() { return Boolean(this.state && !busy() && !this.stuck && !this.open); }
 
   go(cx) {
     if (!this.ready) return;
     const s = this.state, { repo, path } = props();
     this.error = null;
-    this.job = startJob({ kind: "remove", repo, path, name: s.branch ?? path.split("/").pop(), main: s.main, to: s.default, seen: s.seen, discard: this.discard, drop: this.drop && s.droppable });
+    this.job = startJob({ kind: "remove", repo, path, name: s.branch ?? path.split("/").pop(), main: s.main, to: s.default, seen: s.seen, discard: this.discard, drop: this.drop === true && s.droppable });
     cx.notify();
   }
 
-  /** What removing does, as rows under "Goes away" and "Stays". */
+  /** The local branch, where it can go or stay: a row with both to pick from, which stays with it when a pick moves it to the other section. */
+  branch(t) {
+    const pick = (id, words, value, color) => option(`branch-${id}`, words, this.drop === value, color, t, (_e, cx) => { this.drop = value; cx.notify(); }), color = this.drop === null ? t.warning : this.drop ? t.negative : t.positive;
+    return decision("git-compare", color, "The local branch", `All its commits are on ${hostName(props().repo)}`, [pick("delete", "Delete the branch", true, t.negative), pick("keep", "Keep the branch", false, t.positive)], t);
+  }
+
+  /** What removing does, as rows under "Goes away" and "Stays", with what you have to answer first between them. */
   plan(s, t) {
     if (this.stuck) return [item("git-branch", t.dim, s.branch ? "Nothing to remove" : "It has commits that are on no branch",
       s.branch ? `This is the repository's main checkout, and it is on ${s.default} already.` : "Give them a branch first, or they would be lost.", t)];
-    const { path } = props(), { files, commits, main } = s, drop = s.droppable;
+    const { path } = props(), { files, commits, main } = s;
     const open = madeIn(path), chats = agents().filter(a => open.some(x => x.id === a.space)), active = chats.some(a => a.status === "working");
     const names = files.slice(0, 3).map(f => f.slice(3).split("/").pop()).join(", ") + (files.length > 3 ? ` and ${files.length - 3} more` : "");
     const goes = [], stays = [];
@@ -74,13 +82,17 @@ export class Remove {
     if (files.length && main) stays.push(item("file-text", t.positive, many(files.length, "uncommitted file"), `${names}. Kept in a git stash: git stash pop brings them back.`, t));
     if (commits && s.branch) stays.push(item("git-compare", t.positive, `The local branch, with ${many(commits, "commit")} not on ${hostName(props().repo)}`, null, t));
     else if (s.branch && !s.asked) stays.push(item("git-compare", t.positive, "The local branch", `Couldn't ask ${hostName(props().repo)} whether it has all the commits`, t));
+    if (s.droppable && this.drop !== null) (this.drop ? goes : stays).push(this.branch(t));
     stays.push(item("check", t.positive, `Everything on ${hostName(props().repo)}`, "The branch there and any pull request", t));
-    return [
-      v_flex().flex_none().gap(10).child(heading(main ? "What happens" : "Goes away", main ? t.accent : t.negative)).children(goes),
-      div().flex_none().h(1).bg(t.input),
-      v_flex().flex_none().gap(10).child(heading("Stays", t.positive)).children(stays),
-      ...(drop ? [check("remove-branch", this.drop, "Delete the local branch too", `All its commits are on ${hostName(props().repo)}`, t.accent, t, () => { this.drop = !this.drop; })] : []),
+    const decide = [
+      ...(s.droppable && this.drop === null ? [this.branch(t)] : []),
       ...(this.lost ? [check("remove-discard", this.discard, files.length ? `Discard ${many(files.length, "uncommitted file")}` : "Discard these commits", "There is no other copy, and this can't be undone", t.negative, t, () => { this.discard = !this.discard; })] : []),
+    ];
+    const line = () => div().flex_none().h(1).bg(t.input), part = (name, color, rows) => v_flex().flex_none().gap(SPACE.roomy).child(heading(name, color)).children(rows);
+    return [
+      part(main ? "What happens" : "Goes away", main ? t.accent : t.negative, goes), line(),
+      ...(decide.length ? [part("Decide", t.warning, decide), line()] : []),
+      part("Stays", t.positive, stays),
     ];
   }
 
@@ -99,7 +111,7 @@ export class Remove {
         .when(Boolean(w) && !asideOf(w), el => el.child(button("remove-aside", "Put on hold", "hold", t, () => { this.close(); hold(w); }, { tip: "Out of the header, into the list of worktrees on hold. Nothing is removed." })))
         .child(div().flex_1())
         .child(button("remove-cancel", this.stuck ? "Close" : "Keep it", "quiet", t, () => this.close()))
-        .when(!this.stuck, el => el.child(button("remove-go", main ? `Switch to ${s?.default ?? "main"}` : "Remove worktree", main ? "main" : "destroy", t, (_e, cx) => this.go(cx), { on: ready }))),
+        .when(!this.stuck, el => el.child(button("remove-go", main ? `Switch to ${s?.default ?? "main"}` : "Remove worktree", main ? "main" : "destroy", t, (_e, cx) => this.go(cx), { on: ready, tip: this.open }))),
     }, t));
   }
 }

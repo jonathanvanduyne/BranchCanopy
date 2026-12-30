@@ -81,6 +81,7 @@ Take one of these before you draw something. Clicks go through `press`, which ev
 | **`toggle`**, `toggle.js` | on or off, at once | the whole row can be pressed |
 | **`tick`**, **`check`** | on or off, with the dialog's button | red when something would be lost |
 | **`item`**, **`tile`**, **`heading`**, `row.js` | a thing with a line about it | the icon's color says which group it is in |
+| **`decision`** | a row that waits for an answer | under *Decide*, in amber. It keeps its buttons when a pick moves it |
 | **`looking`**, `notice.js` | it takes a moment | says what it looks for |
 | **`nothing`** | an empty list | says how something gets into it |
 | **`wrong`** | what failed | above the buttons, with what to do |

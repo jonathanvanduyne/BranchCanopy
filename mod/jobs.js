@@ -9,6 +9,7 @@ import { endPrograms, terminalsOf } from "./close.js";
 import { AGENTS, DATA, agentName, argv, busy, colorOf, holding, job, ownerOf, programName, report, served, spaceOf, stackOf, tool, unsafe, warnUnsafe, worktrees } from "./data.js";
 import { locked, wrong } from "./notice.js";
 import { TEXT } from "./sizes.js";
+import { leaveHome } from "./home.js";
 import { stopStack } from "./stack.js";
 import { steps } from "./steps.js";
 import { theme } from "./theme.js";
@@ -115,6 +116,7 @@ export class Jobs {
       setShared("canopy.colors", colors);
     }
     await this.reread(cx);
+    leaveHome();
     notify({
       title: j.main ? `The main checkout is on ${j.to}` : `Removed ${j.name}`, level: "success",
       body: [done.stashed && `Your changes are in the stash “${done.stashed}”.`, done.branch_deleted ? "The local branch is deleted too." : j.name && "The local branch is still there.", left && "Its dev stack wasn't started by BranchCanopy, so it may still run."].filter(Boolean).join(" "),
