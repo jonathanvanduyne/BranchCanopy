@@ -26,7 +26,28 @@ import { Stuck } from "./stuck-view.js";
 import { Strip } from "./strip.js";
 import { Viewer } from "./viewer.js";
 
-const PARTS = { strip: Strip, status: Status, chat: Chat, explorer: Explorer, viewer: Viewer, new: New, menu: Menu, remove: Remove, progress: Progress, edge: Edge, pr: Pull, stack: Stack, tests: Tests, past: Past, skills: Skills, notes: Notes, reviews: Reviews, stuck: Stuck, setup: Setup, allow: Allow };
+const PARTS = {
+  strip: Strip,
+  status: Status,
+  chat: Chat,
+  explorer: Explorer,
+  viewer: Viewer,
+  new: New,
+  menu: Menu,
+  remove: Remove,
+  progress: Progress,
+  edge: Edge,
+  pr: Pull,
+  stack: Stack,
+  tests: Tests,
+  past: Past,
+  skills: Skills,
+  notes: Notes,
+  reviews: Reviews,
+  stuck: Stuck,
+  setup: Setup,
+  allow: Allow,
+};
 
 export default class BranchCanopy extends View {
   init(_p, cx) {
@@ -34,5 +55,9 @@ export default class BranchCanopy extends View {
     this.part = new (PARTS[props()?.part] ?? Strip)();
     this.part.init?.(null, cx);
   }
-  render(cx) { wear(kept.config.get()); dress(theme()); return this.part.render(cx); }
+  render(cx) {
+    wear(kept.config.get());
+    dress(theme());
+    return this.part.render(cx);
+  }
 }

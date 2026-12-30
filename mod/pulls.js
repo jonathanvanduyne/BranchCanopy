@@ -12,10 +12,15 @@ const plains = new Map(); // every card asks for the same few folders at every d
 const inside = (p, dir) => p === dir || p.startsWith(dir + "/");
 
 /** The worktree a folder is in (the deepest wins: worktrees may sit inside the main checkout). */
-export const holding = (folder, all) => all.filter(w => folder && inside(plain(folder), plain(w.path))).sort((a, b) => b.path.length - a.path.length)[0] ?? null;
+export const holding = (folder, all) =>
+  all.filter(w => folder && inside(plain(folder), plain(w.path))).sort((a, b) => b.path.length - a.path.length)[0] ?? null;
 
 /** What a command starts: "claude" for /usr/local/bin/claude and for C:\Tools\claude.exe. */
-export const programName = command => command.split(/[\\/]/).pop().replace(/\.(exe|cmd|bat)$/i, "");
+export const programName = command =>
+  command
+    .split(/[\\/]/)
+    .pop()
+    .replace(/\.(exe|cmd|bat)$/i, "");
 
 const quoted = text => `'${text.replaceAll("'", "'\\''")}'`;
 /** Lines for `sh -c` with their arguments written into them. Given apart, Git's sh on Windows would change them: it takes *.md for the files with that name,
@@ -29,23 +34,32 @@ export function parts(list, most = 200, size = 20000) {
   const out = [];
   let room = 0;
   for (const x of list) {
-    if (!out.length || out.at(-1).length >= most || room < x.length + 3) { out.push([]); room = size; }
+    if (!out.length || out.at(-1).length >= most || room < x.length + 3) {
+      out.push([]);
+      room = size;
+    }
     out.at(-1).push(x);
     room -= x.length + 3;
   }
   return out;
 }
 
-export const ticketName = key => key.includes("#") ? key.slice(key.indexOf("#")) : key.slice(key.lastIndexOf("/") + 1);
+export const ticketName = key => (key.includes("#") ? key.slice(key.indexOf("#")) : key.slice(key.lastIndexOf("/") + 1));
 /** A pull request's own pages. Azure DevOps shows its checks and conflicts on the first one. */
-export const prPage = (pr, page) => pr.host !== "azure" ? `${pr.url}/${page}` : page === "files" ? `${pr.url}?_a=files` : pr.url;
+export const prPage = (pr, page) => (pr.host !== "azure" ? `${pr.url}/${page}` : page === "files" ? `${pr.url}?_a=files` : pr.url);
 
 const VERDICT = { APPROVED: ["Approved", "positive"], CHANGES_REQUESTED: ["Changes requested", "negative"], REVIEW_REQUIRED: ["Needs review", "info"] };
-const CI = { SUCCESS: ["Checks pass", "positive"], FAILURE: ["Checks fail", "negative"], ERROR: ["Checks fail", "negative"], PENDING: ["Checks running", "warning"], EXPECTED: ["Checks running", "warning"] };
+const CI = {
+  SUCCESS: ["Checks pass", "positive"],
+  FAILURE: ["Checks fail", "negative"],
+  ERROR: ["Checks fail", "negative"],
+  PENDING: ["Checks running", "warning"],
+  EXPECTED: ["Checks running", "warning"],
+};
 /** Once everyone who asked for changes is asked to look again, it's their turn: the code host keeps saying "changes requested". */
 export function reviewOf(pr) {
   const again = pr.reviewers?.some(r => r.state === "AGAIN") && !pr.reviewers.some(r => r.state === "CHANGES_REQUESTED");
-  return pr.review === "CHANGES_REQUESTED" && again ? ["In review again", "info"] : VERDICT[pr.review] ?? ["No review yet", "muted"];
+  return pr.review === "CHANGES_REQUESTED" && again ? ["In review again", "info"] : (VERDICT[pr.review] ?? ["No review yet", "muted"]);
 }
 export const checksOf = pr => CI[pr.ci] ?? ["No checks", "muted"];
 /** The one thing to know about a pull request, as [words, theme color]: what blocks it first. */
@@ -66,9 +80,11 @@ export function ago(iso) {
 /** A pull request's title without the ticket it starts with: that ticket's own card is right beside it. */
 export function bareTitle(title, keys) {
   for (const key of keys) {
-    const name = ticketName(key), rest = title.trimStart().replace(/^\[/, "");
+    const name = ticketName(key),
+      rest = title.trimStart().replace(/^\[/, "");
     if (!rest.toLowerCase().startsWith(name.toLowerCase())) continue;
-    const after = rest.slice(name.length), bare = after.replace(/^\]?\s*[:\-–—|]?\s*/, "");
+    const after = rest.slice(name.length),
+      bare = after.replace(/^\]?\s*[:\-–—|]?\s*/, "");
     if (bare && !/^[\w]/.test(after)) return bare;
   }
   return title;

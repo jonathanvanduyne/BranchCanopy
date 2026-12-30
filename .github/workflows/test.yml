@@ -54,6 +54,9 @@ jobs:
           "$PY" tests/get_herdr.py "$RUNNER_TEMP/herdr" ${{ github.event_name == 'schedule' && 'newest' || '' }} > herdr.env
           cat herdr.env >> "$GITHUB_ENV"
           rm herdr.env
+      - name: How the JavaScript is written
+        if: runner.os == 'Linux'
+        run: npx --yes prettier@3.10.3 --check "mod/*.js" "tests/*.mjs" "design/*.mjs"
       - name: JavaScript
         run: node --test tests/*.mjs
       - name: Python, a real terminal, and Herdr's own check

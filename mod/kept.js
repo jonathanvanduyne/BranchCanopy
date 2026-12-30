@@ -1,5 +1,7 @@
-// What the parts of the window tell each other. Each part is a copy of its own that sees nothing of the others, so what they share goes through Herdr's `shared`, under one of these names. It also survives
-// a restart. This is the only file that knows the keys: use `kept.colors.get()` and `kept.colors.set(…)`. Each has one owner, or a few, that may set it; the others call a function of theirs, such as `report`.
+// What the parts of the window tell each other. Each part is a copy of its own that sees nothing of the others, so what they share goes through Herdr's
+// `shared`, under one of these names. It also survives
+// a restart. This is the only file that knows the keys: use `kept.colors.get()` and `kept.colors.set(…)`. Each has one owner, or a few, that may set it; the
+// others call a function of theirs, such as `report`.
 // tests/kept.test.mjs holds the files to it.
 import { setShared, shared } from "herdr";
 

@@ -24,7 +24,7 @@ export const onMac = () => window()?.platform === "macos";
 
 /** An element in a sticky note's font. One that isn't on this computer shows as the window's own. */
 export function inNoteFont(el, id = prefers("note_font")) {
-  const family = id === "handwritten" ? onWindows() ? "Segoe Print" : onMac() ? "Noteworthy" : "Comic Neue" : NOTE_FONTS[id]?.[1];
+  const family = id === "handwritten" ? (onWindows() ? "Segoe Print" : onMac() ? "Noteworthy" : "Comic Neue") : NOTE_FONTS[id]?.[1];
   return family ? el.font_family(family) : el;
 }
 
@@ -32,7 +32,8 @@ export function inNoteFont(el, id = prefers("note_font")) {
 export const python = (file, args) => [PYTHON, "-X", "utf8", `${HERE()}/${file}`, ...args];
 /** Runs one: `file mode [config] [data] ...`. Returns what it prints; what it complains about is thrown. */
 export async function tool(file, args, timeout, { config = false, data = config } = {}) {
-  const [mode, ...rest] = args, [program, ...all] = python(file, [mode, ...(config ? [CONFIG()] : []), ...(data ? [DATA()] : []), ...rest]);
+  const [mode, ...rest] = args,
+    [program, ...all] = python(file, [mode, ...(config ? [CONFIG()] : []), ...(data ? [DATA()] : []), ...rest]);
   const r = await exec(program, all, { timeout });
   if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || "That didn't work");
   return JSON.parse(r.stdout);
@@ -47,7 +48,7 @@ export function script(lines, args, options) {
 export const worktrees = () => (kept.local.get()?.repos ?? []).flatMap(r => r.worktrees.map(w => ({ ...w, repo: r.path })));
 
 /** What a part of the window says while there is nothing it could show. The viewer has the steps to change that. */
-export const nothingYet = () => kept.config.get()?.repos?.length ? "No worktree selected" : "No repositories yet";
+export const nothingYet = () => (kept.config.get()?.repos?.length ? "No worktree selected" : "No repositories yet");
 
 /** A space belongs to the worktree it was made in, else to where its first terminal is now. */
 export function worktreeOf(space, all, live = panes()) {
@@ -56,19 +57,25 @@ export function worktreeOf(space, all, live = panes()) {
   return holding(space.folder, all) ?? holding(live.find(p => tabs.has(p.tab) && p.cwd)?.cwd, all);
 }
 export const spaceOf = (w, all = worktrees(), live = panes()) => spaces().find(s => worktreeOf(s, all, live)?.path === w.path);
-export const current = (all = worktrees()) => worktreeOf(spaces().find(s => s.active), all);
+export const current = (all = worktrees()) =>
+  worktreeOf(
+    spaces().find(s => s.active),
+    all,
+  );
 
 export const reviews = () => kept.remote.get()?.reviews ?? [];
 const branchKey = w => `${w.repo}\n${w.branch}`;
 /** Whose work a worktree holds, when it isn't yours: the pull request's author, also after it is merged. Null for your own. */
 export function ownerOf(w) {
   if (!w?.branch) return null;
-  const pr = prOf(w), review = reviews().find(r => r.repo === w.repo && r.branch === w.branch);
-  return pr ? (pr.mine === false ? pr.author : null) : review?.author ?? kept.owners.get()?.[branchKey(w)] ?? null;
+  const pr = prOf(w),
+    review = reviews().find(r => r.repo === w.repo && r.branch === w.branch);
+  return pr ? (pr.mine === false ? pr.author : null) : (review?.author ?? kept.owners.get()?.[branchKey(w)] ?? null);
 }
 /** Remembers the owners, since a merged pull request is no longer in the answer. */
 export function keepOwners(all) {
-  const before = kept.owners.get() ?? {}, now = Object.fromEntries(all.map(w => [branchKey(w), ownerOf(w)]).filter(([, who]) => who));
+  const before = kept.owners.get() ?? {},
+    now = Object.fromEntries(all.map(w => [branchKey(w), ownerOf(w)]).filter(([, who]) => who));
   if (JSON.stringify(before) !== JSON.stringify(now)) kept.owners.set(now);
 }
 /** Work of a teammate is silver everywhere: no worktree of yours ever gets that color. */
@@ -76,37 +83,50 @@ export const EYE = "mods/canopy/eye.svg";
 /** A preference from the settings, or what it is until someone sets it. */
 export const prefers = key => kept.config.get()?.[key] ?? DEFAULTS[key];
 /** The settings' own color, which gives way to a palette of yours. */
-export const setupColor = t => kept.config.get()?.palette ? t.accent : INK.setup;
+export const setupColor = t => (kept.config.get()?.palette ? t.accent : INK.setup);
 
 /** The colors for worktrees: those of your palette, if you chose one. */
 const palette = () => worktreeColors(kept.config.get());
-const at = i => { const all = palette(); return all[i % all.length]; };
+const at = i => {
+  const all = palette();
+  return all[i % all.length];
+};
 /** The color after the one a worktree has. */
 const nextColor = w => ((kept.colors.get()?.[w.path] ?? 0) + 1) % palette().length;
-export const colorOf = w => ownerOf(w) ? INK.review : at(kept.colors.get()?.[w?.path] ?? 0);
+export const colorOf = w => (ownerOf(w) ? INK.review : at(kept.colors.get()?.[w?.path] ?? 0));
 /** What a window of the selected worktree is outlined in. */
-export const frameColor = t => { const w = current(); return w && !isHome(w) && prefers("colored_frames") ? colorOf(w) : t.input; };
+export const frameColor = t => {
+  const w = current();
+  return w && !isHome(w) && prefers("colored_frames") ? colorOf(w) : t.input;
+};
 /** The next color for a worktree, when you click its dot. */
 export const recolor = w => kept.colors.set({ ...kept.colors.get(), [w.path]: nextColor(w) });
 /** After it is removed: another one may get its color, and its folder. */
-export function forgetColor(path) { const { [path]: _free, ...rest } = kept.colors.get() ?? {}; kept.colors.set(rest); }
+export function forgetColor(path) {
+  const { [path]: _free, ...rest } = kept.colors.get() ?? {};
+  kept.colors.set(rest);
+}
 /** Gives every new worktree the least used color, and keeps it. */
 export function assignColors(all) {
   const colors = { ...(kept.colors.get() ?? {}) };
   let changed = false;
-  for (const w of all) if (colors[w.path] === undefined && !isHome(w)) {
-    const used = palette().map((_, i, all) => Object.values(colors).filter(c => c % all.length === i).length);
-    colors[w.path] = used.indexOf(Math.min(...used));
-    changed = true;
-  }
+  for (const w of all)
+    if (colors[w.path] === undefined && !isHome(w)) {
+      const used = palette().map((_, i, all) => Object.values(colors).filter(c => c % all.length === i).length);
+      colors[w.path] = used.indexOf(Math.min(...used));
+      changed = true;
+    }
   if (changed) kept.colors.set(colors);
 }
 
-/** Writes the theme from the settings, in the colors of your palette if you chose one. Herdr takes it over by itself. An update brings BranchCanopy's own back, so this runs at every start. */
+/** Writes the theme from the settings, in the colors of your palette if you chose one. Herdr takes it over by itself. An update brings BranchCanopy's own
+ * back, so this runs at every start. */
 export async function keepTheme(settings) {
-  const file = `${appHome()}/themes/proton.json`, [base, now] = await Promise.all([readTextFile(`${HERE()}/${themeOf(settings).file}`), readTextFile(file)]);
+  const file = `${appHome()}/themes/proton.json`,
+    [base, now] = await Promise.all([readTextFile(`${HERE()}/${themeOf(settings).file}`), readTextFile(file)]);
   if (base === null) return;
-  const accent = settings?.palette?.accent, text = accent ? JSON.stringify(themeWith(JSON.parse(base), settings.palette), null, 2) + "\n" : base;
+  const accent = settings?.palette?.accent,
+    text = accent ? JSON.stringify(themeWith(JSON.parse(base), settings.palette), null, 2) + "\n" : base;
   if (text !== now) await writeTextFile(file, text, now);
 }
 
@@ -119,7 +139,14 @@ export const tracker = () => trackerOf(kept.config.get());
 export const trackerName = () => ({ github: "GitHub", azure: "Azure DevOps" })[tracker()] ?? "Jira";
 /** What it calls a ticket. */
 export const ticketWord = () => ({ github: "GitHub issue", azure: "Azure DevOps work item", none: "Task" })[tracker()] ?? "Jira ticket";
-export const ticketUrl = key => key.includes("#") ? tracker() === "azure" ? `https://dev.azure.com/${key.slice(0, key.lastIndexOf("#")).split("/").map(encodeURIComponent).join("/")}/_workitems/edit/${key.slice(key.lastIndexOf("#") + 1)}` : `https://github.com/${key.replace("#", "/issues/")}` : key.includes("/") ? `https://${key.replace("/", "/browse/")}` : `${(kept.config.get()?.jira?.site ?? "").replace(/\/$/, "")}/browse/${key}`;
+export const ticketUrl = key =>
+  key.includes("#")
+    ? tracker() === "azure"
+      ? `https://dev.azure.com/${key.slice(0, key.lastIndexOf("#")).split("/").map(encodeURIComponent).join("/")}/_workitems/edit/${key.slice(key.lastIndexOf("#") + 1)}`
+      : `https://github.com/${key.replace("#", "/issues/")}`
+    : key.includes("/")
+      ? `https://${key.replace("/", "/browse/")}`
+      : `${(kept.config.get()?.jira?.site ?? "").replace(/\/$/, "")}/browse/${key}`;
 
 /** The code host of a repo, as people call it. */
 export const HOSTS = { github: "GitHub", azure: "Azure DevOps" };
@@ -129,15 +156,23 @@ export function isDefault(w) {
   const name = kept.local.get()?.repos?.find(r => r.path === w.repo)?.default;
   return name ? w.branch === name : /^(main|master)$/.test(w.branch ?? "");
 }
-/** A repository's main checkout while it is on the default branch: worktrees are made from it, and nobody works in it. So it has no card. On another branch it is work like any other. */
+/** A repository's main checkout while it is on the default branch: worktrees are made from it, and nobody works in it. So it has no card. On another branch it
+ * is work like any other. */
 export const isHome = w => Boolean(w?.main) && isDefault(w);
 /** What is open on a branch with these tickets, and with the ones of its pull request: see `openIn`. */
-export const openOn = (pr, own, t) => openIn(pr, [...new Set([...own, ...(pr?.tickets ?? [])])].map(k => [k, ticketOf(k)]).filter(([, k]) => k), ticketUrl, t);
+export const openOn = (pr, own, t) =>
+  openIn(
+    pr,
+    [...new Set([...own, ...(pr?.tickets ?? [])])].map(k => [k, ticketOf(k)]).filter(([, k]) => k),
+    ticketUrl,
+    t,
+  );
 
 /** Why a worktree can't move on: see stuck.js. A default branch is never stuck. */
 export function signsOf(w) {
   if (isDefault(w)) return [];
-  const pr = prOf(w), tickets = [...new Set([...(w.tickets ?? []), ...(pr?.tickets ?? [])])].map(k => [k, ticketOf(k)]).filter(([, k]) => k);
+  const pr = prOf(w),
+    tickets = [...new Set([...(w.tickets ?? []), ...(pr?.tickets ?? [])])].map(k => [k, ticketOf(k)]).filter(([, k]) => k);
   return signs(w, pr, tickets, { labels: prefers("stuck_labels"), days: prefers("stale_days"), ticketUrl });
 }
 /** Is it on hold? That only takes its card out of the header: everything else still works on it, and still tells you. */
@@ -145,14 +180,21 @@ export const asideOf = w => isAside(kept.aside.get(), w);
 export const setAside = (w, aside) => kept.aside.set(decide(kept.aside.get(), w, aside));
 /** Puts a worktree on hold. If you are in it, the window goes to another one that is open: the card of the one you are in always shows. */
 export function hold(w) {
-  const all = worktrees(), here = current(all)?.path === w.path;
+  const all = worktrees(),
+    here = current(all)?.path === w.path;
   setAside(w, true);
-  const next = here && all.filter(o => o.path !== w.path && !asideOf(o) && !isHome(o)).map(o => spaceOf(o, all)).find(Boolean);
+  const next =
+    here &&
+    all
+      .filter(o => o.path !== w.path && !asideOf(o) && !isHome(o))
+      .map(o => spaceOf(o, all))
+      .find(Boolean);
   if (next) run("space.select", { id: next.id });
 }
 /** After a look at the worktrees. When a repository couldn't be read, its worktrees aren't gone. */
 export function tidyAside() {
-  const all = kept.aside.get(), repos = kept.local.get()?.repos ?? [];
+  const all = kept.aside.get(),
+    repos = kept.local.get()?.repos ?? [];
   if (!all || repos.some(r => r.error)) return;
   const left = pruned(all, worktrees());
   if (Object.keys(left).length !== Object.keys(all).length) kept.aside.set(left);
@@ -177,10 +219,12 @@ export function startJob(spec) {
 /** Opens a worktree in a new space, behind a small dialog that shows how far it is. */
 export function openWorktree(w) {
   const name = w.branch ?? w.path.split("/").pop();
-  if (startJob({ kind: "open", path: w.path, name, argv: argv(), plain: Boolean(ownerOf(w)) })) openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 440, height: 248, props: { part: "progress" } });
+  if (startJob({ kind: "open", path: w.path, name, argv: argv(), plain: Boolean(ownerOf(w)) }))
+    openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 440, height: 248, props: { part: "progress" } });
 }
 export const openNotes = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 1, height: 1, props: { part: "notes", path: w.path } });
-export const removeWorktree = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 560, height: 720, props: { part: "remove", repo: w.repo, path: w.path } });
+export const removeWorktree = w =>
+  openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 560, height: 720, props: { part: "remove", repo: w.repo, path: w.path } });
 
 /** What is known about a worktree's dev stack (stack.py), or null when it can't have one. */
 export function stackOf(w) {
@@ -205,11 +249,36 @@ export const openReviews = () => openOverlay({ mod: "canopy", kind: "dialog", fr
 
 /** The AI tools BranchCanopy knows. Any other command works too: it is taken to accept its first message as an argument, as most do. */
 export const AGENTS = {
-  claude: { name: "Claude", title: "Claude Code", get color() { return INK.claude; }, icon: "icons/claude.svg" },
-  codex: { name: "Codex", title: "Codex", get color() { return INK.codex; }, icon: "icons/agent.svg" },
-  gemini: { name: "Gemini", title: "Gemini CLI", get color() { return INK.gemini; }, icon: "icons/gemini.svg", ask: ["-i"] },
+  claude: {
+    name: "Claude",
+    title: "Claude Code",
+    get color() {
+      return INK.claude;
+    },
+    icon: "icons/claude.svg",
+  },
+  codex: {
+    name: "Codex",
+    title: "Codex",
+    get color() {
+      return INK.codex;
+    },
+    icon: "icons/agent.svg",
+  },
+  gemini: {
+    name: "Gemini",
+    title: "Gemini CLI",
+    get color() {
+      return INK.gemini;
+    },
+    icon: "icons/gemini.svg",
+    ask: ["-i"],
+  },
 };
-export const argv = () => { const a = kept.config.get()?.agent; return a?.length ? a : ["claude"]; };
+export const argv = () => {
+  const a = kept.config.get()?.agent;
+  return a?.length ? a : ["claude"];
+};
 export function agentOf() {
   const n = programName(argv()[0]);
   return AGENTS[n] ?? { name: n[0].toUpperCase() + n.slice(1), color: INK.agent, icon: "icons/agent.svg" };
@@ -218,13 +287,18 @@ export const agentName = () => agentOf().name;
 /** Takes one error off the Errors tab, or all of them. */
 export const forgetErrors = (id = null) => kept.errors.set(id === null ? [] : (kept.errors.get() ?? []).filter(e => e.id !== id));
 /** Puts what went wrong on the Errors tab, where it stays until you clear it. `w` is the worktree it happened in, if any. */
-export const report = (title, e, w = null) => kept.errors.set(withError(kept.errors.get() ?? [], { title, text: e?.message ?? e, path: w?.path, branch: w?.branch }, Date.now()));
+export const report = (title, e, w = null) =>
+  kept.errors.set(withError(kept.errors.get() ?? [], { title, text: e?.message ?? e, path: w?.path, branch: w?.branch }, Date.now()));
 /** Why the AI tool isn't started in a worktree, or null. See `impostor` in system.py. */
-export const unsafe = w => w?.impostor ? `This branch has a file ${w.impostor} that Windows would run in place of Node.js. Look at it first. If it's harmless, start ${agentName()} yourself.` : null;
+export const unsafe = w =>
+  w?.impostor
+    ? `This branch has a file ${w.impostor} that Windows would run in place of Node.js. Look at it first. If it's harmless, start ${agentName()} yourself.`
+    : null;
 export const warnUnsafe = w => notify({ title: `${agentName()} wasn't started`, body: unsafe(w), level: "warning", timeout: 20000 });
 /** Terminals that need no agent opened next to them: they have one, or had one that you quit. */
 export function served(space, ids) {
-  const live = new Set(spaces().map(s => s.id)), before = Object.entries(kept.served.get() ?? {}).filter(([id]) => live.has(id));
+  const live = new Set(spaces().map(s => s.id)),
+    before = Object.entries(kept.served.get() ?? {}).filter(([id]) => live.has(id));
   kept.served.set({ ...Object.fromEntries(before), [space]: ids });
 }
 /** The command that starts a chat with `text` as its first message, and stays open. */
@@ -233,22 +307,39 @@ export const argvWith = text => [...argv(), ...(agentOf().ask ?? []), text];
 /** Has everything looked up right now: worktrees, pull requests and tickets. */
 export const lookAgain = () => kept.refresh.set(Date.now());
 /** Has the settings here as they are on the disk, after one of the helpers changed them. */
-export async function readSettings() { takeSettings(JSON.parse(await readTextFile(CONFIG()))); }
+export async function readSettings() {
+  takeSettings(JSON.parse(await readTextFile(CONFIG())));
+}
 /** Shows these settings from now on. `showSetting`: with one of them changed, before it is saved. */
 export const takeSettings = settings => kept.config.set(settings);
-export function showSetting(key, value) { const settings = { ...kept.config.get(), [key]: value }; takeSettings(settings); return settings; }
+export function showSetting(key, value) {
+  const settings = { ...kept.config.get(), [key]: value };
+  takeSettings(settings);
+  return settings;
+}
 
 export const openSetup = () => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 600, height: 760, props: { part: "setup" } });
 
 /** The dialog for a new worktree: from a ticket, or for `branch` (a pull request that isn't checked out yet). */
-export const newWorktree = (repo, branch) => openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 540, height: branch ? 388 : 452, props: { part: "new", repo, ...(branch ? { branch } : {}) } });
+export const newWorktree = (repo, branch) =>
+  openOverlay({
+    mod: "canopy",
+    kind: "dialog",
+    modal: true,
+    width: 540,
+    height: branch ? 388 : 452,
+    props: { part: "new", repo, ...(branch ? { branch } : {}) },
+  });
 
 /** The file the viewer shows, kept per worktree. mode: "file" or "diff". */
 export const opened = root => kept.open.get()?.[root] ?? null;
 export const openFile = (root, path, mode = "file", line = null) => kept.open.set({ ...(kept.open.get() ?? {}), [root]: { path, mode, line, at: Date.now() } });
 
 /** Closes it: the viewer shows none for this worktree. Edits that aren't saved stay in `drafts`. */
-export function closeFile(root) { const { [root]: _closed, ...rest } = kept.open.get() ?? {}; kept.open.set(rest); }
+export function closeFile(root) {
+  const { [root]: _closed, ...rest } = kept.open.get() ?? {};
+  kept.open.set(rest);
+}
 
 /** Edits in the viewer that aren't saved yet, by the file's full path: {base: the file they started from, text}. */
 export const drafts = () => kept.drafts.get() ?? {};
@@ -260,8 +351,20 @@ export function keepDraft(full, draft) {
 export const zoomed = size => ({ w: size.width / (settings().zoom || 1), h: size.height / (settings().zoom || 1) });
 
 /** A clickable that never starts a window drag or a text selection, and does nothing while a worktree is being opened or removed. */
-export const press = (el, fn) => el.cursor_pointer().on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((e, cx) => { if (busy()) return; fn(e, cx); cx.notify(); });
+export const press = (el, fn) =>
+  el
+    .cursor_pointer()
+    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    .on_click((e, cx) => {
+      if (busy()) return;
+      fn(e, cx);
+      cx.notify();
+    });
 /** Icons come from the shipped window chrome mod. */
-export const icon = (name, size, color) => svg(name.includes("/") ? name : `mods/workspace-chrome/${name}.svg`).size(size).flex_none().text_color(color);
+export const icon = (name, size, color) =>
+  svg(name.includes("/") ? name : `mods/workspace-chrome/${name}.svg`)
+    .size(size)
+    .flex_none()
+    .text_color(color);
 export const MARK = { A: "positive", M: "warning", D: "negative", U: "negative" }; // git status letter -> theme color
 export const mono = () => settings().font_family ?? "JetBrains Mono";

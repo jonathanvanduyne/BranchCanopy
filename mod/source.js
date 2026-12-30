@@ -8,7 +8,11 @@ import { drawSource } from "./source-view.js";
 import { many } from "./words.js";
 import { askAgent, branchTool, fixConflicts } from "./work.js";
 
-const names = (paths, most = 3) => paths.slice(0, most).map(p => p.split("/").pop()).join(", ") + (paths.length > most ? ` and ${paths.length - most} more` : "");
+const names = (paths, most = 3) =>
+  paths
+    .slice(0, most)
+    .map(p => p.split("/").pop())
+    .join(", ") + (paths.length > most ? ` and ${paths.length - most} more` : "");
 
 export class Source {
   constructor(explorer) {
@@ -16,9 +20,17 @@ export class Source {
     this.message = TextareaState.new({ placeholder: "What changed?", rows: 1 });
     this.message.set_auto_grow(1, 8);
     this.message.on("change", (_e, cx) => cx.notify());
-    this.message.on("focus", (_e, cx) => { this.writing = true; cx.notify(); });
-    this.message.on("blur", (_e, cx) => { this.writing = false; cx.notify(); });
-    this.message.on("submit", (e, cx) => { if (e.secondary) this.commit(cx); }); // Enter alone starts a new line
+    this.message.on("focus", (_e, cx) => {
+      this.writing = true;
+      cx.notify();
+    });
+    this.message.on("blur", (_e, cx) => {
+      this.writing = false;
+      cx.notify();
+    });
+    this.message.on("submit", (e, cx) => {
+      if (e.secondary) this.commit(cx);
+    }); // Enter alone starts a new line
     this.branch = explorer.field("Find a branch, or name a new one", "naming", () => null);
     this.messages = new Map(); // folder -> the message being written there
     this.open = new Set(); // the folded sections that are open, and the folders of the tree that are closed
@@ -26,7 +38,8 @@ export class Source {
   }
   clear() {
     this.doing = this.note = this.asking = this.menu = this.over = this.seen = null;
-    this.past = { commits: [], stashes: [], branches: [] }; this.picking = false;
+    this.past = { commits: [], stashes: [], branches: [] };
+    this.picking = false;
   }
   /** Another worktree is shown: its own unfinished message comes back. */
   visit(from, to) {
@@ -34,45 +47,66 @@ export class Source {
     this.clear();
     this.message.set_value(this.messages.get(to) ?? "");
   }
-  get data() { return this.explorer.repo?.data ?? null; }
+  get data() {
+    return this.explorer.repo?.data ?? null;
+  }
   /** A teammate's branch can be looked at and pulled, nothing else. */
-  get mine() { const w = current(); return !(w && ownerOf(w)); }
+  get mine() {
+    const w = current();
+    return !(w && ownerOf(w));
+  }
 
   /** Reads the commits, stashes and branches again once the branch or the stashes have moved. */
   look(cx) {
-    const d = this.data, seen = d?.repo && [d.root, d.head, d.branch, d.ahead, d.stash].join("\n");
+    const d = this.data,
+      seen = d?.repo && [d.root, d.head, d.branch, d.ahead, d.stash].join("\n");
     if (!seen || seen === this.seen) return;
     this.seen = seen;
     cx.spawn(async cx => {
-      try { const past = await this.source("state", d.root); if (this.seen === seen) this.past = past; }
-      catch (e) { if (this.seen === seen) this.note = { text: String(e.message ?? e), bad: true }; }
+      try {
+        const past = await this.source("state", d.root);
+        if (this.seen === seen) this.past = past;
+      } catch (e) {
+        if (this.seen === seen) this.note = { text: String(e.message ?? e), bad: true };
+      }
       cx.notify();
     });
   }
-  source(mode, root, ...args) { return tool("source.py", [mode, root, ...args], 600000, { data: true }); }
+  source(mode, root, ...args) {
+    return tool("source.py", [mode, root, ...args], 600000, { data: true });
+  }
 
   /** One thing at a time. `fn` returns what to say about it; what goes wrong is said in red, unless you moved on to another worktree. */
   go(what, cx, fn) {
     if (this.doing || !this.data?.root) return;
-    const folder = this.explorer.folder, d = this.data;
-    this.doing = what; this.note = this.asking = null;
+    const folder = this.explorer.folder,
+      d = this.data;
+    this.doing = what;
+    this.note = this.asking = null;
     cx.notify();
     cx.spawn(async cx => {
       let note;
-      try { note = await fn(d.root, d); }
-      catch (e) { note = { text: String(e.message ?? e), bad: true }; }
+      try {
+        note = await fn(d.root, d);
+      } catch (e) {
+        note = { text: String(e.message ?? e), bad: true };
+      }
       if (note?.bad) report(`Couldn't ${what}`, note.text, { path: d.root, branch: d.branch });
       if (this.explorer.folder === folder) {
         this.doing = this.seen = null;
         if (note?.lost) this.remove(note.lost, cx, true);
-        else this.note = typeof note === "string" ? { text: note } : note ?? null;
+        else this.note = typeof note === "string" ? { text: note } : (note ?? null);
       }
       this.explorer.repo.now();
       cx.notify();
     });
   }
   /** Something that takes work away waits for a second click. */
-  ask(text, yes, cx, fn) { this.asking = { text, yes, fn }; this.note = null; cx.notify(); }
+  ask(text, yes, cx, fn) {
+    this.asking = { text, yes, fn };
+    this.note = null;
+    cx.notify();
+  }
   async git(root, args) {
     const r = await exec("git", ["--literal-pathspecs", ...args], { cwd: root, timeout: 300000 });
     if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n").slice(-4).join("\n"));
@@ -98,21 +132,28 @@ export class Source {
   }
   /** `paths` is null for every change that isn't staged. */
   discard(paths, cx) {
-    const some = paths ?? this.data.files.filter(f => f.unstaged && !f.conflict).map(f => f.path), fresh = this.data.files.filter(f => f.fresh && some.includes(f.path)).length;
-    this.ask(`Discard ${paths ? `the changes in ${names(some)}` : "every change that isn't staged"}?${fresh ? ` ${fresh === some.length ? some.length === 1 ? "It is new and gets deleted" : "They are new and get deleted" : `${many(fresh, "new file")} will be deleted`}.` : ""} You can bring them back under Looking back.`, "Discard", cx, cx =>
-      this.go("discard", cx, async root => {
-        // One call for all of them, so that Looking back lists it once. A very long list doesn't fit in a command.
-        const lists = paths ? parts(paths) : [[]];
-        if (lists.length > 1) throw new Error("Too many files for one step. Discard all changes, or a smaller folder.");
-        return `Discarded ${many((await this.source("discard", root, ...lists[0])).files, "file")}`;
-      }));
+    const some = paths ?? this.data.files.filter(f => f.unstaged && !f.conflict).map(f => f.path),
+      fresh = this.data.files.filter(f => f.fresh && some.includes(f.path)).length;
+    this.ask(
+      `Discard ${paths ? `the changes in ${names(some)}` : "every change that isn't staged"}?${fresh ? ` ${fresh === some.length ? (some.length === 1 ? "It is new and gets deleted" : "They are new and get deleted") : `${many(fresh, "new file")} will be deleted`}.` : ""} You can bring them back under Looking back.`,
+      "Discard",
+      cx,
+      cx =>
+        this.go("discard", cx, async root => {
+          // One call for all of them, so that Looking back lists it once. A very long list doesn't fit in a command.
+          const lists = paths ? parts(paths) : [[]];
+          if (lists.length > 1) throw new Error("Too many files for one step. Discard all changes, or a smaller folder.");
+          return `Discarded ${many((await this.source("discard", root, ...lists[0])).files, "file")}`;
+        }),
+    );
   }
 
   // --- commits ---
 
   /** What is staged, or everything when nothing is. An open merge brings its own message. */
   commit(cx, push = false) {
-    const folder = this.explorer.folder, message = this.message.value().trim();
+    const folder = this.explorer.folder,
+      message = this.message.value().trim();
     if (!this.ready(this.data)) return;
     this.go("commit", cx, async (root, d) => {
       const now = await git(root, ["ls-files", "--unmerged"]);
@@ -124,9 +165,14 @@ export class Source {
       return push ? this.send(root) : null;
     });
   }
-  ready(d) { return Boolean(d?.repo && !this.doing && !d.files.some(f => f.conflict) && (d.merging || (d.files.length && this.message.value().trim()))); }
+  ready(d) {
+    return Boolean(d?.repo && !this.doing && !d.files.some(f => f.conflict) && (d.merging || (d.files.length && this.message.value().trim())));
+  }
   /** The last commit, while it is only here. */
-  get last() { const c = this.past.commits[0]; return c?.here && !this.data?.merging ? c : null; }
+  get last() {
+    const c = this.past.commits[0];
+    return c?.here && !this.data?.merging ? c : null;
+  }
   undo(cx) {
     const { hash } = this.last;
     this.go("undo the commit", cx, async root => {
@@ -136,7 +182,8 @@ export class Source {
     });
   }
   amend(cx) {
-    const { hash } = this.last, folder = this.explorer.folder;
+    const { hash } = this.last,
+      folder = this.explorer.folder;
     this.go("amend", cx, async root => {
       await this.source("amend", root, hash, this.message.value());
       if (this.explorer.folder === folder) this.message.set_value("");
@@ -145,24 +192,60 @@ export class Source {
   }
   /** The chat knows why the code changed, so it can write a better message than one made from the diff alone. */
   delegate(cx) {
-    const w = current(), staged = this.data.files.some(f => f.staged);
-    if (w) this.go("ask", cx, async () => await askAgent(w, `Commit ${staged ? "the staged changes only" : "the uncommitted changes in this worktree"}. Look at the recent commits for how messages are written here, and write one that says what changed and why. Don't push.`) ? `${agentName()} is on it` : null);
+    const w = current(),
+      staged = this.data.files.some(f => f.staged);
+    if (w)
+      this.go("ask", cx, async () =>
+        (await askAgent(
+          w,
+          `Commit ${staged ? "the staged changes only" : "the uncommitted changes in this worktree"}. Look at the recent commits for how messages are written here, and write one that says what changed and why. Don't push.`,
+        ))
+          ? `${agentName()} is on it`
+          : null,
+      );
   }
 
   // --- the remote ---
 
-  async send(root) { const r = await branchTool("push", root); lookAgain(); return `Pushed ${r.branch}`; }
-  push(cx) { this.go("push", cx, root => this.send(root)); }
-  fetch(cx) { this.go("fetch", cx, async root => { await this.source("fetch", root); lookAgain(); return "Up to date with what is on the remote"; }); }
+  async send(root) {
+    const r = await branchTool("push", root);
+    lookAgain();
+    return `Pushed ${r.branch}`;
+  }
+  push(cx) {
+    this.go("push", cx, root => this.send(root));
+  }
+  fetch(cx) {
+    this.go("fetch", cx, async root => {
+      await this.source("fetch", root);
+      lookAgain();
+      return "Up to date with what is on the remote";
+    });
+  }
   update(from, cx) {
     this.go("update", cx, async root => {
       const r = await branchTool("update", root, from, "0");
-      if (r.state === "conflicts") return { text: `${from} conflicts with this branch in ${many(r.files.length, "file")}: ${names(r.files, 6)}. Nothing was changed.`, bad: true, fix: from };
+      if (r.state === "conflicts")
+        return {
+          text: `${from} conflicts with this branch in ${many(r.files.length, "file")}: ${names(r.files, 6)}. Nothing was changed.`,
+          bad: true,
+          fix: from,
+        };
       return r.state === "current" ? `Already up to date with ${from}` : `Merged ${from} in. Push it to share that.`;
     });
   }
-  fix(from, cx) { const w = current(); if (w) this.go("merge", cx, () => fixConflicts(w, from)); }
-  abort(cx) { this.ask("Give up on this merge? The files go back to how they were before it.", "Give up", cx, cx => this.go("give up on the merge", cx, async root => { await this.source("abort", root); return "The merge is gone"; })); }
+  fix(from, cx) {
+    const w = current();
+    if (w) this.go("merge", cx, () => fixConflicts(w, from));
+  }
+  abort(cx) {
+    this.ask("Give up on this merge? The files go back to how they were before it.", "Give up", cx, cx =>
+      this.go("give up on the merge", cx, async root => {
+        await this.source("abort", root);
+        return "The merge is gone";
+      }),
+    );
+  }
 
   // --- stashes and branches ---
 
@@ -181,9 +264,21 @@ export class Source {
       return r.conflicts.length ? { text: `Some of it conflicts, in ${names(r.conflicts)}. The stash is still there too.`, bad: true } : "The changes are back";
     });
   }
-  drop(s, cx) { this.ask(`Delete the stash "${s.text}" for good?`, "Delete", cx, cx => this.go("delete the stash", cx, async root => { await this.source("drop", root, s.hash); return "The stash is deleted"; })); }
+  drop(s, cx) {
+    this.ask(`Delete the stash "${s.text}" for good?`, "Delete", cx, cx =>
+      this.go("delete the stash", cx, async root => {
+        await this.source("drop", root, s.hash);
+        return "The stash is deleted";
+      }),
+    );
+  }
 
-  pick(cx) { this.picking = !this.picking; this.branch.set_value(""); if (this.picking) this.branch.focus(); cx.notify(); }
+  pick(cx) {
+    this.picking = !this.picking;
+    this.branch.set_value("");
+    if (this.picking) this.branch.focus();
+    cx.notify();
+  }
   /** mode: switch, create or rename. */
   turn(mode, name, cx) {
     this.go(`${mode} ${mode === "switch" ? "to " : ""}the branch`, cx, async root => {
@@ -194,10 +289,18 @@ export class Source {
     });
   }
   remove(b, cx, force = false) {
-    this.ask(force ? `${b.name} has commits that are nowhere else. Delete them too, for good?` : `Delete the branch ${b.name} on this computer?`, "Delete", cx, cx => this.go("delete the branch", cx, async root => {
-      return (await this.source("delete", root, b.name, force ? "1" : "0")).lost ? { lost: b } : `${b.name} is deleted`;
-    }));
+    this.ask(
+      force ? `${b.name} has commits that are nowhere else. Delete them too, for good?` : `Delete the branch ${b.name} on this computer?`,
+      "Delete",
+      cx,
+      cx =>
+        this.go("delete the branch", cx, async root => {
+          return (await this.source("delete", root, b.name, force ? "1" : "0")).lost ? { lost: b } : `${b.name} is deleted`;
+        }),
+    );
   }
 
-  render(t, shown) { return drawSource(this, t, shown); }
+  render(t, shown) {
+    return drawSource(this, t, shown);
+  }
 }

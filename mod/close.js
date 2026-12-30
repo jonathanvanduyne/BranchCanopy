@@ -19,18 +19,23 @@ export async function endPrograms(tabs) {
   const open = terminalsOf(tabs);
   if (!open.length) return;
   for (const end of [endStacks, endRest]) {
-    try { await end(open); }
-    catch (e) { report("A closed terminal's program may still run", e); }
+    try {
+      await end(open);
+    } catch (e) {
+      report("A closed terminal's program may still run", e);
+    }
   }
 }
 
 /** A dev stack gets Ctrl+C, and the time its stop command needs. */
 async function endStacks(open) {
   const mine = Object.entries(kept.stackTabs.get() ?? {}).flatMap(([path, tab]) => open.filter(p => p.tab === tab).map(p => [path, p.terminal]));
-  await Promise.all(mine.map(async ([path, terminal]) => {
-    await hc(["keys", terminal, "ctrl+c"]); // refused when it has ended already. Whether it has is what counts:
-    if (!(await tool("stack.py", ["ended", path], 200000, { config: true })).ended) throw new Error("its dev stack didn't stop");
-  }));
+  await Promise.all(
+    mine.map(async ([path, terminal]) => {
+      await hc(["keys", terminal, "ctrl+c"]); // refused when it has ended already. Whether it has is what counts:
+      if (!(await tool("stack.py", ["ended", path], 200000, { config: true })).ended) throw new Error("its dev stack didn't stop");
+    }),
+  );
 }
 
 /** On Windows, Herdr ends everything in a terminal when it closes. */

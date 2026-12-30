@@ -6,26 +6,60 @@ export const CARD_ICONS = ["ticket", "pull", "stack", "tests"];
 
 /** The fonts a sticky note can have: what the settings call each, and its family. Those without one depend on the computer (data.js). */
 export const NOTE_FONTS = {
-  handwritten: ["Handwritten"], app: ["Same as the window"], comic: ["Comic Sans", "Comic Sans MS"], arial: ["Arial", "Arial"],
-  verdana: ["Verdana", "Verdana"], georgia: ["Georgia", "Georgia"], times: ["Times New Roman", "Times New Roman"], courier: ["Courier New", "Courier New"],
+  handwritten: ["Handwritten"],
+  app: ["Same as the window"],
+  comic: ["Comic Sans", "Comic Sans MS"],
+  arial: ["Arial", "Arial"],
+  verdana: ["Verdana", "Verdana"],
+  georgia: ["Georgia", "Georgia"],
+  times: ["Times New Roman", "Times New Roman"],
+  courier: ["Courier New", "Courier New"],
 };
 
 /** The editors a file can be opened in, and what the settings call them. ide.py knows how to start each. */
-export const EDITORS = { vscode: "VS Code", cursor: "Cursor", zed: "Zed", sublime: "Sublime Text", idea: "IntelliJ IDEA", pycharm: "PyCharm", webstorm: "WebStorm", xcode: "Xcode", other: "Other" };
+export const EDITORS = {
+  vscode: "VS Code",
+  cursor: "Cursor",
+  zed: "Zed",
+  sublime: "Sublime Text",
+  idea: "IntelliJ IDEA",
+  pycharm: "PyCharm",
+  webstorm: "WebStorm",
+  xcode: "Xcode",
+  other: "Other",
+};
 
 /** The editors to choose from: those found on this computer, and Other. `found` is ide.py's {editor: whether it is here}. */
 export const editorsFound = (found = {}) => Object.fromEntries(Object.entries(EDITORS).filter(([id]) => id === "other" || found[id]));
 
 /** Where a skill in the Skills dialog comes from: skills.py's `origin`, and what the dialog calls it. */
-export const SKILL_GROUPS = { repo: "This repository", own: "Yours, in every repository", other: "In this repository, for other AI tools", more: "Plugins and built in" };
+export const SKILL_GROUPS = {
+  repo: "This repository",
+  own: "Yours, in every repository",
+  other: "In this repository, for other AI tools",
+  more: "Plugins and built in",
+};
 
 /** The smallest and the largest text for code. */
 export const CODE_SIZES = [9, 18];
 
 export const DEFAULTS = {
-  theme: "proton", logo: true, colored_frames: true, card_icons: CARD_ICONS, notes: true, note_font: "handwritten", code_size: 11, indent_rainbow: true,
-  editor: "vscode", editor_command: "",
-  stuck_labels: ["do not merge", "dnm", "blocked", "on hold"], stale_days: 14,
-  skills_hidden: [], skill_groups_hidden: [],
-  notify_claude: true, notify_checks: true, notify_bots: false, review_bots: false,
+  theme: "proton",
+  logo: true,
+  colored_frames: true,
+  card_icons: CARD_ICONS,
+  notes: true,
+  note_font: "handwritten",
+  code_size: 11,
+  indent_rainbow: true,
+  editor: "vscode",
+  editor_command: "",
+  stuck_labels: ["do not merge", "dnm", "blocked", "on hold"],
+  stale_days: 14,
+  skills_hidden: [],
+  skill_groups_hidden: [],
+  notify_claude: true,
+  notify_checks: true,
+  notify_bots: false,
+  review_bots: false,
 };
