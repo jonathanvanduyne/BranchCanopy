@@ -4,7 +4,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props, run } from "herdr";
 import { chip, strongChip } from "./chip.js";
 import { INK, TINT } from "./colors.js";
-import { EYE, HOSTS, ago, hostName, icon, newWorktree, openUrl, openWorktree, press, reviews, spaceOf, worktrees } from "./data.js";
+import { EYE, HOSTS, ago, headOf, hostName, icon, newWorktree, openUrl, openWorktree, press, reviews, spaceOf, worktrees } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
 import { kept } from "./kept.js";
 import { newOf } from "./order.js";
@@ -166,7 +166,7 @@ export class Reviews {
               list.map(r =>
                 this.row(
                   r,
-                  all.find(w => w.repo === r.repo && w.branch === r.branch),
+                  all.find(w => w.repo === r.repo && (w.branch ? w.branch === r.branch : headOf(w)?.number === r.number)),
                   t,
                 ),
               ),
