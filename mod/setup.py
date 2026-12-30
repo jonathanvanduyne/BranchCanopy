@@ -42,7 +42,7 @@ TOOLS = {  # command: (name, ways to install it, its page)
     "gh": ("GitHub CLI", (("brew", "install", "gh"), ("winget", "install", "--id", "GitHub.cli", "-e")), "https://cli.github.com"),
 }
 AGENTS = ("claude", "codex", "gemini")
-SWITCHES = ("logo", "colored_frames", "notes", "indent_rainbow", "notify_claude", "notify_checks", "notify_bots", "review_bots")
+SWITCHES = {key for key, value in load(Path(__file__).with_name("config.default.json"), {}).items() if isinstance(value, bool)}
 DEEP = 4  # how many folders down `find` looks: workspace/group/team/repository
 SECONDS = 8  # and for how long, should somebody choose a whole disk
 SKIP = {"node_modules", "vendor", "venv", "__pycache__", "AppData", "Library"}  # besides folders with a dot in front
