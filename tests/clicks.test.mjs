@@ -202,6 +202,47 @@ test("a new worktree starts from the default branch, or from the one you choose"
   assert.equal(await make("main"), null);
   assert.equal(await make("release/2"), "release/2");
 });
+test("one of your tickets fills in the new worktree, and those with a worktree aren't offered", async t => {
+  const spawn = cx.spawn,
+    started = [],
+    asked = [];
+  cx.spawn = fn => {
+    started.push(fn(cx));
+  };
+  t.after(() => {
+    cx.spawn = spawn;
+  });
+  const has = { ...A, tickets: ["a/b#1"] },
+    local = { repos: [{ path: "/shop", name: "shop", default: "main", host: "github", worktrees: [has] }] },
+    ticket = (n, title) => ({ key: `a/b#${n}`, title, status: "Open", branch: `${n}-x` });
+  const answers = [
+    { tickets: [], ask: true },
+    { tickets: [ticket(1, "Has one"), ticket(2, "Needs one")], ask: false },
+  ];
+  const open = async () => {
+    const n = part({ part: "new", repo: "/shop" }, { "canopy.config": { repos: ["/shop"], tickets: "github" }, "canopy.local": local });
+    state.exec = async (_program, args) => {
+      asked.push(args.at(-1));
+      return { code: 0, stdout: JSON.stringify(answers.shift()), stderr: "" };
+    };
+    n.mine.load("/shop", cx);
+    await Promise.all(started);
+    return n;
+  };
+  const n = await open();
+  assert.match(n.render(cx).html(), /uses some of its usage/);
+  click(n, "mine-ask");
+  await Promise.all(started);
+  assert.deepEqual(asked.slice(-1), ["claude"]);
+  assert.doesNotMatch(n.render(cx).html(), /Has one/);
+  const calls = asked.length;
+  click(n, "mine-a/b#2");
+  assert.equal(n.name.value(), "2-x");
+  assert.equal(n.reading, false);
+  assert.equal(asked.length, calls, "what is known isn't looked up again");
+  click(n, "new-create");
+  assert.match(kept.job.get().argv.at(-1), /GitHub issue #2: Needs one/);
+});
 test("a pull request without a worktree is checked out under its own branch", () => {
   const n = part(
     { part: "new", repo: "/shop", branch: "theirs" },

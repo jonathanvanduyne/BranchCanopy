@@ -159,8 +159,68 @@ class Status(unittest.TestCase):
                   res("a", {"key": "AB-1", "fields": {"summary": "s"}}), res("b", {"comments": [{"id": "9"}]}), res("c", {"accountId": "me"}), res("d", "no such issue", is_error=True),
                   res("stray", {"key": "AB-3", "fields": {}}), {"type": "text", "text": '{"data":{"key":"AB-4","fields":{}}}'}]
         stream = "not json\n" + "\n".join(status.json.dumps({"type": "x", "message": {"content": [e]}}) for e in events)
-        self.assertEqual(jira.results_of(stream), ("me", {"AB-1": {"summary": "s"}}, {"AB-1": [{"id": "9"}]}))
+        self.assertEqual(jira.results_of(jira.lookups(stream)), ("me", {"AB-1": {"summary": "s"}}, {"AB-1": [{"id": "9"}]}))
         self.assertEqual(base.plain('<p><span data-type="mention">@Ann</span> it&#039;s<br>so</p>').split(), ["@Ann", "it's", "so"])
+
+    @staticmethod
+    def said(*calls):
+        """What `claude -p` prints for these lookups: (tool, key, what Jira answered)."""
+        rows = []
+        for n, (tool, key, answer) in enumerate(calls):
+            rows += [{"type": "tool_use", "id": str(n), "name": jira.CLAUDE_JIRA[1] + tool, "input": {"issueIdOrKey": key}},
+                     {"type": "tool_result", "tool_use_id": str(n), "content": status.json.dumps(answer), "is_error": answer is None}]
+        return "\n".join(status.json.dumps({"message": {"content": [r]}}) for r in rows)
+
+    def test_the_connectors_other_answers_are_read_too(self):
+        issue, note = {"key": "AB-1", "fields": {"summary": "s", "comment": {"comments": [{"id": "1"}]}}}, [{"id": "9"}]
+        read = lambda *calls: jira.results_of(jira.lookups(self.said(*calls)))
+        self.assertEqual(read(("getJiraIssue", "AB-1", {"issues": {"nodes": [issue]}})), (None, {"AB-1": issue["fields"]}, {"AB-1": [{"id": "1"}]}))
+        self.assertEqual(read(("getJiraIssue", "AB-1", issue), ("listJiraIssueComments", "AB-1", {"comments": {"nodes": note}}), ("atlassianUserInfo", None, {"account_id": "me"})),
+                         ("me", {"AB-1": issue["fields"]}, {"AB-1": note}))
+        for odd in ({"issues": "none"}, {"issues": {"nodes": [3]}}, [], "text", {"tickets": []}):
+            self.assertEqual(read(("getJiraIssue", "AB-1", odd))[1], {}, odd)
+        self.assertEqual(jira.said_in({"type": "doc", "content": [{"type": "mention", "attrs": {"id": "7"}}, {"type": "text", "text": "hi"}]})["mentions"], ["7"])
+
+    def by_claude(self, *streams):
+        """(what is shown, how often Claude was asked) when it prints these."""
+        said = iter(streams)
+        with mock.patch.object(jira, "ask_claude", side_effect=lambda *_: next(said)) as asked:
+            try:
+                return jira.by_claude({"jira": {"name": "Me"}}, "https://x.atlassian.net", ["AB-1"]), asked.call_count
+            except RuntimeError as e:
+                return str(e), asked.call_count
+
+    def test_each_way_that_claude_fails_has_words_of_its_own(self):
+        good = self.said(("getJiraIssue", "AB-1", {"issues": {"nodes": [{"key": "AB-1", "fields": {"summary": "s"}}]}}))
+        found, times = self.by_claude("<invoke name=getJiraIssue>", good)  # it only wrote the call down: asked once more
+        self.assertEqual((found["AB-1"]["summary"], times), ("s", 2))
+        for streams, words, often in ((["", "", good], "didn't look anything up", 2), ([self.said(("getJiraIssue", "AB-1", None))], "Atlassian connector", 1),
+                                      ([self.said(("getJiraIssue", "AB-1", {"new": "shape"}), ("atlassianUserInfo", None, {}))], "can't read that answer", 1),
+                                      ([self.said(("getJiraIssue", "AB-1", None), ("atlassianUserInfo", None, {"accountId": "me"}))], "Atlassian connector", 1)):
+            why, times = self.by_claude(*streams)
+            self.assertIn(words, why)
+            self.assertEqual(times, often, words)
+
+    def test_your_open_tickets_from_jira(self):
+        cfg, repo = {**CFG, "jira": {"site": "https://x.atlassian.net", "sites": {"/other": "https://y.atlassian.net"}}}, {"path": "/r"}
+        answer = {"issues": [{"key": "AB-1", "fields": {"summary": "s", "status": {"name": "To Do"}}}]}
+        with mock.patch.object(jira, "login", return_value=("a", "b")), mock.patch.object(jira, "get", return_value=answer) as get:
+            self.assertEqual(jira.mine(cfg, repo, None), ([{"key": "AB-1", "title": "s", "status": "To Do"}], False))
+            self.assertIn("statusCategory%20%21%3D%20Done", get.call_args[0][2])
+            self.assertEqual(jira.mine(cfg, {"path": "/other"}, None)[0][0]["key"], "y.atlassian.net/AB-1")
+        search = lambda answer: self.said(("searchJiraIssuesUsingJql", None, answer))
+        with mock.patch.object(jira, "login", return_value=None), mock.patch.object(jira, "ask_claude") as claude:
+            self.assertEqual(jira.mine(cfg, repo, None), ([], True))
+            claude.assert_not_called()  # it costs usage: only when you say so
+            claude.return_value = search({"issues": {"nodes": answer["issues"]}})
+            self.assertEqual([k["key"] for k in jira.mine(cfg, repo, "claude")[0]], ["AB-1"])
+            claude.return_value = search({"issues": {"nodes": []}})
+            self.assertEqual(jira.mine(cfg, repo, "claude"), ([], False))
+            claude.return_value = search(None)
+            with self.assertRaisesRegex(RuntimeError, "connector"):
+                jira.mine(cfg, repo, "claude")
+            with self.assertRaisesRegex(RuntimeError, "isn't connected"):
+                jira.mine({**cfg, "agent": ["codex"]}, repo, None)
 
     def test_each_comment_is_told_once(self):
         ev = [dict(id=i, at=at, bot=bot) for i, at, bot in (("old", "2026-01-01", False), ("new", "2026-01-03", False), ("told", "2026-01-03", False), ("bot", "2026-01-03", True))]

@@ -3,6 +3,8 @@
 
 worktree.py ticket <config.json> <text> <repo>   {key, title, branch}: the ticket in a pasted link, key or text, and a branch name for it
 worktree.py bases <config.json> <repo>           {default, branches: [{name, local}]}: what a new branch can start from, the last changed first
+worktree.py mine <config.json> <repo> [claude]   {tickets: [{key, title, status, branch}], ask}: your open tickets. `ask`: only Claude can read them, which
+                                                 costs usage, so nothing was looked up without `claude`
 worktree.py create <config.json> <repo> <branch> {path, error, behind}: the branch in its own worktree. A new branch starts at the
                                                  latest default branch, or at another one with `from:<branch>`, and is
                                                  pushed, unless `local` follows; one that exists gets
@@ -90,6 +92,13 @@ def ticket(cfg, text, repo=None):
             error = str(e)
     title = title or line[:200]
     return {"key": key, "title": title, "branch": branch_for(key, title), "error": error if not title else None}
+
+
+def mine(cfg, repo, how=None):
+    """Your open tickets, each with the branch that a worktree for it would get."""
+    service = status.TICKETS.get(settings.tracker(cfg))
+    found, ask = service.mine(cfg, {"path": repo, **status.place_of(repo)}, how) if service else ([], False)
+    return {"tickets": [{**t, "branch": branch_for(t["key"], t["title"])} for t in found], "ask": ask}
 
 
 def root():
@@ -343,6 +352,8 @@ def main():
     try:
         if mode == "ticket":
             out = ticket(cfg, *args[:2])
+        elif mode == "mine":
+            out = mine(cfg, *args[:2])
         elif mode == "create":
             steps = Path(config).parent / "canopy-data" / "step"  # what the window shows meanwhile
             steps.parent.mkdir(parents=True, exist_ok=True, mode=0o700)

@@ -71,7 +71,7 @@ You work with **one code host at a time**, so you never see GitHub's settings wh
 
 Now plant your first branch:
 
-1. Click `+ New Worktree` at the top left and paste a ticket's link. (Working without tickets? Describe it in your own words.)
+1. Click `+ New Worktree` at the top left and pick one of the tickets assigned to you, or paste a ticket's link. (Working without tickets? Describe it in your own words.)
 2. Check the branch name it suggests, and create it. **This also pushes the new branch**, unless you turn off *Push the new branch right away* in the settings, under `Look`.
 3. The AI tool reads the ticket and proposes a plan. It changes nothing before you say so.
 
@@ -302,7 +302,7 @@ The password store is the login keychain on macOS, your desktop's keyring on Lin
 
 **An Atlassian API token is the best way to connect Jira, whichever AI tool you use.** It also covers the Confluence pages linked to your tickets. BranchCanopy then asks Jira directly: updates come sooner, and no AI usage is spent. Codex, Gemini CLI and other tools need one.
 
-Only Claude Code can also do without, if you have added Claude's Atlassian connector: a short `claude -p` run reads your tickets every 15 minutes while Herdr is open. It may only read, and it counts towards your Claude usage, even when you don't chat.
+Only Claude Code can also do without, if you have added Claude's Atlassian connector: a short `claude -p` run reads your tickets every 15 minutes while Herdr is open. It may only read, and it counts towards your Claude usage, even when you don't chat. Your open tickets under `+ New Worktree` are then only looked up when you click for them.
 
 For the Atlassian token, choose **Create API token**, not the one *with scopes*, which works at another address. It lasts a year at most; then sign in again. Only Atlassian's cloud works (`something.atlassian.net`), not a Jira on your company's own server.
 
