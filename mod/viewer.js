@@ -5,14 +5,14 @@ import { checking, notify, readTextFile, setShared, shared, window, writeTextFil
 import { button, closeX } from "./button.js";
 import { chip } from "./chip.js";
 import { INK, RAINBOW, TINT } from "./colors.js";
-import { MARK, ago, closeFile, current, drafts, frameColor, icon, keepDraft, mono, onMac, openFile, openSetup, openUrl, opened, prefers, press, report, setupColor, tool } from "./data.js";
+import { MARK, ago, closeFile, current, drafts, frameColor, icon, isHome, keepDraft, mono, newWorktree, onMac, openFile, openSetup, openUrl, opened, prefers, press, report, setupColor, tool, worktrees } from "./data.js";
 import { EDITORS } from "./defaults.js";
 import { CodeEditor } from "./editor.js";
 import { git } from "./git.js";
 import { indentOf, stepOf } from "./indent.js";
 import { legible } from "./palette.js";
 import { LOG, diffRows, parseBlame, parseLog } from "./parse.js";
-import { ROUND, TEXT, circle } from "./sizes.js";
+import { ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { progress, ready, steps } from "./start.js";
 import { colors, firstLineOf, highlightJob, highlightStep, langOf, renderLine } from "./syntax.js";
 import { theme } from "./theme.js";
@@ -298,9 +298,9 @@ export class Viewer {
       .child(Scrollbar.vertical("viewer-diff").viewport_from_layout().absolute().inset_0());
   }
 
-  empty(t, title, body) {
+  empty(t, title, body, ...more) {
     return v_flex().flex_1().min_h(0).items_center().justify_center().gap(6).px(24).text_center()
-      .child(icon("file-text", 26, t.dim)).child(div().text_size(TEXT.lead).text_color(t.muted).child(title)).child(div().text_size(TEXT.body).text_color(t.dim).child(body));
+      .child(icon("file-text", 26, t.dim)).child(div().text_size(TEXT.lead).text_color(t.muted).child(title)).child(div().text_size(TEXT.body).text_color(t.dim).child(body)).children(more);
   }
 
   /** Nothing is chosen yet, or something is missing: the steps that lead to a first task. */
@@ -350,6 +350,8 @@ export class Viewer {
         if (save) this.save(cx); else if (close) this.close(repo.root, cx); else return;
         cx.stop_propagation(); cx.notify();
       });
+    const all = worktrees(), set = shared("canopy.setup");
+    if (!open && all.length && all.every(isHome) && (!set || ready(set))) return root.child(this.empty(t, "No worktrees yet", "Each ticket gets a branch and a folder of its own, made from the newest default branch", h_flex().pt(SPACE.normal).child(button("viewer-new", "New Worktree", "main", t, () => newWorktree((current(all) ?? all[0]).repo), { mark: "plus" }))));
     if (this.guiding) return root.child(this.guide(t));
     if (!open) return root.child(this.empty(t, "No file open", "Pick a file, a search result or a change on the left"));
     const editor = prefers("editor") === "other" ? "your editor" : EDITORS[prefers("editor")] ?? "your editor";

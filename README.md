@@ -89,7 +89,9 @@ Every frame has the color of the worktree you are in. The green, red, amber, yel
 
 ### The cards
 
-Click one to go there. On it are the ends of its sticky notes, if it has any, and three dots for everything else:
+Click one to go there. A repository's main checkout has none while it is on the default branch: worktrees are made from it, and nobody works in it. If something goes on there, like uncommitted files, a folder beside the buttons at the right says so and takes you there.
+
+On a card are the ends of its sticky notes, if it has any, and three dots for everything else:
 
 - **Open its ticket** or **its pull request** in the browser
 - **Run the app** and **run the tests**
