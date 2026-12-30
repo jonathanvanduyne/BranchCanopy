@@ -37,7 +37,6 @@ import {
   prOf,
   prefers,
   press,
-  prs,
   recolor,
   removeWorktree,
   reviews,
