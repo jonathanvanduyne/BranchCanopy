@@ -25,6 +25,7 @@ import {
   tracker,
 } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
+import { holdKeys } from "./keys.js";
 import { field } from "./field.js";
 import { kept } from "./kept.js";
 import { legible, colorsIn, paletteOf } from "./palette.js";
@@ -43,7 +44,7 @@ const TRACKERS = { jira: "Jira", github: "GitHub Issues", azure: "Azure DevOps",
 
 export class Setup {
   init(_props, cx) {
-    this.handle = cx.focus_handle();
+    holdKeys(this, cx);
     this.tab = "connect";
     this.state = null;
     this.error = null;
@@ -75,7 +76,6 @@ export class Setup {
       field.on("submit", (_e, cx) => save(cx));
     }
     if (checking()) return;
-    this.handle.focus();
     this.custom = !AGENTS[programName(argv()[0])];
     if (this.custom) this.other.set_value(argv().join(" "));
     this.opener.set_value(prefers("editor_command"));

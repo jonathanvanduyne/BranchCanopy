@@ -5,6 +5,7 @@ import { agents, checking, closeOverlay, props } from "herdr";
 import { button, option } from "./button.js";
 import { agentName, asideOf, busy, colorOf, drafts, hold, hostName, job, stackOf, startJob, worktrees } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
+import { holdKeys } from "./keys.js";
 import { ask, madeIn, progress } from "./jobs.js";
 import { looking, wrong } from "./notice.js";
 import { decision, heading, item } from "./row.js";
@@ -22,9 +23,8 @@ export class Remove {
     this.discard = false;
     this.unclean = null; // whether to go on without the cleanup command: null until that failed
     this.drop = null; // whether the local branch goes too: null until you decide
-    this.handle = cx.focus_handle();
+    holdKeys(this, cx);
     if (checking()) return;
-    this.handle.focus();
     this.look(cx);
     cx.timer.every(150, cx => this.follow(cx));
   }

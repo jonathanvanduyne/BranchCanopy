@@ -1,11 +1,12 @@
 // Teammates' pull requests that wait for your review. A click checks one out in its own worktree, outlined in silver.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, props, run } from "herdr";
+import { closeOverlay, props, run } from "herdr";
 import { chip, strongChip } from "./chip.js";
 import { INK, TINT } from "./colors.js";
 import { EYE, HOSTS, ago, hostName, icon, newWorktree, openUrl, openWorktree, press, reviews, spaceOf, worktrees } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
+import { holdKeys } from "./keys.js";
 import { kept } from "./kept.js";
 import { nothing, wrong } from "./notice.js";
 import { legible, over } from "./palette.js";
@@ -23,8 +24,7 @@ const CHECKS = {
 
 export class Reviews {
   init(_props, cx) {
-    this.handle = cx.focus_handle();
-    if (!checking()) this.handle.focus();
+    holdKeys(this, cx);
   }
   close() {
     closeOverlay(props().overlay);

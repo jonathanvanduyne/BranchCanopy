@@ -22,6 +22,7 @@ import {
   worktrees,
 } from "./data.js";
 import { backdrop, gone, sheet } from "./dialog.js";
+import { holdKeys } from "./keys.js";
 import { field } from "./field.js";
 import { kept } from "./kept.js";
 import { wrong } from "./notice.js";
@@ -36,7 +37,7 @@ const ask = (w, all) => kept.testAsk.set({ path: w.path, all, at: Date.now() });
 
 export class Tests {
   init(_props, cx) {
-    this.handle = cx.focus_handle();
+    holdKeys(this, cx);
     this.rows = [];
     this.options = null;
     this.now = [];
@@ -44,7 +45,6 @@ export class Tests {
     this.menu = false;
     this.output = null;
     if (checking()) return;
-    this.handle.focus();
     this.look(cx);
     cx.timer.every(500, cx => cx.notify());
   }
