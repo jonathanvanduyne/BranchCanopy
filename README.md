@@ -85,7 +85,7 @@ Then do it again with a second ticket. That is where it gets good.
 └───────────────────────────┴──────────────────────────────┘
 ```
 
-Every frame has the color of the worktree you are in. The green, red, amber, yellow and blue of the buttons mean something, so no worktree has those: at most a clearly different shade. Drag the gap between two islands to resize them, or the small arrow in the chat's corner to make the chat wider and higher at once. The little arrows in the middle of a gap swap what is on its two sides. The order and the sizes stay, also after an update.
+Every frame has the color of the worktree you are in. The green, red, amber, yellow and blue of the buttons mean something, so no worktree has those: at most a clearly different shade. Drag the gap between two islands to resize them, or the small arrow in the chat's corner to make the chat wider and higher at once. With the mouse on a gap, little arrows show in its middle: click them to swap what is on its two sides. The order and the sizes stay, also after an update.
 
 ### The cards
 
