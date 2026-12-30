@@ -157,7 +157,7 @@ test("what can't be stopped is told, not called a success", async () => {
 test("the app's data goes with the worktree, and a cleanup that fails is yours to decide about", () => {
   const r = removing();
   state.shared.set("canopy.stacks", { stacks: { [PATH]: { set: true, cleanup: "docker compose down -v" } } });
-  assert.match(r.render().html(), /Runs the project&#39;s cleanup command|Runs docker compose down -v/);
+  assert.match(r.render().html(), /Runs docker compose down -v/);
   click(r, "branch-keep");
   click(r, "remove-go");
   assert.equal(job().unclean, false);
