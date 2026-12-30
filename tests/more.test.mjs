@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
-const { Strip, fitting } = await import("../mod/strip.js"),
+const { Strip, fitting, shares } = await import("../mod/strip.js"),
   { More } = await import("../mod/more.js"),
   { kept } = await import("../mod/kept.js");
 
@@ -36,6 +36,15 @@ test("as many cards as fit, and always the one you are in", () => {
   assert.deepEqual(fitting(cards, 3, 4, "h").map(paths), ["abh", "cdefgij"]);
   assert.deepEqual(fitting(cards, 0, 0, "h").map(paths), ["h", "abcdefgij"]);
   assert.deepEqual(fitting(cards, 3, 4, undefined).map(paths), ["abc", "defghij"]);
+});
+test("cards that get narrower fill the room, and no more than that", () => {
+  const sum = list => Math.round(list.reduce((a, b) => a + b, 0));
+  assert.deepEqual(shares([200, 300], 1000), [200, 300]);
+  const got = shares([200, 210, 400, 440], 1000);
+  assert.equal(sum(got), 1000);
+  assert.ok(Math.min(...got) >= 190 && got[3] > got[2]);
+  assert.deepEqual(shares([200, 200], 100), [190, 190], "never less than that: then the row scrolls");
+  assert.deepEqual(shares([], 100), []);
 });
 test("the button has the number of cards that are hidden, at every width", () => {
   set();

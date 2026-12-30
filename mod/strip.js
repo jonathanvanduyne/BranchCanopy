@@ -91,6 +91,18 @@ export function fitting(cards, room, all, show) {
   return [seen, cards.filter(c => !seen.includes(c))];
 }
 
+/** How wide the cards get in `room`: as they would like to be, or else each less by the same share, but none under LEAST. */
+export function shares(wants, room) {
+  const small = new Set();
+  for (;;) {
+    const rest = wants.filter((_, i) => !small.has(i)),
+      share = Math.min(1, (room - small.size * LEAST) / rest.reduce((all, w) => all + w, 0)),
+      more = wants.flatMap((w, i) => (!small.has(i) && w * share < LEAST ? [i] : []));
+    if (!more.length) return wants.map((w, i) => (small.has(i) ? LEAST : w * share));
+    for (const i of more) small.add(i);
+  }
+}
+
 export class Strip {
   init(_props, cx) {
     this.width = 1200;
@@ -524,8 +536,11 @@ export class Strip {
       rest = hidden.length ? [{ fixed: MORE, draw: x => this.more(hidden.map(nameFor), x, t) }] : [],
       row = inside.length ? [...others.slice(0, first), bracket("open"), ...inside, bracket("close"), ...others.slice(first), ...rest] : [...others, ...rest];
     const sum = (some, size) => some.reduce((all, c) => all + size(c), 0),
-      share = Math.min(1, (room - sum(row, c => (c.fixed ?? 0) + GAP)) / sum(cards, c => c.want)),
-      wide = c => c.fixed ?? Math.max(LEAST, c.want * share), // too many: all get narrower, then the row scrolls
+      widths = shares(
+        cards.map(c => c.want),
+        room - sum(row, c => (c.fixed ?? 0) + GAP) + GAP,
+      ),
+      wide = c => c.fixed ?? widths[cards.indexOf(c)],
       at = n => sum(row.slice(0, n), c => wide(c) + GAP),
       total = at(row.length);
     // Brings a newly selected card into view, or the one being made, with the bracket that may be beside it.
