@@ -12,7 +12,6 @@ import {
   agentName,
   asideOf,
   busy,
-  calls,
   colorOf,
   current,
   dropTurn,
@@ -22,7 +21,9 @@ import {
   inOrder,
   isHome,
   job,
+  loosePrs,
   needsOf,
+  needsYou,
   newWorktree,
   onMac,
   openMenu,
@@ -519,7 +520,7 @@ export class Strip {
       }),
       aside = every.filter(asideOf),
       hold = aside.length,
-      calling = aside.filter(calls).length,
+      calling = aside.filter(w => needsYou(w)).length,
       asked = reviews().length,
       yours = reviews().filter(r => r.yours).length,
       repo = sel?.repo ?? kept.local.get()?.repos?.[0]?.path,
@@ -527,9 +528,7 @@ export class Strip {
       LEFT = START + (from ? from.width + GAP : 0);
     const now = busy() ? job() : null,
       coming = now?.kind === "create" && !every.some(w => w.repo === now.repo && w.branch === now.branch) ? now : null;
-    const loose = prs().filter(
-      p => p.mine !== false && !every.some(w => w.repo === p.repo && w.branch === p.branch) && !(coming?.repo === p.repo && coming.branch === p.branch),
-    );
+    const loose = loosePrs(every).filter(p => !(coming?.repo === p.repo && coming.branch === p.branch));
     const room = Math.max(0, this.width - side - LEFT - GEAR - GAP - (asked ? ASKED + GAP : 0) - (hold ? STUCK + GAP : 0) - 10 - GAP);
     // The row, from left to right. `want`: how wide a card would like to be, `fixed`: how wide a bracket is, `draw`: at which place, and how wide.
     const candidates = [
@@ -696,9 +695,7 @@ export class Strip {
             this.corner(hold, calling ? t.negative : INK.hold, t).id("stuck-count"),
             button("stuck", "On hold", "hold", t, () => openStuck(), {
               size: "header",
-              tip: [`${many(hold, "worktree")} on hold`, calling && `${calling} of them ${calling === 1 ? "waits" : "wait"} for your answer`]
-                .filter(Boolean)
-                .join("\n"),
+              tip: [`${many(hold, "worktree")} on hold`, calling && `${calling} of them ${calling === 1 ? "needs" : "need"} you`].filter(Boolean).join("\n"),
             }).size_full(),
           ),
         ),

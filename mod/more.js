@@ -4,16 +4,16 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props } from "herdr";
 import { chip, dot } from "./chip.js";
-import { INK, TINT } from "./colors.js";
+import { INK } from "./colors.js";
 import {
   EYE,
   agentName,
-  calls,
   colorOf,
   endedOf,
   goTo,
   icon,
   needsOf,
+  needsYou,
   newWorktree,
   openOn,
   ownerOf,
@@ -41,7 +41,7 @@ const WIDTH = 380,
 export const nameFor = card => card.path ?? card.url;
 /** Does one of these wait for you? `names`: see `nameFor`. */
 export const anyCalls = names =>
-  names.some(n => worktrees().some(w => w.path === n && calls(w)) || prs().some(p => p.url === n && needsOf(p, p.tickets ?? []) > 0));
+  names.some(n => worktrees().some(w => w.path === n && needsYou(w)) || prs().some(p => p.url === n && needsOf(p, p.tickets ?? []) > 0));
 
 export class More {
   init(_props, cx) {

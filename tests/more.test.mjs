@@ -100,3 +100,29 @@ test("with no worktree open, the viewer says what needs you first, with a button
   set({ "canopy.remote": { prs: [], reviews: [], ended: [] } }, null);
   assert.match(page.render().html(), /All clear/);
 });
+test("it is only all clear when nothing waits anywhere", () => {
+  const page = () => nextPage(theme()).html(),
+    review = { repo: "/shop", branch: "theirs", number: 5, title: "Theirs", author: "ann", url: "u5" },
+    pull = { repo: "/shop", branch: "loose", number: 6, title: "Mine", url: "u6", mine: true, tickets: [], unresolved: [], reviewers: [], checks: {} };
+  set({ "canopy.aside": { "/w/b": { branch: "b", aside: true }, "/w/c": { branch: "c", aside: true } } }, null);
+  assert.match(page(), /All clear/);
+  assert.doesNotMatch(page(), /next-go|on hold/);
+  state.spaces[1].status = "blocked";
+  assert.match(page(), /1 worktree needs you[^]*is asking you something, on hold/);
+  set({ "canopy.remote": { prs: [], ended: [], reviews: [review] } }, null);
+  assert.match(page(), /1 review waits for you/);
+  const waits = { id: "c1", kind: "thread", author: "ann", text: "Rename it", url: "u", at: "2026-12-28T10:00:00Z", path: "a.ts", line: 3 };
+  set({ "canopy.remote": { prs: [{ ...pull, needs: [waits] }], ended: [], reviews: [] } }, null);
+  assert.match(page(), /1 pull request needs you[^]*loose/);
+});
+test("one rule says what needs you, for the button and for the first screen", () => {
+  const since = { count: 2, url: "u" };
+  for (const more of [
+    { "canopy.turns": { "/w/j": 1 } },
+    { "canopy.remote": { prs: [], ended: [], reviews: [{ repo: "/shop", branch: "j", number: 5, title: "x", author: "ann", url: "u5", since }] } },
+  ]) {
+    set(more);
+    assert.match(strip(1000).render().html(), /one waits for you/);
+    assert.match(nextPage(theme()).html(), /1 worktree needs you/);
+  }
+});

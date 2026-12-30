@@ -234,11 +234,16 @@ export function tidyAside() {
   const left = pruned(all, worktrees());
   if (Object.keys(left).length !== Object.keys(all).length) kept.aside.set(left);
 }
-/** Does somebody wait for you in it: a comment to answer, or a question of the AI tool? */
-export const calls = w => needsOf(prOf(w), w.tickets ?? []) > 0 || spaceOf(w)?.status === "blocked";
-
 /** Since when its chat is finished and waits for your next message, or null. */
 export const turnOf = w => kept.turns.get()?.[w?.path] ?? null;
+/** Does it need you? The one rule for that: for the first screen, the button for the hidden cards, and On hold. A comment to answer or something else to do, a
+ * question of the AI tool, a chat that is finished, or a pull request that changed since your review. */
+export const needsYou = (w, has = needsOf(prOf(w), w.tickets ?? [])) => has > 0 || spaceOf(w)?.status === "blocked" || Boolean(turnOf(w) || sinceOf(w));
+/** Your open pull requests that aren't checked out here. */
+export const loosePrs = (all = worktrees()) => prs().filter(p => p.mine !== false && !all.some(w => w.repo === p.repo && w.branch === p.branch));
+/** Teammates' pull requests that wait for your review and aren't checked out here. */
+export const unreadReviews = (all = worktrees()) =>
+  reviews().filter(r => !all.some(w => w.repo === r.repo && (w.branch ? w.branch === r.branch : headOf(w)?.number === r.number)));
 /** Takes that mark off, when you have seen it and nothing is left to say. */
 export function dropTurn(path) {
   const { [path]: was, ...rest } = kept.turns.get() ?? {};

@@ -13,6 +13,8 @@ import {
   icon,
   inOrder,
   isHome,
+  loosePrs,
+  needsYou,
   newWorktree,
   openOn,
   openReviews,
@@ -20,11 +22,11 @@ import {
   prOf,
   press,
   removeWorktree,
-  reviews,
   sinceOf,
   spaceOf,
   titleOf,
   turnOf,
+  unreadReviews,
   worktrees,
 } from "./data.js";
 import { endOf, newOf } from "./order.js";
@@ -62,12 +64,26 @@ export function nextOf(w, t) {
   return { group: "going", words: dirty ?? "Nothing uncommitted", tone: dirty ? t.warning : t.muted, verb: "Open" };
 }
 
-function row({ w, next }, main, t) {
-  const color = colorOf(w),
-    go = () => (next.group === "done" ? removeWorktree(w) : goTo(w));
+/** Your pull request without a worktree here. */
+function nextOfPr(pr, t) {
+  const has = openOn(pr, pr.tickets ?? [], t);
+  return {
+    group: has.count ? "you" : "going",
+    tone: has.count ? has.color : t.muted,
+    words: has.count ? toDo(has).words : "Yours, without a worktree",
+    verb: "Check out",
+  };
+}
+
+/** `w`: a worktree, or `pr`: a pull request without one. */
+function row({ w, pr, next }, main, t) {
+  const id = w?.path ?? pr.url,
+    color = w ? colorOf(w) : t.muted,
+    show = () => (w ? goTo(w) : newWorktree(pr.repo, pr.branch)),
+    go = () => (next.group === "done" ? removeWorktree(w) : show());
   return press(
     h_flex()
-      .id(`next-${w.path}`)
+      .id(`next-${id}`)
       .flex_none()
       .h(ROW)
       .px(SPACE.wide)
@@ -75,38 +91,72 @@ function row({ w, next }, main, t) {
       .items_center()
       .rounded(ROUND.control)
       .hover(s => s.bg(t.hover)),
-    () => goTo(w),
+    show,
   )
     .child(
       h_flex()
         .flex_none()
         .w(14)
         .justify_center()
-        .child(ownerOf(w) ? icon(EYE, 13, color) : dot(color)),
+        .child(!w ? icon("plus", 12, color) : ownerOf(w) ? icon(EYE, 13, color) : dot(color)),
     )
     .child(
       v_flex()
         .flex_1()
         .min_w(0)
         .gap(1)
-        .child(div().truncate().text_size(TEXT.lead).font_semibold().text_color(legible(color, t)).child(titleOf(w)))
-        .child(div().truncate().text_size(TEXT.small).text_color(legible(next.tone, t)).child(next.words)),
+        .child(
+          div()
+            .truncate()
+            .text_size(TEXT.lead)
+            .font_semibold()
+            .text_color(legible(color, t))
+            .child(w ? titleOf(w) : pr.branch),
+        )
+        .child(
+          div()
+            .truncate()
+            .text_size(TEXT.small)
+            .text_color(legible(next.tone, t))
+            .child(w && asideOf(w) ? `${next.words}, on hold` : next.words),
+        ),
     )
     .child(
-      button(`next-go-${w.path}`, next.verb, main ? "main" : "quiet", t, (_e, cx) => {
+      button(`next-go-${id}`, next.verb, main ? "main" : "quiet", t, (_e, cx) => {
         cx.stop_propagation();
         go();
       }),
     );
 }
 
+/** What the page lists. Of those on hold only the ones that need you: the others are out of your way on purpose. */
+function listed(t) {
+  const all = worktrees(),
+    mine = all.filter(w => !isHome(w) && (!asideOf(w) || needsYou(w)));
+  return [
+    ...[...new Set(mine.map(w => w.repo))].flatMap(r => inOrder(mine.filter(w => w.repo === r))).map(w => ({ w, next: nextOf(w, t) })),
+    ...loosePrs(all).map(pr => ({ pr, next: nextOfPr(pr, t) })),
+  ];
+}
+/** Is there anything to list? */
+export const anythingNext = t => listed(t).length > 0 || unreadReviews().length > 0;
+
+/** [the words on top, the ones under them]. */
+function heading(waiting, unread) {
+  const n = waiting.length,
+    word = waiting.every(r => r.w) ? "worktree" : waiting.some(r => r.w) ? "thing" : "pull request";
+  if (n) return [`${many(n, word)} ${n === 1 ? "needs" : "need"} you`, "The first button is a good place to start"];
+  if (unread) return [`${many(unread, "review")} ${unread === 1 ? "waits" : "wait"} for you`, "Nothing else does. A good moment to help a teammate"];
+  return ["All clear", "Nothing waits for you. Go on where you left off, or start something new"];
+}
+
 /** The whole page. */
 export function nextPage(t) {
-  const all = worktrees(),
-    mine = all.filter(w => !isHome(w) && !asideOf(w)),
-    rows = [...new Set(mine.map(w => w.repo))].flatMap(r => inOrder(mine.filter(w => w.repo === r))).map(w => ({ w, next: nextOf(w, t) })),
-    waiting = rows.filter(r => r.next.group === "you").length,
-    unread = reviews().filter(r => !all.some(w => w.repo === r.repo && w.branch === r.branch)).length;
+  const rows = listed(t),
+    waiting = rows.filter(r => r.next.group === "you"),
+    unread = unreadReviews().length,
+    [title, under] = heading(waiting, unread),
+    home = rows.find(r => r.w)?.w.repo ?? worktrees()[0]?.repo;
   return div()
     .id("next")
     .flex_1()
@@ -132,23 +182,10 @@ export function nextPage(t) {
                     .flex_1()
                     .min_w(0)
                     .gap(SPACE.hair)
-                    .child(
-                      div()
-                        .text_size(TEXT.heading)
-                        .font_semibold()
-                        .text_color(t.foreground)
-                        .child(waiting ? `${many(waiting, "worktree")} ${waiting === 1 ? "needs" : "need"} you` : "All clear"),
-                    )
-                    .child(
-                      div()
-                        .text_size(TEXT.body)
-                        .text_color(t.muted)
-                        .child(
-                          waiting ? "The first button is a good place to start" : "Nothing waits for you. Go on where you left off, or start something new",
-                        ),
-                    ),
+                    .child(div().text_size(TEXT.heading).font_semibold().text_color(t.foreground).child(title))
+                    .child(div().text_size(TEXT.body).text_color(t.muted).child(under)),
                 )
-                .child(button("next-new", "New Worktree", rows.length ? "quiet" : "main", t, () => newWorktree((mine[0] ?? all[0]).repo), { mark: "plus" })),
+                .child(button("next-new", "New Worktree", rows.length ? "quiet" : "main", t, () => newWorktree(home), { mark: "plus" })),
             )
             .children(
               GROUPS.flatMap(([id, words]) => {
@@ -182,9 +219,13 @@ export function nextPage(t) {
                       .min_w(0)
                       .text_size(TEXT.control)
                       .text_color(t.muted)
-                      .child(`${many(unread, "more pull request")} ${unread === 1 ? "waits" : "wait"} for a review`),
+                      .child(
+                        waiting.length
+                          ? `${many(unread, "more pull request")} ${unread === 1 ? "waits" : "wait"} for your review`
+                          : `${many(unread, "pull request")} to review`,
+                      ),
                   )
-                  .child(button("next-reviews", "See reviews", "quiet", t, () => openReviews())),
+                  .child(button("next-reviews", "See reviews", waiting.length ? "quiet" : "main", t, () => openReviews())),
               ),
             ),
         ),

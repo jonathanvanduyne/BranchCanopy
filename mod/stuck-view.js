@@ -6,7 +6,7 @@ import { checking, closeOverlay, props, run } from "herdr";
 import { button } from "./button.js";
 import { chip, dot } from "./chip.js";
 import { INK, TINT } from "./colors.js";
-import { asideOf, calls, colorOf, icon, nameOf, openUrl, openWorktree, ownerOf, press, setAside, signsOf, spaceOf, worktrees } from "./data.js";
+import { asideOf, colorOf, icon, nameOf, needsYou, openUrl, openWorktree, ownerOf, press, setAside, signsOf, spaceOf, worktrees } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
 import { ROUND, SPACE, TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
@@ -99,7 +99,7 @@ export class Stuck {
               .items_center()
               .child(div().min_w(0).truncate().text_size(TEXT.lead).font_semibold().child(nameOf(w)))
               .when(Boolean(owner), el => el.child(div().flex_none().text_size(TEXT.small).text_color(t.dim).child(String(owner))))
-              .when(calls(w), el => el.child(chip("Waits for your answer", t.negative, t))),
+              .when(needsYou(w), el => el.child(chip("Waits for you", t.negative, t))),
           )
           .children(found.map(s => this.sign(w, s, t))),
       )

@@ -35,7 +35,7 @@ import { git } from "./git.js";
 import { indentOf, stepOf } from "./indent.js";
 import { kept } from "./kept.js";
 import { legible } from "./palette.js";
-import { nextPage } from "./next.js";
+import { anythingNext, nextPage } from "./next.js";
 import { LOG, diffRows, parseBlame, parseLog } from "./parse.js";
 import { ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { progress, ready, steps } from "./start.js";
@@ -850,7 +850,7 @@ export class Viewer {
       });
     const all = worktrees(),
       set = kept.setup.get();
-    if (!open && all.length && all.every(isHome) && (!set || ready(set)))
+    if (!open && all.length && all.every(isHome) && (!set || ready(set)) && (current(all) || !anythingNext(t)))
       return root.child(
         this.empty(
           t,
@@ -861,7 +861,7 @@ export class Viewer {
             .child(button("viewer-new", "New Worktree", "main", t, () => newWorktree((current(all) ?? all[0]).repo), { mark: "plus" })),
         ),
       );
-    if (this.guiding) return root.child(ready(kept.setup.get()) && all.some(w => !isHome(w)) ? nextPage(t) : this.guide(t));
+    if (this.guiding) return root.child(ready(kept.setup.get()) && anythingNext(t) ? nextPage(t) : this.guide(t));
     if (!open) return root.child(this.empty(t, "No file open", "Pick a file, a search result or a change on the left"));
     const editor = prefers("editor") === "other" ? "your editor" : (EDITORS[prefers("editor")] ?? "your editor");
     const at = open.path.lastIndexOf("/"),
