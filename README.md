@@ -241,6 +241,10 @@ Only `start` is needed. `setup` runs once per worktree. The commands run in the 
 
 **To stop it**, choose `Stop the app` in the menu on its card (for one in `main`, in the menu beside its name), or *Stop* under *Other options* in its dialog. That ends the app with everything it started, and then runs `stop`. Apps in other worktrees keep running. One that was started outside BranchCanopy can only be stopped here if there is a `stop` command.
 
+**The AI tool in a worktree knows its own app.** Once a project's app is set up, Claude Code, Codex, Gemini CLI or another tool can find out the address, start the app, stop it and read its output, so it tests its own copy and never another worktree's. Just ask it to try its change in the app. What it starts is the same app as the one on the card: the dots turn green, and `Stop the app` stops it. In a teammate's worktree, only you can start it.
+
+For that, BranchCanopy writes one small skill, `worktree-app`, in your own folder of skills: `~/.claude/skills` for Claude Code, `~/.agents/skills` for the others. No file of a project changes. It is written again when BranchCanopy opens; to keep your own version, take out the line “Written by BranchCanopy”. If you remove BranchCanopy, delete that folder too. A tool that runs commands in a sandbox may ask you first, since the command looks at a local port and writes in BranchCanopy's data folder.
+
 It runs in a tab named “Dev stack”. Closing that tab, or Ctrl+C in it, stops it too. The `×` on any tab of the chat island ends what runs in it before the tab closes. Closing the dialog leaves it running.
 
 If an app can only use one port, give that as the `url`. Then one worktree at a time can run it, and the others show that the address is taken.
@@ -316,6 +320,7 @@ BranchCanopy has no server and sends nothing anywhere else.
 | A card shows no ticket | The branch name needs its key (`ABC-123-…`) or, for an issue, its number at the start (`123-…`). |
 | Pull requests or tickets don't load | The gear, `Connections`: it says which sign-in is missing. |
 | The dev stack says its address is taken | Another worktree runs on it. Stop that one first, or use `$CANOPY_PORT` in the command. |
+| The AI tool doesn't know its worktree's app | Set the app up on the card first, then start a new chat: a tool looks for skills when it starts. |
 | Tests fail because a database isn't there | Start the worktree's dev stack, then run them again. |
 | No tests are run | None belong to what changed. `Other options`, `Run all tests`. |
 | No notifications | They only come while Herdr is open with this layout. Check the `Notifications` tab too. |
