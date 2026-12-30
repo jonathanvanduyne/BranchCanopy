@@ -4,6 +4,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { closeX } from "./button.js";
 import { TINT } from "./colors.js";
 import { icon } from "./data.js";
+import { before, behind } from "./keys.js";
 import { HEIGHT, ICON, ROUND, SPACE, TEXT } from "./sizes.js";
 
 /** The whole dialog window. It stops Escape only: a key that is stopped is not typed into a field either. `self` is its part of the window: it has a `handle`
@@ -11,7 +12,7 @@ import { HEIGHT, ICON, ROUND, SPACE, TEXT } from "./sizes.js";
 export function backdrop(self, id, t) {
   return v_flex()
     .id(id)
-    .track_focus(self.handle)
+    .when(!self.ends, el => el.track_focus(self.handle))
     .size_full()
     .p(SPACE.page)
     .justify_center()
@@ -24,7 +25,8 @@ export function backdrop(self, id, t) {
         cx.notify();
         cx.stop_propagation();
       }
-    });
+    })
+    .when(Boolean(self.ends), el => el.children(before(self)));
 }
 const body = (id, bar) => {
   const el = div().id(`${id}-body`).min_h(0).flex_shrink_1();
@@ -109,5 +111,6 @@ export function sheet(
         .when(Boolean(tip), el => el.child(closeX(`${id}-close`, 26, tip ?? "", t, () => self.close()))),
     )
     .child(body(id, bar).child(flush ? rows : rows.p(SPACE.page)))
-    .when(Boolean(foot), el => el.child(foot?.flex_none().px(SPACE.page).py(SPACE.wide).gap(SPACE.normal).border_t(1).border_color(t.input).bg(t.chrome)));
+    .when(Boolean(foot), el => el.child(foot?.flex_none().px(SPACE.page).py(SPACE.wide).gap(SPACE.normal).border_t(1).border_color(t.input).bg(t.chrome)))
+    .when(Boolean(self.ends), el => el.child(behind(self)));
 }

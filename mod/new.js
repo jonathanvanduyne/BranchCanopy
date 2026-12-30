@@ -8,6 +8,7 @@ import { Based } from "./based.js";
 import { agentName, argv, argvWith, busy, icon, job, press, prefers, prs, reviews, startJob, ticketName, ticketUrl, ticketWord, tracker } from "./data.js";
 import { area, field, labeled } from "./field.js";
 import { ask, progress } from "./jobs.js";
+import { atRest } from "./keys.js";
 import { kept } from "./kept.js";
 import { Mine } from "./assigned.js";
 import { wrong } from "./notice.js";
@@ -224,7 +225,7 @@ export class New {
       .on_key_down((e, cx) => {
         if (busy()) cx.stop_propagation();
         else if (e.key === "escape") this.close();
-        else if (e.key === "enter" && this.branch) this.create(cx);
+        else if (e.key === "enter" && this.branch && atRest(this.handle)) this.create(cx);
       })
       .child(
         h_flex()

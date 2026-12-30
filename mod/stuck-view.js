@@ -2,19 +2,19 @@
 // out of the header. What may hold them up is told with it: see stuck.js.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, props, run } from "herdr";
+import { closeOverlay, props, run } from "herdr";
 import { button } from "./button.js";
 import { chip, dot } from "./chip.js";
 import { INK, TINT } from "./colors.js";
 import { asideOf, calls, colorOf, icon, openUrl, openWorktree, ownerOf, press, setAside, signsOf, spaceOf, worktrees } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
+import { holdKeys } from "./keys.js";
 import { ROUND, SPACE, TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
 
 export class Stuck {
   init(_props, cx) {
-    this.handle = cx.focus_handle();
-    if (!checking()) this.handle.focus();
+    holdKeys(this, cx);
   }
   close() {
     closeOverlay(props().overlay);

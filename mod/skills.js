@@ -6,6 +6,7 @@ import { button, iconButton } from "./button.js";
 import { agentName, argv, colorOf, icon, openFile, prefers, press, programName, showSetting, tool, worktrees } from "./data.js";
 import { SKILL_GROUPS } from "./defaults.js";
 import { backdrop, gone, sheet } from "./dialog.js";
+import { holdKeys } from "./keys.js";
 import { field } from "./field.js";
 import { looking, nothing, wrong } from "./notice.js";
 import { flip, sorted } from "./shown.js";
@@ -18,7 +19,7 @@ const HOME = { claude: ".claude/skills", gemini: ".gemini/skills" }; // where a 
 
 export class Skills {
   init(_props, cx) {
-    this.handle = cx.focus_handle();
+    holdKeys(this, cx);
     this.rows = null;
     this.more = [];
     this.error = null;

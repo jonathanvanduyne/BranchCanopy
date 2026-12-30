@@ -3,11 +3,12 @@
 // trust once for a project: every worktree of it then counts as trusted, whoever wrote the branch. Gemini CLI doesn't ask at all unless that is turned on.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, openOverlay, props, run } from "herdr";
+import { closeOverlay, openOverlay, props, run } from "herdr";
 import { button } from "./button.js";
 import { INK } from "./colors.js";
 import { EYE, agentName, busy, icon, openFile, ownerOf, press, tool, unsafe, warnUnsafe, worktrees } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
+import { holdKeys } from "./keys.js";
 import { kept } from "./kept.js";
 import { looking, wrong } from "./notice.js";
 import { legible } from "./palette.js";
@@ -46,10 +47,9 @@ export async function startIn(w, spec) {
 const SHOWN = 6;
 export class Allow {
   init(_props, cx) {
-    this.handle = cx.focus_handle();
+    holdKeys(this, cx);
     this.found = props()?.found;
     this.busy = false;
-    if (!checking()) this.handle.focus();
   }
   close() {
     closeOverlay(props().overlay);

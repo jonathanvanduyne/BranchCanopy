@@ -28,7 +28,7 @@ test("ide.py can start every editor the settings offer, under the same name", ()
   const code = readFileSync(new URL("../mod/ide.py", import.meta.url), "utf8")
     .split("EDITORS = {")[1]
     .split("\n}")[0];
-  const { other, ...known } = EDITORS;
+  const { other: _other, ...known } = EDITORS;
   assert.deepEqual(Object.fromEntries([...code.matchAll(/^ {4}"(\w+)": (?:\{"name": |jetbrains\()"([^"]+)"/gm)].map(m => [m[1], m[2]])), known);
 });
 test("the editors to choose from are those found on this computer, and Other", () => {

@@ -6,6 +6,7 @@ import { startIn } from "./allow.js";
 import { button, tab } from "./button.js";
 import { AGENTS, agentName, ago, colorOf, icon, openFile, press, resume, spaceOf, tool, worktrees } from "./data.js";
 import { backdrop, gone, sheet } from "./dialog.js";
+import { holdKeys } from "./keys.js";
 import { kept } from "./kept.js";
 import { looking, nothing, wrong } from "./notice.js";
 import { ROUND, TEXT } from "./sizes.js";
@@ -66,14 +67,13 @@ const files = n => many(n, "file");
 
 export class Past {
   init(_props, cx) {
-    this.handle = cx.focus_handle();
+    holdKeys(this, cx);
     this.tab = "undo";
     this.requests = null;
     this.chats = null;
     this.error = null;
     this.shown = null;
     if (checking()) return;
-    this.handle.focus();
     this.seen = kept.undone.get();
     this.load(cx);
     cx.timer.every(500, cx => {

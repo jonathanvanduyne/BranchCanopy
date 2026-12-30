@@ -16,7 +16,7 @@ import { toggle } from "./toggle.js";
 const ICONS = {
   ticket: ["mods/canopy/external.svg", "Ticket"],
   pull: ["mods/canopy/pull-request.svg", "Pull request"],
-  stack: ["server", "Dev stack"],
+  stack: ["server", "App"],
   tests: ["mods/canopy/flask.svg", "Tests"],
 };
 

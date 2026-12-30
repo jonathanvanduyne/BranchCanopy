@@ -57,6 +57,12 @@ def same(a, b):
     return bool(a and b) and os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
 
 
+def inside(folder, path):
+    """Whether the path is that folder, or somewhere in it."""
+    folder, path = os.path.normcase(os.path.realpath(folder)), os.path.normcase(os.path.realpath(path))
+    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
+
+
 def newest(files):
     """[(when it was last written to, file)], the newest first."""
     out = []
@@ -82,7 +88,7 @@ def claude(path):
             continue
         rows = head + tail
         where = next((r["cwd"] for r in rows if r.get("cwd")), None)
-        if not where or not (same(where, path) or os.path.realpath(where).startswith(os.path.realpath(path) + os.sep)) or next((r["isSidechain"] for r in rows if "isSidechain" in r), False):
+        if not where or not inside(path, where) or next((r["isSidechain"] for r in rows if "isSidechain" in r), False):
             continue
         asked = [t for r in rows if r.get("type") == "user" and not r.get("isMeta") and not r.get("isSidechain") for t in [text_of((r.get("message") or {}).get("content"))] if t and not t.startswith(("<", "Caveat:", "[Request interrupted"))]
         named = {kind: next((r[key] for r in reversed(rows) if r.get("type") == kind and r.get(key)), None) for kind, key in (("custom-title", "customTitle"), ("ai-title", "aiTitle"), ("last-prompt", "lastPrompt"))}
