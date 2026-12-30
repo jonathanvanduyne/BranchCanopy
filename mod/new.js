@@ -1,10 +1,10 @@
-// The dialog behind "+ New Worktree": paste a ticket, get a pushed branch named after it, its worktree, and the AI tool reading the ticket.
+// The dialog behind "+ New Worktree": paste a ticket, get a branch named after it, its worktree, and the AI tool reading the ticket.
 // With a `branch` prop it checks that one out instead (a pull request without a worktree).
 import { div } from "gpui-kit";
 import { InputState, TextareaState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props } from "herdr";
 import { button, closeX } from "./button.js";
-import { agentName, argv, argvWith, busy, icon, job, press, prs, reviews, startJob, ticketName, ticketUrl, ticketWord, tracker } from "./data.js";
+import { agentName, argv, argvWith, busy, icon, job, press, prefers, prs, reviews, startJob, ticketName, ticketUrl, ticketWord, tracker } from "./data.js";
 import { area, field, labeled } from "./field.js";
 import { ask, progress } from "./jobs.js";
 import { kept } from "./kept.js";
@@ -136,7 +136,16 @@ export class New {
     if (!this.ready) return;
     const branch = this.name.value().trim();
     this.error = null;
-    this.job = startJob({ kind: "create", existing: Boolean(this.branch), plain: this.theirs, repo: this.repo, branch, name: branch, argv: this.prompt() });
+    this.job = startJob({
+      kind: "create",
+      existing: Boolean(this.branch),
+      local: !prefers("push_new"),
+      plain: this.theirs,
+      repo: this.repo,
+      branch,
+      name: branch,
+      argv: this.prompt(),
+    });
     cx.notify();
   }
 
@@ -272,7 +281,7 @@ export class New {
               .line_height("18px")
               .text_color(t.dim)
               .child(
-                `Starts from the latest main branch and is pushed. ${agentName()} then reads ${tracker() === "none" ? "the code" : "the ticket"} and proposes a plan before changing anything.`,
+                `Starts from the latest main branch and ${prefers("push_new") ? "is pushed" : "stays on this computer until you publish it"}. ${agentName()} then reads ${tracker() === "none" ? "the code" : "the ticket"} and proposes a plan before changing anything.`,
               ),
           ),
       )
@@ -312,7 +321,7 @@ export class New {
             .child(
               button(
                 "new-create",
-                this.made ? "Push again" : this.branch ? "Create worktree" : "Create and push branch",
+                this.made ? "Push again" : this.branch || !prefers("push_new") ? "Create worktree" : "Create and push branch",
                 "main",
                 t,
                 (_e, cx) => this.create(cx),

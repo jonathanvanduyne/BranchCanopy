@@ -84,7 +84,7 @@ export class Jobs {
     let over = false,
       moved = false;
     this.say("Getting the latest");
-    const work = ask("create", j.repo, j.branch, ...(j.existing ? ["existing"] : [])).finally(() => {
+    const work = ask("create", j.repo, j.branch, ...(j.existing ? ["existing"] : []), ...(j.local ? ["local"] : [])).finally(() => {
       over = true;
     });
     work.catch(() => null);
@@ -95,7 +95,7 @@ export class Jobs {
       if (moved && !over) this.say(step);
     }
     const made = await work;
-    if (!made.pushed) {
+    if (made.error) {
       await this.reread(cx);
       throw Object.assign(new Error(`The worktree is ready, but the branch isn't pushed yet: ${made.error}`), { made: made.path });
     }
