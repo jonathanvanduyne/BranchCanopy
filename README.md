@@ -49,7 +49,7 @@ You work with **one code host at a time**, so you never see GitHub's settings wh
 
 Now plant your first branch:
 
-1. Click `+ New Worktree` at the top right and paste a ticket's link. (Working without tickets? Describe it in your own words.)
+1. Click `+ New Worktree` at the top left and paste a ticket's link. (Working without tickets? Describe it in your own words.)
 2. Check the branch name it suggests, and create it. **This also pushes the new branch.**
 3. The AI tool reads the ticket and proposes a plan. It changes nothing before you say so.
 
@@ -75,7 +75,7 @@ Then do it again with a second ticket. That is where it gets good.
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│  your worktrees         Reviews  On hold  + New Worktree │
+│  From main + New Worktree ─ your worktrees Reviews  Hold │
 ├───────────────────────────┬──────────────────────────────┤
 │  Updates                  │                              │
 │  ticket, pull request,    │  Code                        │
@@ -89,7 +89,9 @@ Every frame has the color of the worktree you are in. The green, red, amber, yel
 
 ### The cards
 
-Click one to go there. A repository's main checkout has none while it is on the default branch: worktrees are made from it, and nobody works in it. If something goes on there, like uncommitted files, a folder beside the buttons at the right says so and takes you there.
+The header starts with the branch that every worktree is made from, usually `main`, together with `+ New Worktree`. The worktrees made from it follow in brackets, like a block of code: `main { … }`. With several repositories it is the one you are in, and the brackets are around its worktrees only. `main` is only there to read, because nobody works in it. If something goes on in its folder anyway, like uncommitted files or a running app, three dots show up beside its name. A click on them opens a menu that says what it is: go to that folder, open the app, or stop it. The menu also leads to your other repositories where something goes on.
+
+Each worktree has a card. Click one to go there.
 
 On a card are the ends of its sticky notes, if it has any, and three dots for everything else:
 
@@ -112,7 +114,7 @@ The arrows and `Enter` work in that menu, and so do the numbers. What is in it i
 
 **Reviews**, at the right, lists teammates' pull requests that wait for a review, those that ask you by name first. A click checks one out, and the GitHub button beside it opens it in the browser. Work that isn't yours is silver, with an eye and its author's name, and committing and pushing are off there. Your AI tool doesn't start there by itself: a branch can bring settings and instructions of its own for it. The first time you start it, a dialog lists the ones the branch changes, so that you can read them before.
 
-**On hold**, the hand between it and `+ New Worktree`, is there once you put a worktree on hold. The number is how many there are, and it is red while somebody waits for your answer in one. Their cards are out of the header, and nothing else about them changes. The list tells what holds each one up, if anything does: a label like `do not merge`, conflicts, a blocked ticket, or two weeks without any change. Click one to go there, or `Return to header` to have its card back.
+**On hold**, the hand beside it, is there once you put a worktree on hold. The number is how many there are, and it is red while somebody waits for your answer in one. Their cards are out of the header, and nothing else about them changes. The list tells what holds each one up, if anything does: a label like `do not merge`, conflicts, a blocked ticket, or two weeks without any change. Click one to go there, or `Return to header` to have its card back.
 
 ### Updates
 
@@ -215,7 +217,7 @@ Every worktree can run the app on a port of its own, so you can compare two bran
 
 Only `start` is needed. `setup` runs once per worktree. The commands run in the worktree with `CANOPY_PORT` (from 4100, ten apart, always the same for a worktree), `CANOPY_NAME` (a name for containers) and `CANOPY_MAIN` (the main checkout, to copy an `.env` from). The dots on the card are green while the app answers.
 
-**To stop it**, choose `Stop the app` in the menu on its card, or *Stop* under *Other options* in its dialog. That ends the app with everything it started, and then runs `stop`. Apps in other worktrees keep running. One that was started outside BranchCanopy can only be stopped here if there is a `stop` command.
+**To stop it**, choose `Stop the app` in the menu on its card (for one in `main`, in the menu beside its name), or *Stop* under *Other options* in its dialog. That ends the app with everything it started, and then runs `stop`. Apps in other worktrees keep running. One that was started outside BranchCanopy can only be stopped here if there is a `stop` command.
 
 It runs in a tab named “Dev stack”. Closing that tab, or Ctrl+C in it, stops it too. The `×` on any tab of the chat island ends what runs in it before the tab closes. Closing the dialog leaves it running.
 

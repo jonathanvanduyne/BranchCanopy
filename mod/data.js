@@ -159,6 +159,9 @@ export function isDefault(w) {
 /** A repository's main checkout while it is on the default branch: worktrees are made from it, and nobody works in it. So it has no card. On another branch it
  * is work like any other. */
 export const isHome = w => Boolean(w?.main) && isDefault(w);
+/** What a worktree is called: its branch. In a main checkout with its repository, when there are several. */
+export const titleOf = w =>
+  w.main && (kept.local.get()?.repos ?? []).length > 1 ? `${w.repo.split("/").pop()} ${w.branch ?? ""}` : (w.branch ?? "detached HEAD");
 /** What is open on a branch with these tickets, and with the ones of its pull request: see `openIn`. */
 export const openOn = (pr, own, t) =>
   openIn(

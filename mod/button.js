@@ -17,13 +17,16 @@ const KINDS = {
   hold: () => [INK.holdFill, INK.hold, INK.holdLine, INK.holdOver],
   soft: (t, color, ground) => [color + TINT.soft, legible(color, t, color + TINT.medium, { ground }), color + TINT.line, color + TINT.medium],
 };
-/** [height, space beside the words, corners, text] of each size: in a dialog's last row, within a list or a form, and in the header. */
+/** [height, space beside the words, corners, text] of each size: in a dialog's last row, within a list or a form, in the header, and
+ * inside something in the header. */
 const SIZES = {
   control: [HEIGHT.control, SPACE.button, ROUND.control, TEXT.control],
   compact: [HEIGHT.compact, SPACE.wide, ROUND.control, TEXT.body],
   header: [HEIGHT.field, SPACE.roomy, ROUND.card, TEXT.body],
+  inset: [HEIGHT.small, SPACE.normal, ROUND.item, TEXT.small],
 };
-/** A button with words. `on`: false while it can't be used: then it is grey, and `tip` says why. `mark`: an icon before the words, `after`: one behind them.
+/** A button with words, or with only its `mark` where there is no room for them (`words`: null). `on`: false while it can't
+ * be used: then it is grey, and `tip` says why. `mark`: an icon before the words, `after`: one behind them.
  * `ground`: what a `soft` one lies on, if that isn't a dialog or an island.
  *  Under the pointer its outline gets the color of its words: fading it would make them harder to read. */
 export function button(
@@ -55,7 +58,7 @@ export function button(
     .when(Boolean(tip), el => el.tooltip(tip))
     .when(busy, el => el.child(icon("spinner", ICON.small, ink).spin(900)))
     .when(Boolean(mark) && !busy, el => el.child(icon(mark, ICON.small, ink)))
-    .child(words)
+    .when(Boolean(words), el => el.child(words))
     .when(Boolean(after), el => el.child(icon(after, ICON.mini, ink)));
   return on
     ? press(
