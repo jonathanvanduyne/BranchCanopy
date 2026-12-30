@@ -94,7 +94,7 @@ Click one to go there. A repository's main checkout has none while it is on the 
 On a card are the ends of its sticky notes, if it has any, and three dots for everything else:
 
 - **Open its ticket** or **its pull request** in the browser
-- **Run the app** and **run the tests**
+- **Run the app** or stop it, and **run the tests**
 - **Write a sticky note**, or see those that are there
 - **Move to On hold**: clears its card away until you need it again
 
@@ -196,7 +196,7 @@ A ticket belongs to a worktree by its branch name: the key for Jira, the number 
 
 ### Removing a worktree
 
-The `×` on a card first shows what would go and what stays. Uncommitted files need a tick of their own, a branch with commits the remote doesn't have is kept, and nothing on the remote changes. On a repository's main checkout, it switches back to the default branch and stashes uncommitted files as `canopy: <branch>`.
+The `×` on a card first shows what would go and what stays. Uncommitted files need a tick of their own, a branch with commits the remote doesn't have is kept, and nothing on the remote changes. When the local branch could go too, you pick that first, under *Decide*. On a repository's main checkout, it switches back to the default branch and stashes uncommitted files as `canopy: <branch>`.
 
 ### Dev stacks
 
@@ -215,11 +215,13 @@ Every worktree can run the app on a port of its own, so you can compare two bran
 
 Only `start` is needed. `setup` runs once per worktree. The commands run in the worktree with `CANOPY_PORT` (from 4100, ten apart, always the same for a worktree), `CANOPY_NAME` (a name for containers) and `CANOPY_MAIN` (the main checkout, to copy an `.env` from). The dots on the card are green while the app answers.
 
-It runs in a tab named “Dev stack”. Ctrl+C there, or closing the tab, ends it and then runs `stop`. The `×` on any tab of the chat island ends what runs in it before the tab closes. Closing the dialog leaves it running.
+**To stop it**, choose `Stop the app` in the menu on its card, or *Stop* under *Other options* in its dialog. That ends the app with everything it started, and then runs `stop`. Apps in other worktrees keep running. One that was started outside BranchCanopy can only be stopped here if there is a `stop` command.
+
+It runs in a tab named “Dev stack”. Closing that tab, or Ctrl+C in it, stops it too. The `×` on any tab of the chat island ends what runs in it before the tab closes. Closing the dialog leaves it running.
 
 If an app can only use one port, give that as the `url`. Then one worktree at a time can run it, and the others show that the address is taken.
 
-When you close the tab, BranchCanopy presses Ctrl+C in it and waits for `stop`. On Windows the commands run in Git Bash, so the same ones work for everybody on a project. If Herdr itself is ended by force there, `stop` doesn't run: use *Stop* on the card afterwards.
+When you close the tab, BranchCanopy presses Ctrl+C in it and waits for `stop`. On Windows the commands run in Git Bash, so the same ones work for everybody on a project. If Herdr itself is ended by force there, `stop` doesn't run: choose *Stop* in its dialog afterwards.
 
 ## Settings
 

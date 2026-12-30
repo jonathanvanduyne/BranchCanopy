@@ -175,10 +175,13 @@ export function openWorktree(w) {
   if (startJob({ kind: "open", path: w.path, name, argv: argv() })) openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 440, height: 248, props: { part: "progress" } });
 }
 export const openNotes = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 1, height: 1, props: { part: "notes", path: w.path } });
-export const removeWorktree = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 500, height: 720, props: { part: "remove", repo: w.repo, path: w.path } });
+export const removeWorktree = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 560, height: 720, props: { part: "remove", repo: w.repo, path: w.path } });
 
 /** What is known about a worktree's dev stack (stack.py), or null when it can't have one. */
-export const stackOf = w => shared("canopy.stacks")?.stacks?.[w?.path] ?? null;
+export function stackOf(w) {
+  const s = shared("canopy.stacks")?.stacks?.[w?.path];
+  return s ? { ...s, stopping: Boolean(shared("canopy.stops")?.[w.path]?.busy) } : null;
+}
 export const openStack = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 520, height: 640, props: { part: "stack", path: w.path } });
 
 /** What the last run of a worktree's tests came to, or null: see testing.py. */

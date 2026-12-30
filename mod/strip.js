@@ -16,7 +16,7 @@ import { noteRoom, noteTabs } from "./notes.js";
 import { legible } from "./palette.js";
 import { Requests } from "./past.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
-import { stackTool } from "./stack.js";
+import { stackTool, stopAndTell, stopOf } from "./stack.js";
 import { ticketMinutes } from "./start.js";
 import { testTool } from "./tests.js";
 import { theme } from "./theme.js";
@@ -51,6 +51,8 @@ export class Strip {
     if (!checking()) this.testsAre();
     cx.timer.every(500, cx => this.tests(cx));
     cx.timer.every(60, cx => this.menus(cx));
+    setShared("canopy.stops", {}); this.stopAsked = shared("canopy.stopAsk")?.at;
+    cx.timer.every(200, cx => this.stop(cx));
     this.was = new Map();
     this.requests = new Requests();
     cx.timer.every(1000, () => { this.chats(); this.requests.look(); });
@@ -173,6 +175,15 @@ export class Strip {
     if (!due) return;
     this.testSeen = { ...(this.testSeen ?? {}), [due.path]: due.stamp };
     cx.spawn(async cx => { await this.testsAre(due.path); cx.notify(); });
+  }
+
+  /** Stops the app that somebody asked to stop. What goes wrong shows in its dialog, and is told where that may be closed. */
+  stop(cx) {
+    const asked = shared("canopy.stopAsk"), w = worktrees().find(w => w.path === asked?.path);
+    if (!asked || asked.at === this.stopAsked) return;
+    this.stopAsked = asked.at;
+    if (!w || stopOf(w)?.busy) return;
+    cx.spawn(async cx => { await stopAndTell(w, ms => cx.sleep(ms)); cx.notify(); });
   }
 
   /** Tells you when a chat is finished or asks something, unless you are looking at it. A state counts once it held for two seconds. */
@@ -299,7 +310,7 @@ export class Strip {
     const what = about(w), told = hint(what), t = theme(), tone = told ? t[told[0]] : color, open = this.menuOf === w.path, glide = { duration: 280, easing: "ease-in-out" };
     return press(h_flex().id(`menu-${w.path}`).relative().flex_none().w(26).h(17).items_center().justify_center().rounded(ROUND.item).when(Boolean(told) || open, el => el.bg(tone + TINT.soft)).hover(s => s.bg(tone + TINT.strong)).tooltip([...(told ? [told[1]] : []), "Everything else for this worktree"].join("\n")),
       (_e, cx) => { cx.stop_propagation(); this.menuOf = w.path; openMenu(w, x); })
-      .children(what.tests?.running ? [icon("spinner", 11, tone).spin(900)]
+      .children(what.tests?.running || what.stopping ? [icon("spinner", 11, tone).spin(900)]
         : pieces(open).map(([left, top], i) => div().id(`dot-${w.path}-${i}`).absolute().left(left).top(top).w(DOT).h(DOT).rounded(circle(DOT)).bg(tone).transition("left", glide).transition("top", glide)));
   }
   /** Notices that the menu is gone, however it was closed: it says that it is there as long as it is. */
