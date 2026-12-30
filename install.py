@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Copies BranchCanopy into the Herdr app's folder and shows it. Run it again to update; your settings there are never touched. Python 3.9 stdlib only."""
+import argparse
 import hashlib
 import json
 import os
@@ -110,7 +111,7 @@ def install(app):
     for file in ("theme.json", "theme.light.json", "theme.dark.json"):  # the ones to choose from in the settings
         files[file] = (HERE / file).read_bytes()
     put_all(mod, files)
-    put(app / "themes" / "proton.json", (HERE / "theme.json").read_bytes())
+    put(app / "themes" / "branchcanopy.json", (HERE / "theme.json").read_bytes())  # the one that is on: mod/data.js keeps your choice in it
     rename_layout(app / "layouts")
     shown = app / "layouts" / f"{LAYOUT}.json"
     put(shown.with_suffix(".svg"), (HERE / "layout.svg").read_bytes())  # the picture first: the layout names it
@@ -128,9 +129,12 @@ def show():
         return False
 
 
-def main():
+def main(args=None):
+    asked = argparse.ArgumentParser(description="Installs or updates BranchCanopy in the Herdr app, and shows it there.")
+    asked.add_argument("--no-switch", action="store_true", help="leave an open Herdr window on the layout it shows")
+    switch = not asked.parse_args(args).no_switch
     install(app_home())
-    print("Installed. BranchCanopy: many branches under one roof. It is open in Herdr, and asks for your repositories and sign-ins there." if show()
+    print("Installed. BranchCanopy: many branches under one roof. It is open in Herdr, and asks for your repositories and sign-ins there." if switch and show()
           else f'Installed. In the Herdr app, choose the layout "{LAYOUT}".')
     lacks = system.lacking()
     if lacks:

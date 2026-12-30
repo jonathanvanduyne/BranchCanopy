@@ -35,7 +35,7 @@ class Install(unittest.TestCase):
         self.assertEqual([f.read_text() for f in mod.glob("main.js.changed-*")], ["old"])
         self.assertEqual({n for n, at in first.items() if (mod / n).stat().st_mtime_ns != at} - {"main.js", "__pycache__"}, set())
         self.assertEqual((self.app / "canopy.json").read_text(), '{"repos": ["mine"]}')
-        self.assertTrue((self.app / "themes" / "proton.json").is_file() and (self.app / "mods" / "canopy" / "theme.json").is_file())
+        self.assertTrue((self.app / "themes" / "branchcanopy.json").is_file() and (self.app / "mods" / "canopy" / "theme.json").is_file())
         where = "import importlib.util, sys; print(importlib.util.cache_from_source(sys.argv[1]))"  # Apple's Python keeps compiled files in a folder of its own
         compiled = subprocess.run([install.system.python(), "-X", "utf8", "-c", where, str(mod / "system.py")], capture_output=True, encoding="utf-8").stdout.strip()
         self.assertTrue(os.path.isfile(compiled), compiled)
@@ -82,6 +82,20 @@ class Install(unittest.TestCase):
         layout = json.loads((self.app / "layouts" / "BranchCanopy.json").read_text(encoding="utf-8"))
         self.assertEqual((self.app / layout["preview"]).read_bytes(), (HERE / "layout.svg").read_bytes())
 
+    def test_a_theme_of_somebody_elses_stays_as_it_is(self):
+        theirs = self.app / "themes" / "proton.json"
+        theirs.parent.mkdir(parents=True)
+        theirs.write_text('{"background": "#000000"}')
+        install.install(self.app)
+        self.assertEqual(theirs.read_text(), '{"background": "#000000"}')
+
+    def test_the_layout_the_installer_and_the_window_mean_the_same_theme_file(self):
+        self.app.mkdir()
+        install.install(self.app)
+        file = f"themes/{json.loads((HERE / 'layout.json').read_text(encoding='utf-8'))['theme']}.json"
+        self.assertEqual((self.app / file).read_bytes(), (HERE / "theme.json").read_bytes())
+        self.assertIn(f"${{appHome()}}/{file}`", (HERE / "mod" / "data.js").read_text(encoding="utf-8"))
+
     def test_an_update_keeps_the_order_and_the_sizes_of_the_islands(self):
         file, ids = self.app / "layouts" / "BranchCanopy.json", lambda node: [c["id"] for c in node["children"]]
         self.assertEqual(install.as_arranged(b"{}", file), b"{}")  # the first time
@@ -121,6 +135,31 @@ class Install(unittest.TestCase):
         r = subprocess.run([python, "-X", "utf8", str(mod / "status.py"), "local", str(self.app / "canopy.json"), str(self.app / "canopy-data")], capture_output=True, text=True)
         self.assertEqual(json.loads(r.stdout or "null"), {"repos": []}, r.stderr)
         self.assertEqual(subprocess.run([sh, "-c", "echo yes"], capture_output=True, text=True).stdout.strip(), "yes")
+
+    def main(self, *args):
+        """What it prints, and whether it switched the window."""
+        self.app.mkdir(exist_ok=True)
+        with mock.patch.object(install, "app_home", return_value=self.app), mock.patch.object(install, "show", return_value=True) as show, mock.patch("sys.stdout", io.StringIO()) as out:
+            install.main(args)
+        return out.getvalue(), show.called
+
+    def test_an_open_window_switches_unless_you_say_no(self):
+        said, switched = self.main()
+        self.assertTrue(switched and "It is open in Herdr" in said, said)
+        said, switched = self.main("--no-switch")
+        self.assertFalse(switched)
+        self.assertIn('choose the layout "BranchCanopy"', said)
+
+    def test_an_option_it_does_not_know_installs_nothing(self):
+        with mock.patch("sys.stderr", io.StringIO()) as said, self.assertRaises(SystemExit):
+            self.main("--no-swich")
+        self.assertIn("--no-swich", said.getvalue())
+        self.assertEqual(list(self.app.iterdir()), [])
+
+    @unittest.skipIf(install.system.WINDOWS, "Windows runs install.py itself")
+    def test_install_sh_passes_its_options_on(self):
+        r = subprocess.run(["sh", str(HERE / "install.sh"), "--help"], capture_output=True, encoding="utf-8")
+        self.assertIn("--no-switch", r.stdout, r.stderr)
 
     @unittest.skipUnless(os.environ.get("CANOPY_HERDR"), "needs the Herdr app: its path in CANOPY_HERDR")
     def test_herdr_can_load_it(self):

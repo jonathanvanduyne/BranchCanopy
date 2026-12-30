@@ -1,2 +1,2 @@
-<!-- arrow-left-right, from Lucide (ISC): see THIRD-PARTY.md -->
-<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3 4 7l4 4" /><path d="M4 7h16" /><path d="m16 21 4-4-4-4" /><path d="M20 17H4" /></svg>
+<!-- Swap the columns: the same on both sides of its middle, so that it looks centered in the gap, and solid, to stay sharp at 10 pixels -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 20 20" fill="currentColor"><path d="M0 10 7 3v5h6V3l7 7-7 7v-5H7v5z" /></svg>
