@@ -360,7 +360,7 @@ export const newWorktree = (repo, branch) =>
     kind: "dialog",
     modal: true,
     width: 540,
-    height: branch ? 388 : tracker() === "none" ? 392 : 520,
+    height: branch ? 388 : tracker() === "none" ? 392 : 540,
     props: { part: "new", repo, ...(branch ? { branch } : {}) },
   });
 

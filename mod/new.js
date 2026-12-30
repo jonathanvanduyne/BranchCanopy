@@ -100,7 +100,7 @@ export class New {
     if (!this.name.value().trim())
       return this.mine ? "Pick a ticket to begin. The branch gets its name from it." : "Say what you want to do to begin. The first line names the branch.";
     const { chosen } = this.based;
-    return `You get a branch and a folder of its own${prefers("push_new") ? ", and the branch is pushed" : ". The branch stays on this computer until you publish it"}${chosen ? `. Its pull request goes to ${chosen}` : ""}. Then ${agentName()} reads ${tracker() === "none" ? "the code" : "the ticket"} and proposes a plan. Nothing changes before you agree.`;
+    return `You get a branch and a folder of its own${prefers("push_new") ? ", and the branch is pushed" : ". The branch stays on this computer until you publish it"}${chosen ? `. Its pull request goes to ${chosen}` : ""}. Then ${agentName()} reads ${tracker() === "none" ? "the code" : "the ticket"} and proposes a plan. No code changes before you agree.`;
   }
 
   /** Looks the pasted ticket up, and names the branch after it unless you already did. */
