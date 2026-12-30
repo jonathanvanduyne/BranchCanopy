@@ -4,12 +4,30 @@ import { testState } from "./todo.js";
 
 /** [{id, icon, tone, title, about, url}], in their order. `tone`: a theme color, "hold", or null for the worktree's own. `on`: the ones you want, from the
  * settings; to put it on hold is always there.
+ *  `home`: is it a main checkout. You can go there, and it has no card to put on hold. `doing`: what goes on in it, in words. `others`: the other main
+ * checkouts where something does, [{path, title, doing}]. A row with `other` shows the menu of that one.
  *  `notes`: the first line of each sticky note, or null when you don't use them.
  *  `stack`: [words, tone] of its dev stack, or null when it can't have one. `stoppable`: does it run, and isn't it stopping already. `tickets`: [[key, ticket
  * or null]]. */
-export function choices({ on, tickets = [], pr, stack, stoppable = false, tests, stamp, notes = null, tracker, host, ticketUrl = () => null }) {
+export function choices({
+  home = false,
+  doing = [],
+  others = [],
+  on,
+  tickets = [],
+  pr,
+  stack,
+  stoppable = false,
+  tests,
+  stamp,
+  notes = null,
+  tracker,
+  host,
+  ticketUrl = () => null,
+}) {
   const out = [],
     has = id => on.includes(id);
+  if (home) out.push({ id: "go", icon: "folder", tone: null, title: "Go to its folder", about: told(doing) || "In a plain terminal, without an AI tool" });
   if (has("ticket"))
     for (const [key, k] of tickets)
       out.push({
@@ -56,9 +74,13 @@ export function choices({ on, tickets = [], pr, stack, stoppable = false, tests,
       title: notes.length ? `See ${notes.length === 1 ? "the sticky note" : `the ${notes.length} sticky notes`}` : "Write a sticky note",
       about: notes.find(Boolean) ?? "It hangs on the card until it's done",
     });
-  out.push({ id: "hold", icon: "mods/canopy/hand.svg", tone: "hold", title: "Move to On hold", about: "Clears its card away for now" });
+  for (const o of others) out.push({ id: `other-${o.path}`, icon: "git-branch", tone: null, title: o.title, about: told(o.doing), other: o.path });
+  if (!home) out.push({ id: "hold", icon: "mods/canopy/hand.svg", tone: "hold", title: "Move to On hold", about: "Clears its card away for now" });
   return out;
 }
+
+/** What goes on, as one line that starts with a capital letter. */
+const told = doing => doing.join(", ").replace(/^./, c => c.toUpperCase());
 
 /** What the dots on a card tell before you open them: [theme color, words], the most pressing first, or null. */
 export function hint({ on, stack, tests, stamp }) {

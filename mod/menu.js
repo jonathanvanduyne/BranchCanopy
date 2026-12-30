@@ -1,4 +1,5 @@
-// The menu behind the three dots on a card. It drops out from under the header, right below its card, like the drawer with the notes.
+// The menu behind the three dots on a card, or on the origin for a main checkout. It drops out from under the header, right below them, like the drawer with
+// the notes.
 // By mouse, or with the arrows and Enter, or by the number of a row.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -10,6 +11,7 @@ import {
   colorOf,
   hold,
   hostName,
+  isHome,
   openNotes,
   openStack,
   openTests,
@@ -21,10 +23,12 @@ import {
   testsOf,
   ticketOf,
   ticketUrl,
+  titleOf,
   trackerName,
   worktrees,
   zoomed,
 } from "./data.js";
+import { busyHomes, goHome, stirring } from "./home.js";
 import { kept } from "./kept.js";
 import { noteLines } from "./notes.js";
 import { legible } from "./palette.js";
@@ -39,18 +43,27 @@ const HEADER = 49 /* layout.json's strip */,
   SPARE = 24; /* of the menu, always behind the header: its spring may swing past */
 const OUT = 160; // how long it takes to go
 
-/** What a worktree's menu is made from. */
+/** What a worktree's menu is made from. Nobody works in a main checkout, so its menu is only about what goes on there, and leads to the other ones. */
 export function about(w) {
+  const s = stackOf(w),
+    app = { stack: s && stackState(s, stackTab(w)), stoppable: Boolean(s?.running && !s.stopping), stopping: Boolean(s?.stopping) };
+  if (isHome(w)) {
+    const others = busyHomes().filter(o => o.path !== w.path);
+    return {
+      ...app,
+      home: true,
+      on: s?.running ? ["stack"] : [],
+      doing: stirring(w),
+      others: others.map(o => ({ path: o.path, title: titleOf(o), doing: stirring(o) })),
+    };
+  }
   const pr = prOf(w),
-    s = stackOf(w),
     keys = [...new Set([...(w.tickets ?? []), ...(pr?.tickets ?? [])])];
   return {
     on: prefers("card_icons"),
     tickets: keys.map(k => [k, ticketOf(k)]),
     pr,
-    stack: s && stackState(s, stackTab(w)),
-    stoppable: Boolean(s?.running && !s.stopping),
-    stopping: Boolean(s?.stopping),
+    ...app,
     tests: testsOf(w),
     stamp: w.stamp,
     notes: noteLines(w),
@@ -69,11 +82,8 @@ export class Menu {
     this.shown = checking() ? 99 : 0;
     if (checking()) return;
     this.handle.focus();
-    const here = () => {
-      if (!this.leaving) kept.menu.set({ path: this.path, at: Date.now() });
-    };
-    here();
-    cx.timer.every(700, here); // for the dots on its card
+    this.tell();
+    cx.timer.every(700, () => this.tell());
     cx.timer.after(20, cx => {
       this.down = true;
       cx.notify();
@@ -83,6 +93,10 @@ export class Menu {
         this.shown = i;
         cx.notify();
       }); // one row after the other
+  }
+  /** Says that it is open, for the dots on its card. */
+  tell() {
+    if (!this.leaving) kept.menu.set({ path: this.path, at: Date.now() });
   }
   get w() {
     return worktrees().find(w => w.path === this.path);
@@ -106,6 +120,13 @@ export class Menu {
   pick(row, cx) {
     const w = this.w;
     if (!w || !row) return;
+    if (row.other) {
+      this.path = row.other;
+      this.at = -1;
+      this.tell();
+      return cx.notify();
+    }
+    if (row.id === "go") return this.close(cx, () => goHome(w));
     if (row.id === "stack") return this.close(cx, () => openStack(w));
     if (row.id === "stop") askStop(w);
     if (row.id === "notes") return this.close(cx, () => openNotes(w));
@@ -185,7 +206,7 @@ export class Menu {
     const t = theme(),
       w = this.w,
       rows = this.rows,
-      color = w ? colorOf(w) : t.border,
+      color = !w ? t.border : isHome(w) ? t.positive /* like the line that starts there */ : colorOf(w),
       height = SPARE + 34 + rows.length * (ROW + 2) + 8;
     const left = Math.max(8, Math.min(props()?.x ?? 8, (this.wide ?? 1e6) - WIDTH - 8));
     return div()
@@ -254,7 +275,7 @@ export class Menu {
                       .text_size(TEXT.body)
                       .font_semibold()
                       .text_color(color)
-                      .child(w?.branch ?? "This worktree is gone"),
+                      .child(w ? titleOf(w) : "This worktree is gone"),
                   ),
               )
               .children(rows.map((r, i) => this.row(r, i, color, t))),
