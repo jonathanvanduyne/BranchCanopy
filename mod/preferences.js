@@ -316,6 +316,7 @@ function codeSize(dialog, t) {
 export const lookTab = (dialog, t) => [
   colors(dialog, t),
   group("Worktree cards", "What you want in the menu behind the three dots", t, cards(dialog, t)),
+  group("New worktrees", "", t, setting(dialog, "push_new", "Push the new branch right away", "Off, it stays on this computer until you publish it", t)),
   group(
     "Window",
     "",
