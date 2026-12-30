@@ -2,7 +2,7 @@
   "id": "root",
   "type": "column",
   "preview": "layouts/BranchCanopy.svg",
-  "theme": "proton",
+  "theme": "branchcanopy",
   "titlebar": "none",
   "traffic_lights": [
     14,

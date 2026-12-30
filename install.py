@@ -84,7 +84,7 @@ def install(app):
     put(mod / "runtime.js", f"// Written by install.py: the Python and the shell that run BranchCanopy's helpers.\nexport const PYTHON = {json.dumps(python)}, SH = {json.dumps(sh)};\n".encode())
     for file in ("theme.json", "theme.light.json", "theme.dark.json"):  # the ones to choose from in the settings
         put(mod / file, (HERE / file).read_bytes())
-    put(app / "themes" / "proton.json", (HERE / "theme.json").read_bytes())
+    put(app / "themes" / "branchcanopy.json", (HERE / "theme.json").read_bytes())  # the one that is on: mod/data.js keeps your choice in it
     rename_layout(app / "layouts")
     shown = app / "layouts" / f"{LAYOUT}.json"
     put(shown.with_suffix(".svg"), (HERE / "layout.svg").read_bytes())  # the picture first: the layout names it

@@ -122,7 +122,7 @@ export function assignColors(all) {
 /** Writes the theme from the settings, in the colors of your palette if you chose one. Herdr takes it over by itself. An update brings BranchCanopy's own
  * back, so this runs at every start. */
 export async function keepTheme(settings) {
-  const file = `${appHome()}/themes/proton.json`,
+  const file = `${appHome()}/themes/branchcanopy.json`,
     [base, now] = await Promise.all([readTextFile(`${HERE()}/${themeOf(settings).file}`), readTextFile(file)]);
   if (base === null) return;
   const accent = settings?.palette?.accent,

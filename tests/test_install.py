@@ -32,7 +32,7 @@ class Install(unittest.TestCase):
         self.assertEqual((mod / "main.js").read_bytes(), (HERE / "mod" / "main.js").read_bytes())
         self.assertEqual({n for n, at in first.items() if (mod / n).stat().st_mtime_ns != at} - {"main.js", "__pycache__"}, set())
         self.assertEqual((self.app / "canopy.json").read_text(), '{"repos": ["mine"]}')
-        self.assertTrue((self.app / "themes" / "proton.json").is_file() and (self.app / "mods" / "canopy" / "theme.json").is_file())
+        self.assertTrue((self.app / "themes" / "branchcanopy.json").is_file() and (self.app / "mods" / "canopy" / "theme.json").is_file())
         where = "import importlib.util, sys; print(importlib.util.cache_from_source(sys.argv[1]))"  # Apple's Python keeps compiled files in a folder of its own
         compiled = subprocess.run([install.system.python(), "-X", "utf8", "-c", where, str(mod / "system.py")], capture_output=True, encoding="utf-8").stdout.strip()
         self.assertTrue(os.path.isfile(compiled), compiled)
@@ -42,6 +42,20 @@ class Install(unittest.TestCase):
         install.install(self.app)
         layout = json.loads((self.app / "layouts" / "BranchCanopy.json").read_text(encoding="utf-8"))
         self.assertEqual((self.app / layout["preview"]).read_bytes(), (HERE / "layout.svg").read_bytes())
+
+    def test_a_theme_of_somebody_elses_stays_as_it_is(self):
+        theirs = self.app / "themes" / "proton.json"
+        theirs.parent.mkdir(parents=True)
+        theirs.write_text('{"background": "#000000"}')
+        install.install(self.app)
+        self.assertEqual(theirs.read_text(), '{"background": "#000000"}')
+
+    def test_the_layout_the_installer_and_the_window_mean_the_same_theme_file(self):
+        self.app.mkdir()
+        install.install(self.app)
+        file = f"themes/{json.loads((HERE / 'layout.json').read_text(encoding='utf-8'))['theme']}.json"
+        self.assertEqual((self.app / file).read_bytes(), (HERE / "theme.json").read_bytes())
+        self.assertIn(f"${{appHome()}}/{file}`", (HERE / "mod" / "data.js").read_text(encoding="utf-8"))
 
     def test_an_update_keeps_the_order_and_the_sizes_of_the_islands(self):
         file, ids = self.app / "layouts" / "BranchCanopy.json", lambda node: [c["id"] for c in node["children"]]
