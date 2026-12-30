@@ -131,7 +131,7 @@ The arrows and `Enter` work in that menu, and so do the numbers. What is in it i
 | A red number | both, added up. A comment that waits for your reply counts once |
 | A red dot | the AI tool asks you something |
 | `Your turn` | the AI tool is finished. It stays until you reply in that chat, or click the mark |
-| `+4` | four more cards that don't fit. A click lists them. It is red while one of them waits for you |
+| `4 more` | four cards that don't fit. A click lists them. It is red while one of them waits for you |
 | Green dots | this worktree's app is running |
 | Red dots | its last tests failed |
 | A dashed card | your open pull request without a worktree here. A click checks it out |
