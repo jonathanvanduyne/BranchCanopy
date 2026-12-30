@@ -11,7 +11,8 @@ import { kept } from "./kept.js";
 import { HEIGHT, ICON, ROUND } from "./sizes.js";
 import { theme } from "./theme.js";
 
-const LINE = 2;
+const LINE = 2,
+  WIDE = 10; // the line, and the gap that it is in the middle of. The icon is as wide as the gap: a pixel more or less would put it beside the middle
 /** The drag of a line or a corner. `axes`: what it resizes. The mouse is followed all over the window until its button is up. */
 export class Drag {
   constructor(axes) {
@@ -89,7 +90,19 @@ export class Seam {
     // The one between the columns is as high as both rows together.
     return this.drag
       .hold(tall ? root.cursor_col_resize().on_size_change(size => remember(kept.high, size.height)) : root.cursor_row_resize())
-      .child(tall ? line.top(0).bottom(0).left(4).w(LINE) : line.left(0).right(0).top(4).h(LINE))
+      .child(
+        tall
+          ? line
+              .top(0)
+              .bottom(0)
+              .left((WIDE - LINE) / 2)
+              .w(LINE)
+          : line
+              .left(0)
+              .right(0)
+              .top((WIDE - LINE) / 2)
+              .h(LINE),
+      )
       .child(
         h_flex()
           .absolute()
@@ -101,8 +114,8 @@ export class Seam {
               h_flex()
                 .id(`turn-${side}`)
                 .flex_none()
-                .w(tall ? 10 : HEIGHT.small)
-                .h(tall ? HEIGHT.small : 10)
+                .w(tall ? WIDE : HEIGHT.small)
+                .h(tall ? HEIGHT.small : WIDE)
                 .items_center()
                 .justify_center()
                 .rounded(ROUND.hair)
@@ -113,7 +126,7 @@ export class Seam {
                   this.near = over;
                   cx.notify();
                 })
-                .when(shown, el => el.child(icon(mark, ICON.mini, this.near ? t.foreground : t.dim))),
+                .when(shown, el => el.child(icon(mark, WIDE, this.near ? t.foreground : t.dim))),
               () => turn(side),
             ),
           ),

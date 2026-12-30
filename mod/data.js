@@ -122,7 +122,7 @@ export function assignColors(all) {
 /** Writes the theme from the settings, in the colors of your palette if you chose one. Herdr takes it over by itself. An update brings BranchCanopy's own
  * back, so this runs at every start. */
 export async function keepTheme(settings) {
-  const file = `${appHome()}/themes/proton.json`,
+  const file = `${appHome()}/themes/branchcanopy.json`,
     [base, now] = await Promise.all([readTextFile(`${HERE()}/${themeOf(settings).file}`), readTextFile(file)]);
   if (base === null) return;
   const accent = settings?.palette?.accent,
@@ -159,6 +159,9 @@ export function isDefault(w) {
 /** A repository's main checkout while it is on the default branch: worktrees are made from it, and nobody works in it. So it has no card. On another branch it
  * is work like any other. */
 export const isHome = w => Boolean(w?.main) && isDefault(w);
+/** What a worktree is called: its branch. In a main checkout with its repository, when there are several. */
+export const titleOf = w =>
+  w.main && (kept.local.get()?.repos ?? []).length > 1 ? `${w.repo.split("/").pop()} ${w.branch ?? ""}` : (w.branch ?? "detached HEAD");
 /** What is open on a branch with these tickets, and with the ones of its pull request: see `openIn`. */
 export const openOn = (pr, own, t) =>
   openIn(

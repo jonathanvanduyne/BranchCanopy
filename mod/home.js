@@ -20,9 +20,12 @@ export function goHome(w) {
   if (space) run("space.select", { id: space.id });
   else run("space.new", { name: `${w.repo.split("/").pop()} ${w.branch}`, folder: w.path, focus: true });
 }
-/** What goes on in a main checkout, which has no card to show it: [words], or an empty list. */
-export function stirring(w) {
-  const app = stackOf(w)?.running,
-    asks = spaceOf(w)?.status === "blocked";
-  return [w.dirty > 0 && many(w.dirty, "uncommitted file"), app && "its app is running", asks && `${agentName()} is asking you something`].filter(Boolean);
-}
+/** Does the AI tool wait for you there? */
+export const asks = w => spaceOf(w)?.status === "blocked";
+/** What goes on in a main checkout, which has no card to show it, in words, or an empty list. */
+export const stirring = w =>
+  [w.dirty > 0 && many(w.dirty, "uncommitted file"), stackOf(w)?.running && "its app is running", asks(w) && `${agentName()} is asking you something`].filter(
+    Boolean,
+  );
+/** The main checkouts in which something goes on. */
+export const busyHomes = (all = worktrees()) => all.filter(w => isHome(w) && stirring(w).length);

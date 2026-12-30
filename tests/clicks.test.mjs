@@ -80,6 +80,37 @@ test("a skill unfolds, and hiding it is saved", async () => {
   assert.deepEqual(kept.config.get().skills_hidden, ["/tidy"]);
   assert.deepEqual(saved, [["skills_hidden", '["/tidy"]']]);
 });
+test("the skills can be read again, and stay when that fails", async t => {
+  const spawn = cx.spawn,
+    started = [];
+  cx.spawn = fn => {
+    started.push(fn(cx));
+  };
+  t.after(() => {
+    cx.spawn = spawn;
+  });
+  const s = part({ part: "skills", path: A.path });
+  await Promise.all(started); // it reads them when it opens too
+  const refresh = async answer => {
+    state.exec = async (_program, args) => answer(args.includes("more"));
+    click(s, "skills-refresh");
+    assert.ok(s.looking);
+    await Promise.all(started);
+    assert.ok(!s.looking);
+    return s.render(cx).html();
+  };
+  const found = (name, origin) => ({ code: 0, stdout: JSON.stringify([{ name, say: `/${name}`, about: "", origin, file: null }]), stderr: "" });
+  assert.match(await refresh(more => (more ? found("kit:draw", "more") : found("sweep", "repo"))), /sweep[^]*kit:draw/);
+  const html = await refresh(() => ({ code: 1, stdout: "", stderr: "No answer" }));
+  assert.match(html, /No answer[^]*sweep[^]*kit:draw/);
+  let answer;
+  state.exec = (_program, args) => (args.includes("more") ? new Promise(r => (answer = r)) : Promise.resolve({ code: 1, stdout: "", stderr: "No folder" }));
+  const told = new Promise(r => t.mock.method(cx, "notify", () => s.error && r()));
+  click(s, "skills-refresh");
+  await told; // before the other half has answered
+  assert.match(s.render(cx).html(), /No folder/);
+  answer(found("kit:draw", "more"));
+});
 test("a new worktree can be made once it has a name, and only one at a time", () => {
   const n = part({ part: "new", repo: "/shop" });
   assert.throws(() => click(n, "new-create"), /Nothing to click/);
