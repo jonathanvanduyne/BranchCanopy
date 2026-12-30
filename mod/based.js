@@ -71,7 +71,7 @@ export class Based {
   view(t) {
     const list = this.list;
     return Popover.new("new-base")
-      .anchor("bottom_left")
+      .anchor("bottom_right")
       .open(this.open)
       .on_open_change((open, cx) => {
         this.open = open;

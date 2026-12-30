@@ -39,7 +39,14 @@ export class Again {
     const t = theme(),
       { path, chat } = props() ?? {},
       w = worktrees().find(w => w.path === path),
-      root = backdrop(this, "canopy-again", t);
+      root = backdrop(this, "canopy-again", t).on_key_down((e, cx) => {
+        // the same as its main button; Escape is the backdrop's
+        if (e.key === "enter" && w && chat) this.go(w, true, cx);
+        else if (e.key === "escape") {
+          this.close();
+          cx.stop_propagation();
+        }
+      });
     if (!w || !chat) return root.child(gone("This worktree is gone.", t));
     const look = AGENTS[chat.agent];
     return root.child(
@@ -54,7 +61,7 @@ export class Again {
           tip: "Close, without a chat",
           rows: v_flex()
             .gap(SPACE.wide)
-            .child(div().text_size(TEXT.control).text_color(t.muted).child("You had a chat here:"))
+            .child(div().text_size(TEXT.control).text_color(t.muted).child("Pick up where you left off?"))
             .child(
               h_flex()
                 .px(SPACE.wide)
@@ -66,7 +73,22 @@ export class Again {
                 .border_1()
                 .border_color(t.input)
                 .child(icon(look.icon, 16, look.color))
-                .child(div().flex_1().min_w(0).truncate().text_size(TEXT.lead).font_medium().child(chat.title))
+                .child(
+                  v_flex()
+                    .flex_1()
+                    .min_w(0)
+                    .gap(1)
+                    .child(div().truncate().text_size(TEXT.lead).font_medium().child(chat.title))
+                    .when(Boolean(chat.last) && chat.last !== chat.title, el =>
+                      el.child(
+                        div()
+                          .truncate()
+                          .text_size(TEXT.small)
+                          .text_color(t.muted)
+                          .child(`You last said: ${chat.last.replace(/\s+/g, " ")}`),
+                      ),
+                    ),
+                )
                 .child(
                   div()
                     .flex_none()

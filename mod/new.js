@@ -11,7 +11,7 @@ import { ask, progress } from "./jobs.js";
 import { kept } from "./kept.js";
 import { Mine } from "./assigned.js";
 import { wrong } from "./notice.js";
-import { ROUND, TEXT } from "./sizes.js";
+import { ROUND, SPACE, TEXT } from "./sizes.js";
 import { steps } from "./steps.js";
 import { theme } from "./theme.js";
 
@@ -93,6 +93,14 @@ export class New {
     this.edited = false;
     this.paste.set_value(this.picked.text);
     this.read(cx);
+  }
+
+  /** What the button is going to do, or what it still needs. */
+  get promise() {
+    if (!this.name.value().trim())
+      return this.mine ? "Pick a ticket to begin. The branch gets its name from it." : "Say what you want to do to begin. The first line names the branch.";
+    const { chosen } = this.based;
+    return `You get a branch and a folder of its own${prefers("push_new") ? ", and the branch is pushed" : ". The branch stays on this computer until you publish it"}${chosen ? `. Its pull request goes to ${chosen}` : ""}. Then ${agentName()} reads ${tracker() === "none" ? "the code" : "the ticket"} and proposes a plan. Nothing changes before you agree.`;
   }
 
   /** Looks the pasted ticket up, and names the branch after it unless you already did. */
@@ -287,7 +295,13 @@ export class New {
               ),
             ),
           )
-          .child(labeled(this.mine ? `Or paste a ${ticketWord()}` : ticketWord(), area("new-paste", this.paste, this.pasting, t).h(this.mine ? 76 : 104), t))
+          .child(
+            labeled(
+              this.mine ? `Or paste a ${ticketWord()}, or say what you want to do` : ticketWord(),
+              area("new-paste", this.paste, this.pasting, t).h(this.mine ? 56 : 104),
+              t,
+            ),
+          )
           .child(
             h_flex()
               .flex_none()
@@ -309,21 +323,20 @@ export class New {
                       .text_color(t.foreground)
                       .child(f.title || `Couldn't read its title. Name the branch yourself, ${agentName()} can still open it.`),
                   ),
-              )
-              .when(!this.reading && !f, el => el.child(tracker() === "none" ? "It names the branch" : "Its title names the branch")),
-          )
-          .child(labeled("Branch", field("new-name", this.name, this.naming, t), t))
-          .child(labeled("Starts from", this.based.view(t), t))
-          .child(
-            div()
-              .flex_none()
-              .text_size(TEXT.body)
-              .line_height("18px")
-              .text_color(t.dim)
-              .child(
-                `It ${prefers("push_new") ? "is pushed right away" : "stays on this computer until you publish it"}${this.based.chosen ? `, and its pull request goes to ${this.based.chosen}` : ""}. ${agentName()} then reads ${tracker() === "none" ? "the code" : "the ticket"} and proposes a plan before changing anything.`,
               ),
-          ),
+          )
+          .child(
+            h_flex()
+              .flex_none()
+              .gap(SPACE.roomy)
+              .child(
+                labeled("Branch", field("new-name", this.name, this.naming, t), t)
+                  .flex_1()
+                  .min_w(0),
+              )
+              .child(labeled("Starts from", this.based.view(t), t).w(190)),
+          )
+          .child(div().flex_none().text_size(TEXT.body).line_height("18px").text_color(t.muted).child(this.promise)),
       )
       .when(Boolean(this.branch) && !working, el =>
         el

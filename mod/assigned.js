@@ -48,7 +48,7 @@ export class Mine {
           .text_size(TEXT.small)
           .font_medium()
           .text_color(t.muted)
-          .child(`Assigned to you${open.length ? `, ${open.length} without a worktree` : ""}`),
+          .child(open.length ? "Pick one of your tickets" : "Your tickets"),
       )
       .child(
         v_flex()
