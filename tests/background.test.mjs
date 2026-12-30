@@ -53,7 +53,7 @@ beforeEach(() => {
     "stack.py state": { stacks: {} },
     "testing.py state": {},
   };
-  Object.assign(state, { shared: new Map(), files: {}, spaces: [], agents: [], panes: [], overlays: [], told: [], ran: [] });
+  Object.assign(state, { shared: new Map(), files: {}, spaces: [], agents: [], panes: [], overlays: [], told: [], ran: [], hc: null });
   state.exec = async (_python, args) => {
     const file = args.findIndex(a => /\.py$/.test(a)),
       what = `${args[file].split("/").pop()} ${args[file + 1]}`,
@@ -170,4 +170,60 @@ test("what was asked for before the window opened isn't done now", async () => {
   const window = await open();
   await window.pass(3000);
   assert.deepEqual([times("testing.py run"), times("stack.py stop"), kept.stops.get()], [0, 0, {}]);
+});
+
+/** The window with worktree a open, whose AI tool asks for something with app.py. Returns the answer. */
+async function chatAsks(ask, more = {}) {
+  state.spaces = [{ id: "s1", folder: "/w/a", active: true, tabs: [{ id: "chat", name: "claude" }] }];
+  state.panes = [{ space: "s1", tab: "chat", folder: "/w/a", terminal: "t1" }];
+  Object.assign(answers, more);
+  const window = await open();
+  state.files["/app/canopy-data/app-ask.json"] = JSON.stringify({ id: "1", path: "/w/a", at: now, ...ask });
+  await window.pass(2000);
+  return { window, answer: JSON.parse(state.files["/app/canopy-data/app-answer.json"] ?? "null") };
+}
+const app = more => ({ stacks: { "/w/a": { main: false, set: true, running: false, taken: false, alive: false, url: "http://localhost:4110", ...more } } });
+const opened = () => state.ran.filter(([what]) => what === "tab.new").map(([, spec]) => spec);
+
+test("an app that the chat asks for starts once, in a tab of its worktree, and the chat stays in front", async () => {
+  const { window, answer } = await chatAsks({ what: "start" }, { "stack.py state": app() });
+  assert.deepEqual(answer, { id: "1", busy: true });
+  state.spaces[0].tabs.push({ id: "app", name: "Dev stack" });
+  await window.pass(5000);
+  assert.deepEqual(JSON.parse(state.files["/app/canopy-data/app-answer.json"]), { id: "1" });
+  assert.equal(kept.stackTabs.get()["/w/a"], "app");
+  assert.deepEqual(
+    opened().map(({ space, name, folder, focus }) => [space, name, folder, focus]),
+    [["s1", "Dev stack", "/w/a", false]],
+  );
+});
+test("the chat can't start what already starts, a teammate's app, or one of a worktree that isn't there", async () => {
+  assert.deepEqual((await chatAsks({ what: "start" }, { "stack.py state": app({ alive: true }) })).answer, { id: "1" });
+  assert.match((await chatAsks({ what: "start", path: "/elsewhere" })).answer.error, /doesn't show this worktree/);
+  assert.match((await chatAsks({ what: "constructor" })).answer.error, /doesn't show this worktree/);
+  const theirs = { "status.py remote": { ...answers["status.py remote"], reviews: [{ repo: "/shop", branch: "a", author: "sam" }] } };
+  assert.match((await chatAsks({ what: "start" }, theirs)).answer.error, /teammate's branch/);
+  assert.deepEqual(opened(), []);
+});
+test("a question of the chat that is too old is left alone", async () => {
+  assert.equal((await chatAsks({ what: "start", at: now - 60000 }, { "stack.py state": app() })).answer, null);
+  assert.deepEqual(opened(), []);
+});
+test("the chat hears why its app wasn't stopped, and reads what the app said", async () => {
+  assert.match((await chatAsks({ what: "stop" }, { "stack.py state": app({ running: true }) })).answer.error, /started outside BranchCanopy/);
+  assert.match((await chatAsks({ what: "log" })).answer.error, /no tab of this app/);
+  kept.stackTabs.set({ "/w/a": "chat" });
+  state.hc = async ([what, terminal]) => ({ code: 0, stdout: `${what} ${terminal}\nready\n\n`, stderr: "" });
+  assert.deepEqual((await chatAsks({ what: "log" })).answer, { id: "1", text: "read t1\nready" });
+});
+test("your AI tool is told about the apps once one can start, and again when the settings change", async () => {
+  const window = await open();
+  await window.pass(20000);
+  assert.equal(times("app.py teach"), 0);
+  answers["stack.py state"] = app();
+  await window.pass(20000);
+  assert.equal(times("app.py teach"), 1);
+  state.files["/app/canopy.json"] = JSON.stringify({ repos: ["/shop"], poll_seconds: 60, agent: ["codex"] });
+  await window.pass(20000);
+  assert.equal(times("app.py teach"), 2);
 });
