@@ -38,9 +38,10 @@ It runs on macOS, Linux and Windows. You need the Herdr app (start it once), git
 
 ### Uninstall
 
-1. In the settings (the gear), under `Connections`, click `Sign out` next to each Jira, Confluence or Azure DevOps token you saved: that deletes it from your password store. The same button also signs GitHub, your AI tool or the Azure CLI out for the whole computer, so leave those if you use them elsewhere. Stop dev stacks that still run.
-2. In the Herdr app, choose another layout.
-3. In the Herdr app's folder, `~/.config/herdr-app` on every system (on Windows `%USERPROFILE%\.config\herdr-app`), delete:
+1. Stop dev stacks that still run.
+2. In the settings (the gear), under `Connections`, click `Sign out` next to each Jira, Confluence or Azure DevOps token you saved: that deletes it from your password store. Leave GitHub, your AI tool and the Azure CLI if you use them elsewhere: there, `Sign out` counts for the whole computer.
+3. In the Herdr app, choose another layout.
+4. In the Herdr app's folder, `~/.config/herdr-app` on every system (on Windows `%USERPROFILE%\.config\herdr-app`), delete:
 
 | | |
 |---|---|
