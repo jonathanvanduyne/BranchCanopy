@@ -47,6 +47,9 @@ test("cards that get narrower fill the room, and no more than that", () => {
   assert.ok(Math.min(...got) >= 190 && got[3] > got[2]);
   assert.deepEqual(shares([200, 200], 100), [190, 190], "never less than that: then the row scrolls");
   assert.deepEqual(shares([], 100), []);
+  const own = shares([300, 300, 300, 300], 1000, 1);
+  assert.deepEqual([own[1], sum(own)], [300, 1000], "the card you are in has its whole name");
+  assert.deepEqual(shares([300, 300], 400, 0), [210, 190]);
 });
 test("the button has the number of cards that are hidden, at every width", () => {
   set();

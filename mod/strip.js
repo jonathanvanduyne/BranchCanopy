@@ -91,8 +91,17 @@ export function fitting(cards, room, all, show) {
   return [seen, cards.filter(c => !seen.includes(c))];
 }
 
-/** How wide the cards get in `room`: as they would like to be, or else each less by the same share, but none under LEAST. */
-export function shares(wants, room) {
+/** How wide the cards get in `room`: as they would like to be, or else each less by the same share, but none under LEAST. The one at `mine`, the card you are in, takes
+ * what it wants first. */
+export function shares(wants, room, mine = -1) {
+  if (mine >= 0) {
+    const own = Math.max(LEAST, Math.min(wants[mine], room - (wants.length - 1) * LEAST));
+    const others = shares(
+      wants.filter((_, i) => i !== mine),
+      room - own,
+    );
+    return [...others.slice(0, mine), own, ...others.slice(mine)];
+  }
   const small = new Set();
   for (;;) {
     const rest = wants.filter((_, i) => !small.has(i)),
@@ -551,6 +560,7 @@ export class Strip {
       widths = shares(
         cards.map(c => c.want),
         room - sum(row, c => (c.fixed ?? 0) + GAP) + GAP,
+        cards.findIndex(c => c.path && c.path === show),
       ),
       wide = c => c.fixed ?? widths[cards.indexOf(c)],
       at = n => sum(row.slice(0, n), c => wide(c) + GAP),
