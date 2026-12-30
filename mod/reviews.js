@@ -4,10 +4,11 @@ import { h_flex, v_flex } from "gpui-base";
 import { closeOverlay, props, run } from "herdr";
 import { chip, strongChip } from "./chip.js";
 import { INK, TINT } from "./colors.js";
-import { EYE, HOSTS, ago, hostName, icon, newWorktree, openUrl, openWorktree, press, reviews, spaceOf, worktrees } from "./data.js";
+import { EYE, HOSTS, ago, headOf, hostName, icon, newWorktree, openUrl, openWorktree, press, reviews, spaceOf, worktrees } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
 import { holdKeys } from "./keys.js";
 import { kept } from "./kept.js";
+import { newOf } from "./order.js";
 import { nothing, wrong } from "./notice.js";
 import { legible, over } from "./palette.js";
 import { ROUND, SPACE, TEXT } from "./sizes.js";
@@ -87,6 +88,23 @@ export class Reviews {
           ),
       )
       .when(Boolean(r.yours), el => el.child(strongChip("Assigned to you", t)))
+      .children(
+        r.since
+          ? [
+              press(
+                h_flex()
+                  .id(`review-since-${r.number}`)
+                  .flex_none()
+                  .tooltip(`${newOf(r.since)[1]}\n${r.since.rewritten ? "Opens all of its changes" : "Opens only what changed since then"}`)
+                  .child(chip(r.since.rewritten ? "Rewritten since your review" : newOf(r.since)[1], t.accent, t, under)),
+                (_e, cx) => {
+                  cx.stop_propagation();
+                  openUrl(cx, r.since.url);
+                },
+              ),
+            ]
+          : [],
+      )
       .when(r.draft, el => el.child(chip("Draft", t.muted, t, under)))
       .when(Boolean(checks), el => el.child(chip(checks?.[0] ?? "", t[checks?.[1] ?? "neutral"], t, under)))
       .when(Boolean(w), el => el.child(chip("Checked out", INK.review, t, under)));
@@ -148,7 +166,7 @@ export class Reviews {
               list.map(r =>
                 this.row(
                   r,
-                  all.find(w => w.repo === r.repo && w.branch === r.branch),
+                  all.find(w => w.repo === r.repo && (w.branch ? w.branch === r.branch : headOf(w)?.number === r.number)),
                   t,
                 ),
               ),

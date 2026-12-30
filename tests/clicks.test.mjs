@@ -49,6 +49,7 @@ test("the menu of a card opens what it names", () => {
     ["menu-notes", "notes"],
     ["menu-stack", "stack"],
     ["menu-tests", "tests"],
+    ["menu-remove", "remove"],
   ]) {
     click(
       part({ part: "menu", path: A.path, x: 0 }, { "canopy.stacks": { stacks: { [A.path]: { set: true, running: false, url: "http://localhost:4100" } } } }),

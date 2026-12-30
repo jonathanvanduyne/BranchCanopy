@@ -12,12 +12,14 @@ import {
   hold,
   hostName,
   isHome,
+  nameOf,
   openNotes,
   openStack,
   openTests,
   openUrl,
   prOf,
   prefers,
+  removeWorktree,
   press,
   stackOf,
   testsOf,
@@ -88,7 +90,7 @@ export class Menu {
       this.down = true;
       cx.notify();
     });
-    for (let i = 1; i <= 8; i++)
+    for (let i = 1; i <= 12; i++)
       cx.timer.after(60 + i * 35, cx => {
         this.shown = i;
         cx.notify();
@@ -130,11 +132,12 @@ export class Menu {
     if (row.id === "stack") return this.close(cx, () => openStack(w));
     if (row.id === "stop") askStop(w);
     if (row.id === "notes") return this.close(cx, () => openNotes(w));
+    if (row.id === "remove") return this.close(cx, () => removeWorktree(w));
     if (row.id === "tests") return this.close(cx, () => openTests(w));
     if (row.url) openUrl(cx, row.url);
     if (row.id === "hold") {
       hold(w);
-      notify({ title: `${w.branch ?? "The worktree"} is on hold`, body: "Find it under On hold, at the top right.", level: "info", timeout: 5000 });
+      notify({ title: `${nameOf(w)} is on hold`, body: "Find it under On hold, at the top right.", level: "info", timeout: 5000 });
     }
     this.close(cx);
   }

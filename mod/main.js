@@ -14,6 +14,7 @@ import { Menu } from "./menu.js";
 import { New } from "./new.js";
 import { Notes } from "./notes.js";
 import { Progress } from "./jobs.js";
+import { More } from "./more.js";
 import { Past } from "./past.js";
 import { Pull } from "./pr.js";
 import { Remove } from "./remove.js";
@@ -42,6 +43,7 @@ const PARTS = {
   stack: Stack,
   tests: Tests,
   again: Again,
+  more: More,
   past: Past,
   skills: Skills,
   notes: Notes,

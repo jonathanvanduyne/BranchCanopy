@@ -151,6 +151,39 @@ test("a chat counts as finished once it was quiet for two seconds, and not while
   await window.pass(4000);
   assert.deepEqual(titles(), ["Claude is finished"]);
 });
+test("a finished chat stays your turn until you reply in it, also after a restart", async () => {
+  const chat = (status, focused = true) => {
+    state.agents = status ? [{ address: "1", space: "s", space_name: "a", status, focused }] : [];
+  };
+  state.spaces = [{ id: "s", name: "a", folder: "/w/a", active: true, tabs: [] }];
+  let window = await open();
+  const waits = () => Object.keys(kept.turns.get() ?? {});
+  chat("idle");
+  await window.pass(4000);
+  assert.deepEqual(waits(), [], "a chat that never did anything");
+  chat("working");
+  await window.pass(4000);
+  chat("blocked");
+  await window.pass(4000);
+  assert.deepEqual(waits(), [], "a question has the red dot");
+  chat("working");
+  await window.pass(4000);
+  chat("done");
+  await window.pass(4000);
+  assert.deepEqual(waits(), ["/w/a"], "also when you look at it");
+  chat("idle");
+  window = await open();
+  await window.pass(4000);
+  assert.deepEqual(waits(), ["/w/a"]);
+  chat("working");
+  await window.pass(4000);
+  assert.deepEqual(waits(), []);
+  chat("idle");
+  await window.pass(4000);
+  chat(null);
+  await window.pass(4000);
+  assert.deepEqual(waits(), [], "you closed the chat");
+});
 test("a test run that is asked for runs once, and says how it went", async () => {
   answers["testing.py run"] = { state: "failed", failed: 1, passed: 2, failures: [], ran: [], alone: [], stamp: "1" };
   const window = await open();

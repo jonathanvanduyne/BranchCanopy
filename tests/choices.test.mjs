@@ -8,8 +8,8 @@ const pr = { number: 7, title: "Sort the list", url: "https://x/7", needs: [], u
   all = { on: CARD_ICONS, tracker: "Jira", host: "GitHub" };
 const ids = more => choices({ ...all, ...more }).map(c => c.id);
 
-test("the menu has what there is, and On hold always", () => {
-  assert.deepEqual(ids({}), ["tests", "hold"]);
+test("the menu has what there is, and On hold and Remove always", () => {
+  assert.deepEqual(ids({}), ["tests", "hold", "remove"]);
   assert.deepEqual(
     ids({
       tickets: [
@@ -19,17 +19,17 @@ test("the menu has what there is, and On hold always", () => {
       pr,
       stack: ["Stopped", "neutral"],
     }),
-    ["ticket-AB-1", "ticket-AB-2", "pull", "stack", "tests", "hold"],
+    ["ticket-AB-1", "ticket-AB-2", "pull", "stack", "tests", "hold", "remove"],
   );
-  assert.deepEqual(ids({ on: [], tickets: [["AB-1", null]], pr }), ["hold"]);
+  assert.deepEqual(ids({ on: [], tickets: [["AB-1", null]], pr }), ["hold", "remove"]);
 });
 test("sticky notes are written from the menu, and it tells what the first one says", () => {
-  assert.deepEqual(ids({ notes: null }), ["tests", "hold"]); // turned off in the settings
+  assert.deepEqual(ids({ notes: null }), ["tests", "hold", "remove"]); // turned off in the settings
   const row = notes => {
     const c = choices({ ...all, notes }).find(c => c.id === "notes");
     return [c.title, c.about];
   };
-  assert.deepEqual(ids({ notes: [] }), ["tests", "notes", "hold"]);
+  assert.deepEqual(ids({ notes: [] }), ["tests", "notes", "hold", "remove"]);
   assert.equal(row([])[0], "Write a sticky note");
   assert.deepEqual(row(["try 0 accounts"]), ["See the sticky note", "try 0 accounts"]);
   assert.deepEqual(row(["", "ask Ann"]), ["See the 2 sticky notes", "ask Ann"]);
