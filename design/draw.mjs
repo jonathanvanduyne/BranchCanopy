@@ -252,7 +252,7 @@ state.herdr = {
   pickFolder: later,
   pickFiles: later,
   watchFolder: later,
-  hc: later,
+  hc: async (...what) => (state.hc ? state.hc(...what) : null),
 };
 
 const STANDS_IN = { "gpui-kit": "kit", "gpui-base": "base", herdr: "herdr" };

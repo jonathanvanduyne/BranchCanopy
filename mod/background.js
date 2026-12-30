@@ -2,6 +2,7 @@
 // tests, runs the jobs and what was asked for, and puts what it
 // finds into kept.js, where the parts of the window read it. The header starts it, since that is always there. Every look is one of the timers in `start`.
 import { notify, readTextFile, window, writeTextFile } from "herdr";
+import { Asks } from "./asks.js";
 import { Bell } from "./bell.js";
 import { CONFIG, HERE, assignColors, keepOwners, keepTheme, openSetup, prs, takeSettings, testsOf, ticketOf, tidyAside, tool, worktrees } from "./data.js";
 import { leaveHome } from "./home.js";
@@ -20,6 +21,7 @@ export class Background {
     this.jobs = new Jobs(cx => this.reread(cx));
     this.bell = new Bell();
     this.requests = new Requests();
+    this.asks = new Asks();
     this.testing = new Set(); // paths whose tests run right now
   }
 
@@ -42,6 +44,7 @@ export class Background {
     every(300, cx => this.again(cx));
     every(500, cx => this.tests(cx));
     every(1000, cx => this.stacks(cx));
+    every(1000, cx => this.asks.look(cx));
     every(1000, () => {
       this.bell.chats();
       this.requests.look();
@@ -171,7 +174,7 @@ export class Background {
     this.stacking = true;
     cx.spawn(async cx => {
       try {
-        await readStacks();
+        this.asks.teach(await readStacks(), this.configText);
       } catch {
         /* the last known state stays */
       } finally {

@@ -29,14 +29,52 @@ class Install(unittest.TestCase):
         first = {f.name: f.stat().st_mtime_ns for f in mod.iterdir()}
         self.assertLessEqual({f.name for f in (HERE / "mod").iterdir() if f.is_file() and f.suffix != ".ts"}, set(first))
         (mod / "main.js").write_text("old")
-        install.install(self.app)
+        with mock.patch("sys.stdout", io.StringIO()):
+            install.install(self.app)
         self.assertEqual((mod / "main.js").read_bytes(), (HERE / "mod" / "main.js").read_bytes())
+        self.assertEqual([f.read_text() for f in mod.glob("main.js.changed-*")], ["old"])
         self.assertEqual({n for n, at in first.items() if (mod / n).stat().st_mtime_ns != at} - {"main.js", "__pycache__"}, set())
         self.assertEqual((self.app / "canopy.json").read_text(), '{"repos": ["mine"]}')
         self.assertTrue((self.app / "themes" / "branchcanopy.json").is_file() and (self.app / "mods" / "canopy" / "theme.json").is_file())
         where = "import importlib.util, sys; print(importlib.util.cache_from_source(sys.argv[1]))"  # Apple's Python keeps compiled files in a folder of its own
         compiled = subprocess.run([install.system.python(), "-X", "utf8", "-c", where, str(mod / "system.py")], capture_output=True, encoding="utf-8").stdout.strip()
         self.assertTrue(os.path.isfile(compiled), compiled)
+
+    def test_an_update_deletes_only_what_the_last_install_put_there(self):
+        self.app.mkdir()
+        mod = install.install(self.app)
+        (mod / "mine.js").write_text("mine")
+        install.put_all(mod, {**self.files(mod), "old.js": b"old", "changed.js": b"old"})  # an older version
+        (mod / "changed.js").write_text("better")
+        with mock.patch("sys.stdout", io.StringIO()) as said:
+            install.install(self.app)
+        self.assertFalse((mod / "old.js").exists() or (mod / "changed.js").exists())
+        self.assertEqual((mod / "mine.js").read_text(), "mine")
+        [copy] = mod.glob("changed.js.changed-*")
+        self.assertEqual(copy.read_text(), "better")
+        self.assertIn(str(copy), said.getvalue())
+        install.install(self.app)
+        self.assertTrue(copy.is_file(), "the next update keeps the copy")
+
+    def files(self, mod):
+        return {name: (mod / name).read_bytes() for name in json.loads((mod / install.LIST).read_text(encoding="utf-8"))}
+
+    def test_a_file_renamed_only_in_case_is_there_after_the_update(self):
+        install.put_all(self.app, {"Seam.js": b"old"})
+        install.put_all(self.app, {"seam.js": b"new"})
+        self.assertEqual({f.name: f.read_bytes() for f in self.app.glob("*.js")}, {"seam.js": b"new"})
+
+    def test_without_a_list_or_with_a_broken_one_nothing_is_deleted(self):
+        for list_ in (None, "{", "[1]", "3", '{"../canopy.json": "x"}'):
+            mod = self.app / "mods" / "canopy"
+            mod.mkdir(parents=True, exist_ok=True)
+            (mod / "old.js").write_text("old")
+            (self.app / "mods" / "canopy.json").write_text("mine")
+            if list_ is not None:
+                (mod / install.LIST).write_text(list_)
+            install.install(self.app)
+            self.assertTrue((mod / "old.js").is_file() and (self.app / "mods" / "canopy.json").is_file(), list_)
+            self.assertEqual(self.files(mod)["main.js"], (HERE / "mod" / "main.js").read_bytes())
 
     def test_the_layout_has_its_name_and_picture_in_herdr(self):
         self.app.mkdir()

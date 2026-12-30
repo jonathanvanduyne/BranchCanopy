@@ -1,15 +1,16 @@
 // The dev stack of a worktree: is it up, start it in a tab where you can watch it, open the app, and which commands do that.
 import { div } from "gpui-kit";
 import { InputState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, notify, panes, props, run, spaces } from "herdr";
+import { checking, closeOverlay, notify, props, run, spaces } from "herdr";
 import { button, option, otherOptions } from "./button.js";
 import { dot } from "./chip.js";
 import { closeTab } from "./close.js";
-import { CONFIG, DATA, colorOf, icon, openUrl, openWorktree, python, readSettings, report, spaceOf, stackOf, tool, worktrees } from "./data.js";
+import { colorOf, icon, openUrl, openWorktree, readSettings, report, spaceOf, stackOf, tool, worktrees } from "./data.js";
 import { backdrop, gone, sheet } from "./dialog.js";
 import { field, labeled } from "./field.js";
 import { kept } from "./kept.js";
 import { wrong } from "./notice.js";
+import { serve } from "./serve.js";
 import { TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
 
@@ -170,32 +171,12 @@ export class Stack {
     this.error = null;
     cx.spawn(async cx => {
       try {
-        const space = spaceOf(w),
-          had = stackTab(w),
-          known = new Set(
-            spaces()
-              .flatMap(s => s.tabs)
-              .map(tab => tab.id),
-          );
         const look = async () => (await readStacks()).stacks[w.path];
         if ((await look())?.alive) {
           this.error = "It is already starting.";
           return;
         }
-        // Its own shell: when a step fails, what it said stays on screen.
-        const argv = python("stack.py", ["run", CONFIG(), DATA(), w.path]);
-        await run("tab.new", { space: space.id, name: "Dev stack", folder: w.path, argv, focus: true });
-        for (const until = Date.now() + 5000; Date.now() < until; await cx.sleep(100)) {
-          const tab = spaces()
-            .flatMap(s => s.tabs)
-            .find(tab => !known.has(tab.id) && tab.name === "Dev stack");
-          if (tab) {
-            kept.stackTabs.set({ ...(kept.stackTabs.get() ?? {}), [w.path]: tab.id });
-            break;
-          }
-        }
-        // The ended one goes, now that there is a new one, unless someone uses its terminal.
-        if (had && panes().every(p => p.tab !== had.id || p.program?.shell)) await closeTab(had);
+        await serve(w, stackTab(w), cx, true);
         await look();
         this.close();
       } catch (e) {
