@@ -54,6 +54,20 @@ class Azure(unittest.TestCase):
         self.assertEqual(mine[0]["failing"], [{"name": "CI", "url": "https://dev.azure.com/org/proj/_build/results?buildId=5"}])
         self.assertTrue(pulls.asked(waiting[0], "/r", me)["yours"])
 
+    def test_what_is_over_and_the_commit_of_a_worktree_without_a_branch(self):
+        ended = [pull(5, ME, "x", status="completed", closedDate="2026-01-02T00:00:00Z", lastMergeSourceCommit={"commitId": "c5"}), pull(4, ME, "x", status="abandoned", closedDate="2026-01-01T00:00:00Z")]
+
+        def call(_auth, path, body=None):
+            if "connectionData" in path:
+                return {"authenticatedUser": {"id": "1", "providerDisplayName": "Me"}}
+            if "pullrequestquery" in path:
+                return {"results": [{"o1": [pull(7, ANN, "theirs", status="active")], "o2": [pull(8, ANN, "old", status="completed", lastMergeSourceCommit={"commitId": "c8"})]}]}
+            return {"value": ended if "heads%2Fx&" in path else []}
+        with mock.patch.object(azure, "call", call), mock.patch.object(azure, "token", return_value="x"):
+            over, there = azure.beyond("org/proj/repo", ["x", "y"], ["o1", "o2"])
+        self.assertEqual({b: (pr["number"], pr["state"], pr["head"]) for b, pr in over.items()}, {"x": (5, "merged", "c5")})
+        self.assertEqual({c: (pr["number"], pr["author"], pr["mine"]) for c, pr in there.items()}, {"o1": (7, "Ann", False)})
+
     def test_the_token_is_a_saved_one_or_the_clis(self):
         with mock.patch.object(azure.system, "secret", return_value=("org", "pat")):
             self.assertEqual(azure.token("org"), "Basic OnBhdA==")

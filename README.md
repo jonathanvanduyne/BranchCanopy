@@ -132,13 +132,15 @@ The arrows and `Enter` work in that menu, and so do the numbers. What is in it i
 | A number in the color of `Unresolved comments` | comments that wait for an answer |
 | A red number | both, added up. A comment that waits for your reply counts once |
 | A red dot | the AI tool asks you something |
+| `Your turn` | the AI tool is finished. It stays until you reply in that chat, or click the mark |
+| `4 more` | four cards that don't fit. A click lists them. It is red while one of them waits for you |
 | Green dots | this worktree's app is running |
 | Red dots | its last tests failed |
 | A dashed card | your open pull request without a worktree here. A click checks it out |
 
-**Reviews**, at the right, lists teammates' pull requests that wait for a review, those that ask you by name first. A click checks one out, and the GitHub button beside it opens it in the browser. Work that isn't yours is silver, with an eye and its author's name, and committing and pushing are off there. Your AI tool doesn't start there by itself: a branch can bring settings and instructions of its own for it. The first time you start it, a dialog lists the ones the branch changes, so that you can read them before.
+**Reviews**, at the right, lists teammates' pull requests that wait for a review, those that ask you by name first. A click checks one out, and the GitHub button beside it opens it in the browser. Work that isn't yours is silver, with an eye and its author's name, and committing and pushing are off there, also when it is checked out at a commit instead of a branch. When commits come after your review, the card and the list say how many, and a click shows only those. Your AI tool doesn't start there by itself: a branch can bring settings and instructions of its own for it. The first time you start it, a dialog lists the ones the branch changes, so that you can read them before.
 
-**On hold**, the hand beside it, is there once you put a worktree on hold. The number is how many there are, and it is red while somebody waits for your answer in one. Their cards are out of the header, and nothing else about them changes. The list tells what holds each one up, if anything does: a label like `do not merge`, conflicts, a blocked ticket, or two weeks without any change. Click one to go there, or `Return to header` to have its card back.
+**On hold**, the hand beside it, is there once you put a worktree on hold. The number is how many there are, and it is red while one of them needs you. Their cards are out of the header, and nothing else about them changes. The list tells what holds each one up, if anything does: a label like `do not merge`, conflicts, a blocked ticket, or two weeks without any change. Click one to go there, or `Return to header` to have its card back.
 
 ### Updates
 
@@ -222,7 +224,7 @@ A ticket belongs to a worktree by its branch name: the key for Jira, the number 
 
 ### Removing a worktree
 
-The `×` on a card first shows what would go and what stays. Uncommitted files need a tick of their own, a branch with commits the remote doesn't have is kept, and nothing on the remote changes. When the local branch could go too, you pick that first, under *Decide*. On a repository's main checkout, it switches back to the default branch and stashes uncommitted files as `canopy: <branch>`.
+The `×` on a card, or `Remove this worktree` in its menu, first shows what would go and what stays. Uncommitted files need a tick of their own, a branch with commits the remote doesn't have is kept, and nothing on the remote changes. When the local branch could go too, you pick that first, under *Decide*. On a repository's main checkout, it switches back to the default branch and stashes uncommitted files as `canopy: <branch>`.
 
 ### Running the app
 

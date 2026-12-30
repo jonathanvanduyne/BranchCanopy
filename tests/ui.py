@@ -141,6 +141,17 @@ class Window:
         return float(r.stderr.split()[0])
 
 
+    def closed(self, dialog, name, else_):
+        """Waits until the dialog in this picture is gone. Behind a dialog everything is dimmed, so nearly the whole window changes then. A look at how the
+        window was before wouldn't do: something in it may have been loading still."""
+        for _ in range(12):
+            changed = self.differ(dialog, now := self.look(name))
+            if changed > WIDE * HIGH / 2:
+                return
+            time.sleep(0.5)
+        raise SystemExit(f"FAILED: {else_}. Only {changed:.0f} points of {now.name} are others than in {dialog.name}")
+
+
 def used(w):
     """Everything that is tried, in the order that a person might."""
     said = lambda what: print("ok", what, flush=True)
@@ -155,16 +166,15 @@ def used(w):
         raise SystemExit("FAILED: the settings don't open")
     said("the settings open")
     w.key("Escape")
-    if w.differ(first, w.look("settings-closed")) > 20000:
-        raise SystemExit("FAILED: Escape doesn't close the settings")
+    w.closed(settings, "settings-closed", "Escape doesn't close the settings")
 
     w.click(-94, 24)
-    if w.differ(first, w.look("on-hold")) < 50000:
+    held = w.look("on-hold")
+    if w.differ(first, held) < 50000:
         raise SystemExit("FAILED: the list of worktrees on hold doesn't open")
     w.key("Tab", "Tab", "Tab")  # it has two buttons, the × and Return to header: one step further would be outside
     w.key("Escape")
-    if w.differ(first, w.look("on-hold-closed")) > 20000:
-        raise SystemExit("FAILED: Tab leaves a dialog, and then Escape doesn't close it")
+    w.closed(held, "on-hold-closed", "Tab leaves a dialog, and then Escape doesn't close it")
     said("Tab stays in a dialog, and Escape closes it")
 
     w.click(-94, 24)

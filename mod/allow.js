@@ -6,7 +6,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { closeOverlay, openOverlay, props, run } from "herdr";
 import { button } from "./button.js";
 import { INK } from "./colors.js";
-import { EYE, agentName, busy, icon, openFile, ownerOf, press, tool, unsafe, warnUnsafe, worktrees } from "./data.js";
+import { EYE, agentName, busy, icon, openFile, ownerOf, press, tool, unsafe, waitsForYou, warnUnsafe, worktrees } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
 import { holdKeys } from "./keys.js";
 import { kept } from "./kept.js";
@@ -33,7 +33,7 @@ export async function startIn(w, spec) {
     warnUnsafe(w);
     return false;
   }
-  if (w && ownerOf(w)) {
+  if (waitsForYou(w)) {
     const found = await bring(w).catch(e => ({ error: String(e.message ?? e) }));
     if (found.error || kept.allowed.get()?.[w.path] !== found.mark) {
       openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 500, height: 600, props: { part: "allow", path: w.path, spec, found } });
@@ -146,7 +146,7 @@ export class Allow {
                 .line_height("19px")
                 .text_color(t.foreground)
                 .child(
-                  `This branch is ${owner ? `${owner}'s` : "a teammate's"}. ${agent} reads what is in it, and may run it. It may not ask you first: a project you trusted once counts as trusted in all its worktrees.`,
+                  `${owner ? `This branch is ${owner}'s.` : w.branch ? "This branch is a teammate's." : "This worktree is on no branch, so whose work it is can't be told."} ${agent} reads what is in it, and may run it. It may not ask you first: a project you trusted once counts as trusted in all its worktrees.`,
                 ),
             )
             .when(!found, el => el.child(looking("Looking at what the branch brings along…", t)))

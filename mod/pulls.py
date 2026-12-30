@@ -17,6 +17,19 @@ def item(kind, c, at, **extra):
     return dict(id=c["id"], kind=kind, author=login(c), bot=is_bot(c), at=at, url=c["url"], text=text[:240], **extra)
 
 
+def since_review(pr):
+    """What came to a teammate's pull request after your last review: {count, more, rewritten, url}, or None. `count`: how many commits, `more`: at least that
+    many. `rewritten`: the commit you reviewed isn't in it anymore, so they can't be counted."""
+    seen = ((pr.get("viewerLatestReview") or {}).get("commit") or {}).get("oid")
+    commits = [n["commit"]["oid"] for n in (pr.get("latest") or {}).get("nodes", [])]
+    if not seen or not commits or commits[-1] == seen:
+        return None
+    if seen in commits:
+        return {"count": len(commits) - 1 - commits.index(seen), "more": False, "rewritten": False, "url": f"{pr['url']}/files/{seen}..{commits[-1]}"}
+    many = len(commits) >= 40  # github.py's MOST_COMMITS
+    return {"count": len(commits) if many else 0, "more": many, "rewritten": not many, "url": f"{pr['url']}/files"}
+
+
 def summarize(pr, me):
     """A PR as the panel shows it. `needs`: what waits on you; `events`: everything others said, for notifications.
     `unresolved`: one row per open thread, its latest comment and `by`, the last other person in it; then what else needs a reply,
@@ -64,7 +77,7 @@ def summarize(pr, me):
     rollup = (pr["commits"]["nodes"] or [{"commit": {}}])[0]["commit"].get("statusCheckRollup") or {}
     return {
         "number": pr["number"], "title": pr["title"], "url": pr["url"], "branch": pr["headRefName"], "draft": pr["isDraft"],
-        "author": login(pr), "mine": own,
+        "author": login(pr), "mine": own, "since": None if own else since_review(pr),
         "at": max([pr.get("updatedAt") or "", *(c["createdAt"] for c in comments), *(r["submittedAt"] or "" for r in reviews)]), "labels": [l["name"] for l in (pr.get("labels") or {}).get("nodes", [])],
         "review": pr["reviewDecision"], "conflict": pr["mergeable"] == "CONFLICTING",
         "ci": rollup.get("state"), "checks": tally(rollup.get("contexts") or {}), "needs": needs, "waiting": waiting, "unresolved": unresolved,
@@ -100,7 +113,7 @@ def asked(pr, repo, me):
     named = [n["requestedReviewer"] or {} for n in pr["reviewRequests"]["nodes"]] + pr["assignees"]["nodes"]
     rollup = (pr["commits"]["nodes"] or [{"commit": {}}])[0]["commit"].get("statusCheckRollup") or {}
     return {"repo": repo, "number": pr["number"], "title": pr["title"], "url": pr["url"], "branch": pr["headRefName"], "draft": pr["isDraft"], "fork": pr["isCrossRepository"],
-            "author": login(pr), "bot": is_bot(pr), "add": pr["additions"], "del": pr["deletions"], "files": pr["changedFiles"], "at": pr["updatedAt"], "ci": rollup.get("state"),
+            "author": login(pr), "bot": is_bot(pr), "add": pr["additions"], "del": pr["deletions"], "files": pr["changedFiles"], "at": pr["updatedAt"], "since": since_review(pr), "ci": rollup.get("state"),
             "yours": any(n.get("login") == me for n in named)}
 
 

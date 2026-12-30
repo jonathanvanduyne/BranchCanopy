@@ -4,5 +4,6 @@
 export function mergeLook(before, data) {
   const failed = new Set(data.failed ?? []),
     old = list => (list ?? []).filter(x => failed.has(x.repo));
-  return { ...data, me: data.me ?? before?.me ?? null, prs: [...old(before?.prs), ...data.prs], reviews: [...old(before?.reviews), ...data.reviews] };
+  const both = key => [...old(before?.[key]), ...(data[key] ?? [])];
+  return { ...data, me: data.me ?? before?.me ?? null, prs: both("prs"), reviews: both("reviews"), ended: both("ended"), heads: both("heads") };
 }

@@ -1,6 +1,7 @@
 // What keeps a ticket from moving on that you can do something about. Everything else about it is under Details.
 // Without Herdr's modules, so that Node can test it.
 import { INK } from "./colors.js";
+import { newOf } from "./order.js";
 import { prPage, ticketName } from "./pulls.js";
 import { many } from "./words.js";
 
@@ -30,9 +31,21 @@ function todo(pr, tickets, ticketUrl) {
   // Steps only you can take. They make sense once nothing above is left, and not on a ticket that is on hold or done.
   if (pr?.mine === false) {
     // a teammate's: the only step of yours is the review
-    if (!pr.asked) return out.filter(r => r.group === "reply");
+    const left = out.filter(r => r.group === "reply"),
+      fresh = newOf(pr.since);
+    if (fresh)
+      left.push({
+        id: "review-new",
+        group: "next",
+        from: "pr",
+        title: pr.since.rewritten ? "Review it again" : `Look at ${fresh[1].replace(" since your review", "")}`,
+        text: pr.since.rewritten ? `${fresh[1]}.` : "They came after your review.",
+        url: pr.since.url,
+        review: true,
+      });
+    if (!pr.asked || fresh) return left;
     return [
-      ...out.filter(r => r.group === "reply"),
+      ...left,
       { id: "review-it", group: "next", from: "pr", title: `Review ${pr.author}'s pull request`, text: null, url: prPage(pr, "files"), review: true },
     ];
   }

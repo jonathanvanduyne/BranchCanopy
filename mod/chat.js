@@ -18,6 +18,7 @@ import {
   openPast,
   openSkills,
   ownerOf,
+  waitsForYou,
   press,
   served,
   worktreeOf,
@@ -70,7 +71,7 @@ export class Chat {
       if (terminals.some(id => !mine.includes(id))) serve();
       return;
     }
-    if (terminals.some(id => mine.includes(id)) || ownerOf(worktreeOf(space, worktrees()))) return; // in a teammate's worktree it is yours to start
+    if (terminals.some(id => mine.includes(id)) || waitsForYou(worktreeOf(space, worktrees()))) return; // in a teammate's worktree it is yours to start
     // A space just made may have an agent that is still starting up.
     const from = this.since.get(space.id) ?? Date.now();
     this.since.set(space.id, from);
@@ -150,7 +151,7 @@ export class Chat {
       live = agents(),
       w = space && worktreeOf(space, worktrees());
     const owner = ownerOf(w),
-      waits = Boolean(owner) && !live.some(a => a.space === space.id);
+      waits = waitsForYou(w) && !live.some(a => a.space === space.id);
     const roomy = (this.width ?? 600) - 260 >= (space?.tabs.length ?? 0) * 105; // else the buttons keep to their icons, so that the tabs can be read
     const button = (id, label, name, color, tip, fn) =>
       press(
@@ -220,7 +221,7 @@ export class Chat {
                 .truncate()
                 .text_size(TEXT.body)
                 .text_color(t.muted)
-                .child(kept.config.get()?.repos?.length ? `Choose a card at the top to chat with ${agentName()}` : nothingYet()),
+                .child(kept.config.get()?.repos?.length ? `Open a worktree to chat with ${agentName()}` : nothingYet()),
             ),
           ),
       )
@@ -233,7 +234,7 @@ export class Chat {
             .text_size(TEXT.body)
             .text_color(t.muted)
             .tooltip(
-              `This branch is ${owner}'s, and may bring settings for ${agentName()} that nobody here has looked at.\nStart it with the button beside this when you're ready`,
+              `${owner ? `This branch is ${owner}'s` : "This worktree is on no branch, so it may be a teammate's"}, and may bring settings for ${agentName()} that nobody here has looked at.\nStart it with the button beside this when you're ready`,
             )
             .child(icon(EYE, 14, INK.review))
             .child(`${agentName()} waits`),

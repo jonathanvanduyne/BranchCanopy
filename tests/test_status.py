@@ -42,7 +42,7 @@ class Status(unittest.TestCase):
 
     def test_every_service_has_the_same_functions(self):
         takes = lambda f: [(p.name.lstrip("_"), p.default) for p in inspect.signature(f).parameters.values()]
-        for services, names in ((status.CODE, ("slug_of", "prs_of", "failing", "open_pr")), (status.TICKETS, ("keys_in", "look", "title"))):
+        for services, names in ((status.CODE, ("slug_of", "prs_of", "beyond", "failing", "open_pr")), (status.TICKETS, ("keys_in", "look", "title"))):
             first, *others = services.values()
             for service in others:
                 for name in names:
@@ -353,7 +353,64 @@ class Status(unittest.TestCase):
             github.prs_of("a/b", [f"x{i}" for i in range(8)])
         self.assertEqual(sh.call_count, 1)
         self.assertNotIn("comments(", github.GLANCE + github.REVIEW_FIELDS)
-        self.assertLessEqual((30 + 8) * lists(github.GLANCE) + 50 * lists(github.REVIEW_FIELDS), 500)
+        self.assertLessEqual((30 + 8) * lists(github.GLANCE) + (50 + 15) * lists(github.REVIEW_FIELDS), 700)
+
+    def test_what_came_after_your_review(self):
+        pr = lambda seen, *commits: {"url": "u", "viewerLatestReview": seen and {"commit": {"oid": seen}}, "latest": {"nodes": [{"commit": {"oid": c}} for c in commits]}}
+        self.assertEqual(pulls.since_review(pr("b", "a", "b", "c", "d")), {"count": 2, "more": False, "rewritten": False, "url": "u/files/b..d"})
+        for same in (pr("b", "a", "b"), pr(None, "a"), pr("b"), {"url": "u"}):
+            self.assertIsNone(pulls.since_review(same))
+        self.assertTrue(pulls.since_review(pr("gone", "a", "b"))["rewritten"])
+        many = pulls.since_review(pr("old", *map(str, range(github.MOST_COMMITS))))
+        self.assertEqual((many["count"], many["more"], many["rewritten"]), (github.MOST_COMMITS, True, False))
+        own = dict(pull(), **pr("a", "a", "b"), author={"login": "me", "__typename": "User"})
+        self.assertIsNone(pulls.summarize(own, "me")[0]["since"], "your own pull request")
+        self.assertEqual(pulls.summarize(own, "ann")[0]["since"]["count"], 1)
+
+    @staticmethod
+    def over(n, state, at, **more):
+        return {"number": n, "title": "t", "url": f"u/{n}", "state": state, "headRefName": "x", "headRefOid": f"c{n}", "mergedAt": at if state == "MERGED" else None, "closedAt": at, "isCrossRepository": False,
+                "viewerDidAuthor": True, "author": {"login": "me"}, **more}
+
+    def test_the_pull_request_that_is_over_and_the_one_a_commit_is_of(self):
+        over = self.over
+        said = {"id": "r", "b0": {"nodes": [over(1, "CLOSED", "2026-01-01"), over(2, "MERGED", "2026-01-02"), over(3, "MERGED", "2026-01-03", isCrossRepository=True)]}, "b1": {"nodes": []},
+                "h0": {"associatedPullRequests": {"nodes": [over(4, "OPEN", None, viewerDidAuthor=False, author={"login": "ann"})]}}, "h1": None,
+                "h2": {"associatedPullRequests": {"nodes": [over(5, "MERGED", "2026-01-01")]}}}
+        with mock.patch.object(github, "sh", return_value=json.dumps({"data": {"repository": said}})):
+            ended, there = github.beyond("a/b", ["x", "y"], ["o1", "o2", "o3"])
+        self.assertEqual({b: (pr["number"], pr["state"]) for b, pr in ended.items()}, {"x": (2, "merged")})
+        self.assertEqual({c: (pr["number"], pr["author"], pr["mine"]) for c, pr in there.items()}, {"o1": (4, "ann", False)}, "a commit of main is nobody's review")
+
+    def test_commits_after_a_merge_and_a_new_branch_with_an_old_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            git = lambda *a: subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@b.c", *a], cwd=d, check=True, capture_output=True, text=True).stdout.strip()
+            commit = lambda text: git("commit", "-q", "--allow-empty", "-m", text) or git("rev-parse", "HEAD")
+            git("init", "-q", "-b", "main")
+            commit("one")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            git("checkout", "-q", "-b", "x")
+            head = commit("work")
+            later = lambda head: status.after(d, "x", {"head": head}, "main")
+            self.assertEqual(later(head), 0)
+            commit("more")
+            self.assertEqual(later(head), 1)
+            git("checkout", "-q", "-B", "x", "main")
+            git("merge", "-q", "--no-ff", "-m", "merge", head)
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            self.assertIsNone(later(head), "it starts at main, where the old one is in already")
+            self.assertIsNone(later("0" * 40), "a commit that isn't here")
+
+    def test_only_worktrees_without_an_open_pull_request_are_looked_up_further(self):
+        trees = [{"path": "/m", "branch": "main", "head": "m"}, {"path": "/a", "branch": "a", "head": "1"}, {"path": "/b", "branch": "b", "head": "2"}, {"path": "/c", "branch": None, "head": "3"}]
+        repo = {"path": "/r", "name": "r", "host": "github", "slug": "o/r", "default": "main", "worktrees": trees, "error": None}
+        with mock.patch.object(github, "beyond", return_value=({"b": {"number": 2, "head": "2"}}, {"3": {"number": 9}})) as beyond, mock.patch.object(status, "after", return_value=0):
+            ended, heads = status.look_beyond(repo, [{"branch": "a"}])
+            self.assertEqual(beyond.call_args[0], ("o/r", ["b"], ["3"]))
+            self.assertEqual(([(e["branch"] if "branch" in e else e["number"], e["later"]) for e in ended], heads), ([(2, 0)], [{"number": 9, "repo": "/r", "commit": "3"}]))
+            beyond.reset_mock()
+            self.assertEqual(status.look_beyond({**repo, "worktrees": trees[:2]}, [{"branch": "a"}]), ([], []))
+            beyond.assert_not_called()
 
     def test_one_code_host_at_a_time(self):
         repos = [{"host": None}, {"host": "github"}, {"host": "azure"}]
