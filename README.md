@@ -34,6 +34,8 @@ It runs on macOS, Linux and Windows. You need the Herdr app (start it once), git
     cd BranchCanopy
     ./install.sh          # on Windows: python install.py
 
+This also opens it, if Herdr is running. With `--no-switch` your window stays as it is, and you choose the layout `BranchCanopy` in Herdr when you want it.
+
 **To update:** `git pull`, then install again the same way. Your settings are kept. Do that too when you have removed or moved the Python it was installed with.
 
 ### Uninstall
