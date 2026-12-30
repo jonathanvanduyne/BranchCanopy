@@ -75,6 +75,14 @@ test("what would be lost is decided there too", () => {
   click(r, "remove-go");
   assert.equal(job().discard, true);
 });
+test("a program of another app in the folder is named before it goes", () => {
+  assert.doesNotMatch(removing().render().html(), /still in this folder/);
+  const html = removing({ using: ["Terminal (zsh)"] })
+    .render()
+    .html();
+  assert.match(html, /Another program is still in this folder/);
+  assert.match(html, /Terminal \(zsh\)/);
+});
 test("a pick is kept when the dialog has to look again", () => {
   const r = removing();
   click(r, "branch-delete");

@@ -30,6 +30,7 @@ import { field } from "./field.js";
 import { kept } from "./kept.js";
 import { legible, colorsIn, paletteOf } from "./palette.js";
 import { lookTab, noticesTab, ownPalettes } from "./preferences.js";
+import { wrong } from "./notice.js";
 import { ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { chosen as trackerChosen, claudeReads, progress, ticketMinutes, trackersFor } from "./start.js";
 import { theme } from "./theme.js";
@@ -705,6 +706,7 @@ export class Setup {
       .border_1()
       .border_color(t.input)
       .bg(t.background)
+      .when(Boolean(s.refused?.[what]), el => el.child(div().p(6).child(wrong(s.refused[what], t))))
       .child(add)
       .when(Boolean(s.by_agent), el => el.child(div().h(1).bg(t.input)).child(this.throughClaude(t)));
   }
@@ -714,7 +716,7 @@ export class Setup {
     const [mark, note, color] = {
       works: [icon("circle-check", 14, t.positive), `Works. ${cost}.`, t.dim],
       reading: [icon("spinner", 13, t.dim).spin(900), "Reading your tickets…", t.dim],
-      failed: [icon("clock", 14, t.warning), "Couldn't read Jira. Check Claude's Atlassian connector.", t.warning],
+      failed: [icon("clock", 14, t.warning), kept.jira.get()?.error ?? "Couldn't read Jira", t.warning],
       unknown: [icon(AGENTS.claude.icon, 14, INK.claude), `Needs Claude's Atlassian connector. ${cost}.`, t.dim],
     }[this.claudeReads()];
     return this.way(mark, "Through Claude", note, color, t);

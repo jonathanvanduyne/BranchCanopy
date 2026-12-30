@@ -1,4 +1,4 @@
-"""Azure DevOps work items as tickets, with azure.py's sign-in. The same functions as jira.py has: `keys_in`, `look` and `title`. A ticket's key is "organization/project#123". Python 3.9 stdlib only."""
+"""Azure DevOps work items as tickets, with azure.py's sign-in. The same functions as jira.py has: `keys_in`, `look`, `title` and `mine`. A ticket's key is "organization/project#123". Python 3.9 stdlib only."""
 import re
 from urllib.parse import quote, unquote
 
@@ -141,3 +141,17 @@ def tickets(keys):
             w = found.get(number(key))
             out[key] = ticket(w, me, category, talks[number(key)], others, org) if w else {"error": "There is no work item with this number"}
     return out
+
+
+def mine(cfg, repo, _how):
+    """(your open work items for a repository, the last changed first: [{key, title, status}], False)."""
+    board = board_of(cfg, repo)
+    if not board:
+        return [], False
+    org, project = board.split("/", 1)
+    query = ("SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.AssignedTo] = @me "
+             "AND [System.State] NOT IN ('Done', 'Closed', 'Completed', 'Removed') ORDER BY [System.ChangedDate] DESC")
+    found = azure.call(azure.token(org), f"{quote(org)}/{quote(project)}/_apis/wit/wiql?$top=30&{API}", {"query": query})["workItems"]
+    keys = [f"{board}#{w['id']}" for w in found]
+    known = tickets(keys) if keys else {}  # with the category of their states: a project can name those as it likes
+    return [{"key": k, "title": known[k]["summary"], "status": known[k]["status"]} for k in keys if known.get(k, {}).get("status") and known[k]["category"] != "done"], False

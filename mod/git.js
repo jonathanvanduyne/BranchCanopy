@@ -33,7 +33,8 @@ async function standing(root) {
   ]);
   const home = head?.replace(/^origin\//, "") ?? "main",
     w = current(),
-    base = (w?.path === root && prOf(w)?.base) || home;
+    from = branch && (await one(["config", `branch.${branch}.canopybase`])), // what it was started from: see worktree.py
+    base = (w?.path === root && prOf(w)?.base) || (from && (await one(["rev-parse", "-q", "--verify", `refs/remotes/origin/${from}`])) ? from : home);
   const [both, behind] = await Promise.all([
     branch && one(["rev-list", "--left-right", "--count", `refs/remotes/origin/${branch}...HEAD`]),
     one(["rev-list", "--count", `HEAD..refs/remotes/origin/${base}`]),

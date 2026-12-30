@@ -36,7 +36,14 @@ export async function tool(file, args, timeout, { config = false, data = config 
   const [mode, ...rest] = args,
     [program, ...all] = python(file, [mode, ...(config ? [CONFIG()] : []), ...(data ? [DATA()] : []), ...rest]);
   const r = await exec(program, all, { timeout });
-  if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || "That didn't work");
+  if (r.code !== 0)
+    throw new Error(
+      r.stderr
+        .trim()
+        .split("\n")
+        .pop()
+        .replace(/^[\w.]*(Error|Exception): /, "") || "That didn't work",
+    );
   return JSON.parse(r.stdout);
 }
 /** Runs a few lines of shell in a folder; they find `args` as $1, $2… */
@@ -264,10 +271,33 @@ export function startJob(spec) {
   kept.job.set({ ...spec, id, state: "asked", steps: [], at: Date.now() });
   return id;
 }
+/** The command that goes on with a chat, as sessions.py lists them. For the AI tool in use it keeps the options you gave it. */
+export function resume({ agent, id }) {
+  const own = programName(argv()[0]) === agent ? argv() : [agent];
+  return agent === "codex" ? [...own, "resume", id] : [...own, "--resume", id];
+}
+/** What a worktree starts with: an earlier chat to go on with, or null. `open_chat` in the settings says whether you are asked: then `asked` gets that chat. */
+export async function chatToOpen(w, asked) {
+  const how = prefers("open_chat");
+  if (how === "new" || waitsForYou(w)) return null;
+  const last = (await tool("sessions.py", ["list", w.path], 15000).catch(() => null))?.[0] ?? null;
+  if (last && how === "ask") {
+    asked(last);
+    return undefined;
+  }
+  return last;
+}
+export const openAgain = (w, chat, space = null) =>
+  openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 520, height: 400, props: { part: "again", path: w.path, chat, space } });
 /** Opens a worktree in a new space, behind a small dialog that shows how far it is. */
-export function openWorktree(w) {
-  if (startJob({ kind: "open", path: w.path, name: nameOf(w), argv: argv(), plain: waitsForYou(w) }))
+export function startOpening(w, command = argv()) {
+  if (startJob({ kind: "open", path: w.path, name: nameOf(w), argv: command, plain: waitsForYou(w) }))
     openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 440, height: 248, props: { part: "progress" } });
+}
+/** The same, with the chat you had there before if you like. The strip does it, see jobs.js: a dialog that asks for it is closed by then, and with it
+ *  goes whatever it still waits for. */
+export function openWorktree(w) {
+  if (!busy()) kept.openAsk.set({ path: w.path, at: Date.now() });
 }
 /** Goes to a worktree, and opens it first if it has no space yet. */
 export function goTo(w) {
@@ -382,7 +412,7 @@ export const newWorktree = (repo, branch) =>
     kind: "dialog",
     modal: true,
     width: 540,
-    height: branch ? 388 : 452,
+    height: branch ? 388 : tracker() === "none" ? 392 : 540,
     props: { part: "new", repo, ...(branch ? { branch } : {}) },
   });
 

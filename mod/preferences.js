@@ -6,7 +6,7 @@ import { Popover, h_flex, v_flex } from "gpui-base";
 import { button, closeX } from "./button.js";
 import { THEMES, TINT, themeOf } from "./colors.js";
 import { agentName, icon, inNoteFont, prefers, press } from "./data.js";
-import { CARD_ICONS, CODE_SIZES, EDITORS, NOTE_FONTS, editorsFound } from "./defaults.js";
+import { CARD_ICONS, CODE_SIZES, EDITORS, NOTE_FONTS, OPEN_CHAT, editorsFound } from "./defaults.js";
 import { field } from "./field.js";
 import { kept } from "./kept.js";
 import { worktreeColors } from "./palette.js";
@@ -316,7 +316,13 @@ function codeSize(dialog, t) {
 export const lookTab = (dialog, t) => [
   colors(dialog, t),
   group("Worktree cards", "What you want in the menu behind the three dots", t, cards(dialog, t)),
-  group("New worktrees", "", t, setting(dialog, "push_new", "Push the new branch right away", "Off, it stays on this computer until you publish it", t)),
+  group(
+    "Opening worktrees",
+    "",
+    t,
+    setting(dialog, "push_new", "Push the new branch right away", "Off, it stays on this computer until you publish it", t),
+    row("With an earlier chat", "When you open a worktree, or after a restart", t, choice(dialog, "open_chat", OPEN_CHAT, t)),
+  ),
   group(
     "Window",
     "",

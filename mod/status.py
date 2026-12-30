@@ -33,6 +33,7 @@ os.environ["MCP_CONNECTION_NONBLOCKING"] = "false"  # `claude -p` waits for its 
 # wait for your review), all in GitHub's shape. beyond(slug, branches, commits): ({branch: its merged or closed one}, {commit: the one it is of}). failing(slug, pr, count): the names and pages of its failing checks. open_pr(…): opens one, and returns its page.
 CODE = {"github": github, "azure": azure}
 # keys_in(branch, cfg, repo): the tickets that a branch name has. look(cfg, keys, state_dir): (state, {key: ticket}, [keys Claude has to read]). title(cfg, key).
+# mine(cfg, repo, how): ([your open tickets: {key, title, status}], whether you have to ask for them, since that costs AI usage).
 TICKETS = {"jira": jira, "github": issues, "azure": boards}
 
 

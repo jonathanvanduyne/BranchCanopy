@@ -7,19 +7,23 @@ import { closeX } from "./button.js";
 import { closeTab } from "./close.js";
 import { INK, TINT } from "./colors.js";
 import {
+  AGENTS,
   EYE,
   agentName,
   agentOf,
   argv,
   busy,
+  chatToOpen,
   frameColor,
   icon,
   nothingYet,
+  openAgain,
   openPast,
   openSkills,
   ownerOf,
   waitsForYou,
   press,
+  resume,
   served,
   worktreeOf,
   worktrees,
@@ -52,6 +56,14 @@ export class Chat {
     cx.timer.every(500, () => this.keep());
   }
 
+  /** A space without a chat, as after a restart: the last one there goes on, or you are asked, or a new one starts. */
+  async begin(space) {
+    const w = worktreeOf(space, worktrees()),
+      chat = w ? await chatToOpen(w, chat => openAgain(w, chat, space.id)) : null;
+    if (chat === undefined) return;
+    if (chat) startIn(w, { space: space.id, folder: w.path, name: AGENTS[chat.agent].name, argv: resume(chat) });
+    else startAgent(space);
+  }
   /** Once per set of terminals: quitting Claude leaves the plain terminal alone, a restart's new terminals get Claude again. */
   keep() {
     const all = spaces(),
@@ -77,7 +89,7 @@ export class Chat {
     this.since.set(space.id, from);
     if (Date.now() - from < (this.known.has(space.id) ? 2000 : 12000)) return;
     serve();
-    startAgent(space);
+    this.begin(space);
   }
 
   close(tab, cx) {

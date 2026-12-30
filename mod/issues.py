@@ -1,9 +1,9 @@
-"""GitHub Issues as tickets, through `gh`. The same functions as jira.py has: `keys_in`, `look` and `title`. A ticket's key is "owner/repo#123". Python 3.9 stdlib only."""
+"""GitHub Issues as tickets, through `gh`. The same functions as jira.py has: `keys_in`, `look`, `title` and `mine`. A ticket's key is "owner/repo#123". Python 3.9 stdlib only."""
 import json
 import re
 
 import system
-from base import waiting
+from base import sh, waiting
 
 ISSUE = """number title url state stateReason updatedAt author{login} assignees(first:10){nodes{login}} labels(first:20){nodes{name}}
  milestone{title dueOn} comments(last:20){nodes{id url createdAt bodyText author{login __typename}}}"""
@@ -36,19 +36,23 @@ def ask(slug, wanted):
         raise RuntimeError((r.stderr or r.stdout).strip().split("\n")[0] or "gh gave no answer")
 
 
+def held(labels):
+    """The label that says that an issue can't move on, or None."""
+    return next((l.capitalize() for l in labels if re.search(r"block|on.?hold", l, re.I)), None)
+
+
 def ticket(issue, me):
     """An issue as the panel shows a ticket."""
     login = lambda a: (a or {}).get("login") or "ghost"
     people = [login(a) for a in issue["assignees"]["nodes"]]
     labels = [l["name"] for l in issue["labels"]["nodes"]]
-    held = next((l for l in labels if re.search(r"block|on.?hold", l, re.I)), None)
     done = issue["state"] == "CLOSED"
     talk = [{"id": c["id"], "kind": "ticket", "author": login(c["author"]), "mine": login(c["author"]) == me, "app": (c["author"] or {}).get("__typename") == "Bot", "at": c["createdAt"],
              "text": " ".join(c["bodyText"].split())[:240], "to": re.findall(r"@([A-Za-z0-9-]+)", c["bodyText"]), "url": c["url"]} for c in issue["comments"]["nodes"]]
     talk.sort(key=lambda c: c["at"], reverse=True)
     mine, state = me in people, "done" if done else "indeterminate" if people else "new"
     mile = issue.get("milestone") or {}
-    return {"summary": issue["title"], "status": ("Not planned" if issue.get("stateReason") == "NOT_PLANNED" else "Closed") if done else (held or "Open").capitalize(), "category": state,
+    return {"summary": issue["title"], "status": ("Not planned" if issue.get("stateReason") == "NOT_PLANNED" else "Closed") if done else held(labels) or "Open", "category": state,
             "assignee": ", ".join(people) or None, "mine": mine, "priority": next((l for l in labels if re.search(r"priority|^p\d$", l, re.I)), None), "reporter": login(issue["author"]),
             "type": None, "due": (mile.get("dueOn") or "")[:10] or None, "updated": issue["updatedAt"], "parent": None, "blockers": [],
             "talk": [c for c in talk if not c["app"]], "needs": waiting(talk, mine, state, me)}
@@ -86,3 +90,12 @@ def tickets(keys):
             for n, issue in found.items():
                 out[f"{slug}#{n}"] = ticket(issue, me) if issue else {"error": "There is no issue with this number"}
     return out
+
+
+def mine(_cfg, repo, _how):
+    """(your open issues in a repository, the last changed first: [{key, title, status}], False)."""
+    if repo["host"] != "github":
+        return [], False
+    query = "query($q:String!){search(query:$q,type:ISSUE,first:30){nodes{... on Issue{number title labels(first:20){nodes{name}}}}}}"
+    out = json.loads(sh(["gh", "api", "graphql", "-f", "query=" + query, "-f", f"q=is:issue is:open assignee:@me sort:updated-desc repo:{repo['slug']}"]))
+    return [{"key": f"{repo['slug']}#{i['number']}", "title": i["title"], "status": held([l["name"] for l in i["labels"]["nodes"]]) or "Open"} for i in out["data"]["search"]["nodes"] if i], False

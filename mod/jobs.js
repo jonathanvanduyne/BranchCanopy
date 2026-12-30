@@ -12,15 +12,19 @@ import {
   agentName,
   argv,
   busy,
+  chatToOpen,
   colorOf,
   forgetColor,
   holding,
   job,
+  openAgain,
   programName,
   report,
+  resume,
   served,
   spaceOf,
   stackOf,
+  startOpening,
   tool,
   unsafe,
   waitsForYou,
@@ -44,9 +48,29 @@ export class Jobs {
   constructor(reread) {
     this.reread = reread;
     this.mine = null;
+    this.openAsked = kept.openAsk.get()?.at; // what was asked for before isn't done now
+  }
+
+  /** Looks for an earlier chat in the worktree that somebody asked to open, then opens it. A second click meanwhile does nothing. */
+  opens(cx) {
+    const asked = kept.openAsk.get();
+    if (!asked || asked.at === this.openAsked) return;
+    this.openAsked = asked.at;
+    const w = worktrees().find(w => w.path === asked.path);
+    if (!w || this.looking || busy()) return;
+    this.looking = true;
+    cx.spawn(async () => {
+      try {
+        const chat = await chatToOpen(w, chat => openAgain(w, chat));
+        if (chat !== undefined) startOpening(w, chat ? resume(chat) : argv());
+      } finally {
+        this.looking = false;
+      }
+    });
   }
 
   tick(cx) {
+    this.opens(cx);
     const j = job();
     if (!busy() || j.id === this.mine) return;
     // Not started by this copy: it was running when BranchCanopy was reloaded or Herdr quit.
@@ -84,7 +108,14 @@ export class Jobs {
     let over = false,
       moved = false;
     this.say("Getting the latest");
-    const work = ask("create", j.repo, j.branch, ...(j.existing ? ["existing"] : []), ...(j.local ? ["local"] : [])).finally(() => {
+    const work = ask(
+      "create",
+      j.repo,
+      j.branch,
+      ...(j.existing ? ["existing"] : []),
+      ...(j.local ? ["local"] : []),
+      ...(j.base ? [`from:${j.base}`] : []),
+    ).finally(() => {
       over = true;
     });
     work.catch(() => null);

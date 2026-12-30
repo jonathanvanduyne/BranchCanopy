@@ -351,6 +351,58 @@ def held(path):
         os.close(handle)
 
 
+def programs():
+    """{pid: (parent, its program's path or name)}, on macOS and Linux."""
+    out = run(["ps", "-axo", "pid=,ppid=,comm="], timeout=10).stdout
+    rows = (line.split(None, 2) for line in out.splitlines())
+    return {int(r[0]): (int(r[1]), r[2].strip()) for r in rows if len(r) == 3}
+
+
+def working_in(folder):
+    """The pids of your programs whose working folder is this one, or below it."""
+    root = os.path.realpath(folder)
+    inside = lambda at: at == root or at.startswith(root + os.sep)
+    if MAC:
+        found, pid = set(), None
+        for line in run(["lsof", "-w", "-a", "-u", str(os.getuid()), "-d", "cwd", "-F", "pn"], timeout=10).stdout.splitlines():
+            if line[:1] == "p":
+                pid = int(line[1:])
+            elif line[:1] == "n" and inside(line[1:]):
+                found.add(pid)
+        return found
+    found = set()
+    for entry in os.scandir("/proc"):
+        try:
+            if entry.name.isdigit() and inside(os.readlink(f"/proc/{entry.name}/cwd")):
+                found.add(int(entry.name))
+        except OSError:
+            pass  # somebody else's, or it ended
+    return found
+
+
+def using(folder):
+    """What still works in a folder besides what runs in Herdr, which closes its own terminals: names like "Terminal (zsh)". Empty on Windows, which tells
+    nobody; there `check_free` finds out before anything is deleted."""
+    if WINDOWS:
+        return []
+    try:
+        pids, all_ = working_in(folder), programs()
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return []
+    names = []
+    for pid in sorted(pids - {os.getpid(), os.getppid()}):
+        line, at = [], pid
+        while at in all_ and at > 1 and len(line) < 50:
+            line.append(all_[at][1])
+            at = all_[at][0]
+        if not line or any("herdr" in os.path.basename(p).lower() for p in line):
+            continue
+        own = os.path.basename(line[0]).lstrip("-")
+        host = next((m.group(1) for m in (re.search(r"/([^/]+)\.app/", p) for p in line) if m), None)
+        names.append(f"{host} ({own})" if host and host != own else own)
+    return sorted(set(names))
+
+
 def check_free(folder):
     """Fails if a program still uses something in a folder that is about to be deleted. Windows would stop halfway, with half of the files gone. Renaming it
     needs the same rights, and does all or nothing."""

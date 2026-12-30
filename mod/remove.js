@@ -139,8 +139,19 @@ export class Remove {
         .slice(0, 3)
         .map(f => f.slice(3).split("/").pop())
         .join(", ") + (files.length > 3 ? ` and ${files.length - 3} more` : "");
-    const goes = [],
+    const first = [], // to do before it
+      goes = [],
       stays = [];
+    if (s.using?.length && !main)
+      first.push(
+        item(
+          "terminal",
+          t.warning,
+          `${s.using.length > 1 ? "Other programs are" : "Another program is"} still in this folder`,
+          `${s.using.slice(0, 4).join(", ")}${s.using.length > 4 ? ` and ${s.using.length - 4} more` : ""}. ${s.using.length > 1 ? "They would be" : "It would be"} left in a folder that is gone.`,
+          t,
+        ),
+      );
     if (main)
       goes.push(
         item(
@@ -224,6 +235,7 @@ export class Remove {
     const line = () => div().flex_none().h(1).bg(t.input),
       part = (name, color, rows) => v_flex().flex_none().gap(SPACE.roomy).child(heading(name, color)).children(rows);
     return [
+      ...(first.length ? [part("Close first", t.warning, first), line()] : []),
       part(main ? "What happens" : "Goes away", main ? t.accent : t.negative, goes),
       line(),
       ...(decide.length ? [part("Decide", t.warning, decide), line()] : []),

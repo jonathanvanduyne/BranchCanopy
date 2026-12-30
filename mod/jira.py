@@ -1,5 +1,5 @@
 """Jira tickets, with a saved token or through Claude's Jira connector, and the Confluence pages they link to. The same functions as issues.py and boards.py have:
-`keys_in`, `look` and `title`. Python 3.9 stdlib only."""
+`keys_in`, `look`, `title` and `mine`. Python 3.9 stdlib only."""
 import json
 import re
 import time
@@ -15,6 +15,7 @@ KEYCHAIN = "canopy-jira"
 JIRA_SECONDS = 30  # for all tickets together: pull requests wait for them, and strip.js gives up on the whole look after 90
 PAGES_SECONDS, PAGES_KEPT = 10, 600  # how long reading the linked Confluence pages may take, and how long they are kept
 TALK = 20  # comments kept per ticket
+MINE = 30  # of your open tickets, for a new worktree
 
 
 def keys_in(branch, cfg, repo=None):
@@ -175,32 +176,83 @@ def by_agent(cfg):
     return system.program_name(agent(cfg)) == "claude"
 
 
-def results_of(stream):
-    """What Jira itself answered in a `claude -p` event stream: (my account id, {key: fields}, {key: comments}). Claude's own words are not used."""
-    asked, me, fields, talk = {}, None, {}, {}
+def lookups(stream):
+    """Every lookup of Jira's in a `claude -p` event stream, as (its name, the issue it was for, what Jira answered). The answer is None when there was none, or
+    an error. Claude's own words are not used."""
+    asked, out = {}, {}
     for line in stream.splitlines():
         try:
             content = (json.loads(line).get("message") or {}).get("content")
         except (ValueError, AttributeError):
             continue
         for c in content if isinstance(content, list) else []:
-            if c.get("type") == "tool_use":
+            if c.get("type") == "tool_use" and c["name"].startswith(CLAUDE_JIRA):
                 asked[c["id"]] = (c["name"].rsplit("__", 1)[-1], (c.get("input") or {}).get("issueIdOrKey"))
-            if c.get("type") != "tool_result" or c.get("is_error") or c.get("tool_use_id") not in asked:
-                continue
-            tool, key = asked[c["tool_use_id"]]
-            body = c.get("content")
-            try:
-                data = json.loads(body if isinstance(body, str) else "".join(b.get("text", "") for b in body))["data"]
-                if tool == "atlassianUserInfo":
-                    me = data["accountId"]
-                elif tool == "getJiraIssue":
-                    fields[data["key"]] = data["fields"]
-                elif tool == "listJiraIssueComments":
-                    talk[key] = data["comments"]
-            except (ValueError, KeyError, TypeError):
-                continue
+                out.setdefault(c["id"], None)
+            elif c.get("type") == "tool_result" and not c.get("is_error") and c.get("tool_use_id") in asked:
+                body = c.get("content")
+                out[c["tool_use_id"]] = body if isinstance(body, str) else "".join(b.get("text", "") for b in body or [])
+    return [(*asked[id], answer) for id, answer in out.items()]
+
+
+def unpacked(text):
+    """What is in an answer of the connector. It comes as {"data": …} or bare."""
+    said = json.loads(text)
+    return said["data"] if isinstance(said, dict) and isinstance(said.get("data"), dict) else said
+
+
+def listed(said, name):
+    """A list in an answer: as it is, or under "nodes"."""
+    found = said.get(name) if isinstance(said, dict) else None
+    found = found.get("nodes") if isinstance(found, dict) else found
+    return found if isinstance(found, list) else None
+
+
+def results_of(found):
+    """What Jira itself answered to these lookups: (my account id, {key: fields}, {key: comments})."""
+    me, fields, talk = None, {}, {}
+    for tool, key, answer in found:
+        try:
+            said = unpacked(answer)
+            if tool == "atlassianUserInfo":
+                me = said.get("accountId") or said.get("account_id") or me
+            elif tool in ("getJiraIssue", "searchJiraIssuesUsingJql"):
+                for issue in [said] if "fields" in said else listed(said, "issues") or []:
+                    fields[issue["key"]] = issue["fields"]
+                    inside = listed(issue["fields"].get("comment") or {}, "comments")
+                    if inside:
+                        talk.setdefault(issue["key"], inside)
+            elif tool == "listJiraIssueComments" and listed(said, "comments") is not None:
+                talk[key] = listed(said, "comments")
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
     return me, fields, talk
+
+
+def ask_jira(prompt, tools, seconds=85):
+    """What Jira answered to the lookups that Claude made. Now and then Claude only writes about them and makes none: then it is asked once more, if there is
+    time left. Never more often, since each try costs Claude usage."""
+    end = time.monotonic() + seconds
+    for left in (True, False):
+        found = lookups(ask_claude(prompt, tools, ["--output-format", "stream-json", "--verbose"], max(1, end - time.monotonic())))
+        if found or not left or end - time.monotonic() < 25:
+            return found
+
+
+def why_nothing(found):
+    """Why there is nothing to show after these lookups."""
+    if not found:
+        return "Claude didn't look anything up in Jira this time. It tries again later"
+    if any(answer for tool, _, answer in found if tool != "atlassianUserInfo"):
+        return "Jira answered, but BranchCanopy can't read that answer. Save an API token instead, and please report it"
+    return "Claude couldn't reach Jira. Check its Atlassian connector, or save an API token"
+
+
+def said_in(body):
+    """The text of a comment and whom it mentions. The connector gives it as HTML, or as Jira's own document."""
+    if isinstance(body, dict):
+        return {"text": adf_text(body), "mentions": adf_mentions(body)}
+    return {"text": plain(body), "mentions": re.findall(r'data-user-id="([^"]+)"', body or "")}
 
 
 def by_claude(cfg, site, keys):
@@ -208,10 +260,10 @@ def by_claude(cfg, site, keys):
     host = host_name(site)
     prompt = (f"On the Jira site {host}, for each of these issues: {', '.join(keys)}, make these two calls, all in one go: getJiraIssue with view \"evidence\", "
               f'and listJiraIssueComments with orderBy "-created" and maxResults {TALK}. Also call atlassianUserInfo once. Then reply only OK.')
-    out = ask_claude(prompt, ["getJiraIssue", "listJiraIssueComments", "atlassianUserInfo"], ["--output-format", "stream-json", "--verbose"], 85)
-    me, fields, talk = results_of(out)
+    found = ask_jira(prompt, ["getJiraIssue", "listJiraIssueComments", "atlassianUserInfo"])
+    me, fields, talk = results_of(found)
     if not fields:
-        raise RuntimeError("Claude could not read Jira: check its Atlassian connector, or save a token in BranchCanopy's setup")
+        raise RuntimeError(why_nothing(found))
     name = cfg["jira"].get("name")
     if not name:  # the connector names people without their ids
         try:
@@ -226,8 +278,7 @@ def by_claude(cfg, site, keys):
     found = {}
     for key in keys:
         if key in fields:
-            comments = [{"id": c["id"], "author": c.get("author"), "created": c["created"], "text": plain(c.get("body")),
-                         "mentions": re.findall(r'data-user-id="([^"]+)"', c.get("body") or "")} for c in talk.get(key, [])]
+            comments = [{"id": c["id"], "author": c.get("author"), "created": c["created"], **said_in(c.get("body"))} for c in talk.get(key, [])]
             found[key] = ticket(site, key, fields[key], comments, is_me, me)
     return found
 
@@ -340,3 +391,45 @@ def title(cfg, key):
     out = json.loads(ask_claude(prompt, ["getJiraIssue", "getAccessibleAtlassianResources"], ["--output-format", "json"], 60))
     text = " ".join(str(out.get("result") or "").split())
     return "" if out.get("is_error") or text.strip(".").upper() == "NONE" or len(text) > 300 else text
+
+
+OPEN = "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC"
+
+
+def mine(cfg, repo, how):
+    """(your open tickets for a repository, the last changed first: [{key, title, status}], and whether you have to ask for them, since only Claude can read them).
+    `how`: "claude" when you did."""
+    site = own_site(cfg, repo["path"]) or common_site(cfg)
+    if not site:
+        return [], False
+    auth = login(cfg, site)
+    if auth:
+        from urllib.parse import quote
+        import web
+        try:
+            answer = get(site, auth, f"/rest/api/3/search/jql?jql={quote(OPEN)}&fields=summary,status&maxResults={MINE}")
+        except web.Refused as e:
+            raise RuntimeError("Jira refused the saved token" if e.code in (401, 403) else f"Jira answered {e.code}")
+        except OSError as e:
+            raise RuntimeError(f"Jira can't be reached: {e}")
+        fields = {i["key"]: i["fields"] for i in answer["issues"]}
+    elif not by_agent(cfg):
+        raise RuntimeError("Jira isn't connected. Open the settings to sign in")
+    elif how != "claude":
+        return [], True
+    else:
+        found = ask_jira(f"On the Jira site {host_name(site)}, call searchJiraIssuesUsingJql once with this jql: {OPEN} and maxResults {MINE}, for the fields summary and status. Then reply only OK.",
+                         ["searchJiraIssuesUsingJql", "getAccessibleAtlassianResources"], 80)
+        fields = results_of(found)[1]
+        if not fields and not any(said_none(answer) for tool, _, answer in found if tool == "searchJiraIssuesUsingJql"):
+            raise RuntimeError(why_nothing([f for f in found if f[0] == "searchJiraIssuesUsingJql"]))
+    name = lambda key: key if site == common_site(cfg) else f"{host_name(site)}/{key}"
+    return [{"key": name(key), "title": f.get("summary") or key, "status": (f.get("status") or {}).get("name") or "Unknown"} for key, f in fields.items()], False
+
+
+def said_none(answer):
+    """Whether Jira's answer to a search is an empty list, which is no failure."""
+    try:
+        return listed(unpacked(answer), "issues") == []
+    except (ValueError, TypeError):
+        return False

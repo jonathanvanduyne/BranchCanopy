@@ -180,7 +180,7 @@ def last(path, since):
 
 def main():
     mode, path, *rest = sys.argv[1:]
-    print(json.dumps([{k: c[k] for k in ("agent", "id", "title", "at")} for c in chats(path)] if mode == "list" else {"text": last(path, float(rest[0]))}))
+    print(json.dumps([{**{k: c[k] for k in ("agent", "id", "title", "at")}, "last": title(c["last"])} for c in chats(path)] if mode == "list" else {"text": last(path, float(rest[0]))}))
 
 
 if __name__ == "__main__":
