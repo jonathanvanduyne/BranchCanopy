@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Copies BranchCanopy into the Herdr app's folder and shows it. Run it again to update; your settings there are never touched. Python 3.9 stdlib only."""
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -13,14 +14,20 @@ if sys.version_info < (3, 9):
 sys.path.insert(0, str(HERE / "mod"))
 sys.dont_write_bytecode = True
 import system
+from base import load
 
 LAYOUT = "BranchCanopy"  # its file's name is the name Herdr shows
+LIST = "installed.json"  # in the mod's folder: what an install put there, {file: its checksum}
 
 
 def app_home():
     """Where the Herdr app keeps its things: by the app's own rule, the same on every system."""
     own, config = os.environ.get("HERDR_APP_HOME"), os.environ.get("XDG_CONFIG_HOME")
     return Path(own) if own else Path(config or Path.home() / ".config") / "herdr-app"
+
+
+def checksum(content):
+    return hashlib.sha256(content).hexdigest()
 
 
 def put(file, content):
@@ -67,6 +74,26 @@ def as_arranged(new, file):
     return new if tree == json.loads(new) else (json.dumps(tree, indent=2, ensure_ascii=False) + "\n").encode()
 
 
+def put_all(mod, files):
+    """Writes these files, {name: content}, and deletes what the last install put there that isn't among them. A file you changed since is kept as a copy.
+    A file that isn't on the last install's list stays: it is yours, or of a version that wrote no list yet."""
+    before = load(mod / LIST, {})
+    if not isinstance(before, dict):
+        before = {}
+    there = {name: (mod / name).read_bytes() for name in before if Path(name).name == name and (mod / name).is_file()}
+    for name, content in there.items():
+        now = checksum(content)
+        if now != before[name] and content != files.get(name):
+            copy = mod / f"{name}.changed-{now[:8]}"
+            put(copy, content)
+            print(f"You had changed {name}. Your version is now {copy}")
+    for name in there.keys() - files.keys():  # before the new ones are written: on macOS and Windows, Seam.js and seam.js are one file
+        (mod / name).unlink()
+    for name, content in files.items():
+        put(mod / name, content)
+    put(mod / LIST, (json.dumps({name: checksum(content) for name, content in files.items()}, indent=2) + "\n").encode())
+
+
 def install(app):
     """Everything but showing it. Returns the folder of the mod."""
     if not app.is_dir():
@@ -79,12 +106,11 @@ def install(app):
     except RuntimeError as e:
         raise SystemExit(str(e))
     mod = app / "mods" / "canopy"
-    for file in sorted((HERE / "mod").iterdir()):
-        if file.suffix in (".py", ".js", ".json", ".svg") and file.name != "runtime.js":
-            put(mod / file.name, file.read_bytes())
-    put(mod / "runtime.js", f"// Written by install.py: the Python and the shell that run BranchCanopy's helpers.\nexport const PYTHON = {json.dumps(python)}, SH = {json.dumps(sh)};\n".encode())
+    files = {f.name: f.read_bytes() for f in sorted((HERE / "mod").iterdir()) if f.suffix in (".py", ".js", ".json", ".svg")}
+    files["runtime.js"] = f"// Written by install.py: the Python and the shell that run BranchCanopy's helpers.\nexport const PYTHON = {json.dumps(python)}, SH = {json.dumps(sh)};\n".encode()
     for file in ("theme.json", "theme.light.json", "theme.dark.json"):  # the ones to choose from in the settings
-        put(mod / file, (HERE / file).read_bytes())
+        files[file] = (HERE / file).read_bytes()
+    put_all(mod, files)
     put(app / "themes" / "branchcanopy.json", (HERE / "theme.json").read_bytes())  # the one that is on: mod/data.js keeps your choice in it
     rename_layout(app / "layouts")
     shown = app / "layouts" / f"{LAYOUT}.json"
