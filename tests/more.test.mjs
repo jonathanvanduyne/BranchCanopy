@@ -1,0 +1,73 @@
+// Run: node --test tests/*.mjs. The cards that don't fit in the header, and the mark that says it is your turn, with design/draw.mjs in place of Herdr.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { click, cx, state, themeFrom } from "../design/draw.mjs";
+const { Strip, fitting } = await import("../mod/strip.js"),
+  { More } = await import("../mod/more.js"),
+  { kept } = await import("../mod/kept.js");
+
+const names = "abcdefghij".split("");
+function set(more = {}, active = "a") {
+  state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
+  state.shared = new Map(
+    Object.entries({
+      "canopy.config": { repos: ["/shop"] },
+      "canopy.local": {
+        repos: [
+          { path: "/shop", name: "shop", default: "main", host: "github", worktrees: names.map(n => ({ path: `/w/${n}`, branch: n, tickets: [], dirty: 0 })) },
+        ],
+      },
+      ...more,
+    }),
+  );
+  state.spaces = names.map(n => ({ id: n, name: n, folder: `/w/${n}`, active: n === active, tabs: [] }));
+  state.overlays = [];
+  state.ran = [];
+  state.unfolded = true;
+}
+const strip = width => Object.assign(new Strip(), { width, offset: 0, error: null });
+
+test("as many cards as fit, and always the one you are in", () => {
+  const cards = names.map(path => ({ path })),
+    paths = list => list.map(c => c.path).join("");
+  assert.deepEqual(fitting(cards, 9, 10, "a").map(paths), ["abcdefghij", ""]);
+  assert.deepEqual(fitting(cards, 3, 4, "b").map(paths), ["abc", "defghij"]);
+  assert.deepEqual(fitting(cards, 3, 4, "h").map(paths), ["abh", "cdefgij"]);
+  assert.deepEqual(fitting(cards, 0, 0, "h").map(paths), ["h", "abcdefgij"]);
+  assert.deepEqual(fitting(cards, 3, 4, undefined).map(paths), ["abc", "defghij"]);
+});
+test("the button has the number of cards that are hidden, at every width", () => {
+  set();
+  for (const width of [700, 1000, 1400, 1800, 2300, 3000]) {
+    const html = strip(width).render().html(),
+      shown = names.filter(n => html.includes(`/w/${n}"`) || html.includes(`>${n}<`)).length,
+      more = Number(/>\+(\d+)</.exec(html)?.[1] ?? 0);
+    assert.equal(shown + more, names.length, `${width} wide`);
+  }
+});
+test("it is red while a hidden card waits for you, and opens the list of them", () => {
+  set();
+  assert.doesNotMatch(strip(1000).render().html(), /one waits for you/);
+  state.spaces[9].status = "blocked";
+  const s = strip(1000);
+  assert.match(s.render().html(), /one waits for you/);
+  click(s, "strip-more");
+  const { part, names: hidden } = state.overlays.at(-1).props;
+  assert.equal(part, "more");
+  assert.ok(hidden.includes("/w/j") && !hidden.includes("/w/a"));
+  state.props = { overlay: "1", names: hidden, x: 0 };
+  const list = new More();
+  list.init(null, cx);
+  assert.match(list.render().html(), /is asking you something/);
+  click(list, `more-${hidden.indexOf("/w/j")}`);
+  assert.deepEqual(state.ran, [["space.select", { id: "j" }]]);
+});
+test("a click takes the mark off a card", () => {
+  set({ "canopy.turns": { "/w/a": 1 } });
+  const s = strip(1400);
+  assert.match(s.render().html(), />Your turn</);
+  click(s, "turn-/w/a");
+  assert.deepEqual(kept.turns.get(), {});
+  assert.doesNotMatch(s.render().html(), />Your turn</);
+});

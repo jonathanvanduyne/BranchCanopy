@@ -1,7 +1,8 @@
 // What BranchCanopy tells you by itself: a chat that is finished or asks something, checks that fail, new comments.
 import { agents, notify, playSound, window } from "herdr";
 import * as herdr from "herdr";
-import { agentName, onWindows, prefers, spaceOf, tool, worktrees } from "./data.js";
+import { agentName, dropTurn, onWindows, prefers, spaceOf, tool, turnOf, worktrees } from "./data.js";
+import { kept } from "./kept.js";
 
 const short = text => (text.length > 160 ? text.slice(0, 160).replace(/\s+\S*$/, "") + "…" : text);
 
@@ -10,6 +11,13 @@ export class Bell {
     this.was = new Map();
   } // a chat's address -> { told, state, at }: what it did when it was last told, what it does, and since when
 
+  /** Keeps in mind which worktrees wait for your next message: from when a chat there is finished until it works again, so until you reply. */
+  turn(space, over) {
+    const w = worktrees().find(w => spaceOf(w)?.id === space);
+    if (!w) return;
+    if (!over) dropTurn(w.path);
+    else if (!turnOf(w)) kept.turns.set({ ...kept.turns.get(), [w.path]: Date.now() });
+  }
   /** Tells you when a chat is finished or asks something, unless you are looking at it. A state counts once it held for two seconds. */
   chats() {
     const live = new Set();
@@ -18,7 +26,8 @@ export class Bell {
       const state = a.status === "done" ? "idle" : a.status,
         was = this.was.get(a.address);
       if (!was) {
-        this.was.set(a.address, { told: state, state, at: Date.now() });
+        this.was.set(a.address, { told: state, state, at: Date.now(), space: a.space });
+        if (state === "working") this.turn(a.space, false);
         continue;
       }
       if (was.state !== state) {
@@ -28,6 +37,8 @@ export class Bell {
       if (was.told === state || Date.now() - was.at < 2000) continue;
       const before = was.told;
       was.told = state;
+      if (state === "working") this.turn(a.space, false);
+      else if (state === "idle" && before === "working") this.turn(a.space, true);
       if (state === "working" || (state === "idle" && before !== "working") || !prefers("notify_claude") || (window()?.active && a.focused)) continue;
       const w = worktrees().find(w => spaceOf(w)?.id === a.space);
       this.banner(
@@ -35,7 +46,11 @@ export class Bell {
         `${w?.branch ?? a.space_name}${a.title ? `\n${short(a.title)}` : ""}`,
       );
     }
-    for (const address of this.was.keys()) if (!live.has(address)) this.was.delete(address);
+    for (const [address, { space }] of this.was)
+      if (!live.has(address)) {
+        this.was.delete(address);
+        if (!agents().some(a => a.space === space)) this.turn(space, false); // you closed the chat
+      }
   }
 
   /** Your pull requests whose checks began to fail since the last look. */
