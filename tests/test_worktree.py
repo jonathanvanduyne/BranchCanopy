@@ -72,6 +72,16 @@ class Create(unittest.TestCase):
         self.assertIn("AB-1-a", self.git("branch", cwd=os.path.join(self.base, "origin.git")))
         self.assertEqual(worktree.create(self.repo, "AB-1-a", os.path.join(self.base, "wt")), first)
 
+    def test_a_new_branch_can_stay_here(self):
+        told = []
+        made = worktree.create(self.repo, "AB-1-a", os.path.join(self.base, "wt"), told.append, push=False)
+        self.assertEqual((made["pushed"], made["error"]), (False, None))
+        self.assertNotIn("Pushing the branch", told)
+        self.assertNotIn("AB-1-a", self.git("branch", cwd=os.path.join(self.base, "origin.git")))
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "mine", cwd=made["path"])
+        now = worktree.inspect(self.repo, made["path"])
+        self.assertEqual((now["commits"], now["droppable"]), (1, False), "removing it still warns")
+
     def test_a_branch_that_was_here_already_gets_what_is_new(self):
         commit = lambda words, cwd: self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", words, cwd=cwd)
         for branch in ("old", "both"):

@@ -27,6 +27,7 @@ test("the line grows down with the job", () => {
     [2, null, null, null, null],
   );
 });
+test("a branch that stays here has no push to wait for", () => assert.ok(!planned({ kind: "create", local: true }, "Claude").includes("Pushing the branch")));
 test("a step it skipped isn't shown as still to come, and one that wasn't planned shows", () => {
   assert.deepEqual(read({ kind: "create", state: "running", steps: ["Getting the latest", "Starting Claude"] }), [
     "done Getting the latest",

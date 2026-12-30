@@ -62,4 +62,5 @@ export const DEFAULTS = {
   notify_checks: true,
   notify_bots: false,
   review_bots: false,
+  push_new: true,
 };

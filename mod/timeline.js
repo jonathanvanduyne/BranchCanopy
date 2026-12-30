@@ -12,9 +12,9 @@ const ABOUT = {
   "Deleting the folder": "The last step",
 };
 /** The steps that a job is known to take. It may skip one, and removing may have more. */
-export function planned({ kind, existing, plain, main, to }, agent) {
+export function planned({ kind, existing, local, plain, main, to }, agent) {
   const open = [plain ? "Opening a terminal" : `Starting ${agent}`, "Loading the files"];
-  if (kind === "create") return ["Getting the latest", "Checking out the files", ...(existing ? [] : ["Pushing the branch"]), ...open];
+  if (kind === "create") return ["Getting the latest", "Checking out the files", ...(existing || local ? [] : ["Pushing the branch"]), ...open];
   return kind === "open" ? open : ["Checking it once more", main ? `Switching to ${to}` : "Deleting the folder"];
 }
 /** [{name, about, state: "done" | "now" | "later", took}]. `took`: how many seconds a step that is done lasted. Without a step yet, the first is the one it is

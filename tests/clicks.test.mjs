@@ -91,6 +91,14 @@ test("a new worktree can be made once it has a name, and only one at a time", ()
   assert.match(argv.at(-1), /Fix the menu/);
   assert.throws(() => click(n, "new-create"), /Nothing to click/);
 });
+test("a new branch stays here when the settings say so, and the dialog doesn't speak of a push", () => {
+  const n = part({ part: "new", repo: "/shop" }, { "canopy.config": { repos: ["/shop"], tickets: "none", push_new: false } });
+  assert.doesNotMatch(n.render(cx).html(), /push/i);
+  n.name.set_value("fix-the-menu");
+  click(n, "new-create");
+  assert.equal(kept.job.get().local, true);
+  assert.match(part({ part: "new", repo: "/shop" }).render(cx).html(), /Create and push branch/);
+});
 test("a pull request without a worktree is checked out under its own branch", () => {
   const n = part(
     { part: "new", repo: "/shop", branch: "theirs" },
