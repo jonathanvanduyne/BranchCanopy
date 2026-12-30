@@ -50,7 +50,7 @@ You work with **one code host at a time**, so you never see GitHub's settings wh
 Now plant your first branch:
 
 1. Click `+ New Worktree` at the top right and paste a ticket's link. (Working without tickets? Describe it in your own words.)
-2. Check the branch name it suggests, and create it. **This also pushes the new branch.** To keep new branches on your computer at first, so that no checks run on an empty one, turn off *Push the new branch right away* in the settings, under `Look`. `Publish` in Source Control pushes it when you're ready, and so does opening a pull request.
+2. Check the branch name it suggests, and create it. **This also pushes the new branch**, unless you turn off *Push the new branch right away* in the settings, under `Look`.
 3. The AI tool reads the ticket and proposes a plan. It changes nothing before you say so.
 
 Then do it again with a second ticket. That is where it gets good.
@@ -255,7 +255,7 @@ Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` 
 | `editor_command` | for `"other"`: your editor's command, like `myeditor --line $LINE $FILE`. `$FOLDER` is the worktree |
 | `notify_bots`, `notify_claude`, `notify_checks` | alerts for comments by bots (false), for the AI tool (true), for failing checks (true) |
 | `review_bots` | also list pull requests by bots under Reviews (false) |
-| `push_new` | push a new worktree's branch right away (true) |
+| `push_new` | push a new worktree's branch right away (true). When off, no checks run on an empty branch: `Publish` in Source Control pushes it, and so does opening a pull request |
 | `stuck_labels` | labels that hold a pull request up (`"do not merge"`, `"dnm"`, `"blocked"`, `"on hold"`). Capitals and dashes don't matter |
 | `stale_days` | days without any change that the On hold list tells you about (14; 0 turns it off) |
 | `skills_hidden`, `skill_groups_hidden` | what the Skills list leaves out: skills by what runs them, like `"/release"`, and groups (`"repo"`, `"own"`, `"other"`, `"more"`) |

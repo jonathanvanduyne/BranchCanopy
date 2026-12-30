@@ -68,14 +68,14 @@ class Create(unittest.TestCase):
 
     def test_new_branch_is_pushed_and_running_again_is_safe(self):
         first = worktree.create(self.repo, "AB-1-a", os.path.join(self.base, "wt"))
-        self.assertTrue(first["pushed"])
+        self.assertIsNone(first["error"])
         self.assertIn("AB-1-a", self.git("branch", cwd=os.path.join(self.base, "origin.git")))
         self.assertEqual(worktree.create(self.repo, "AB-1-a", os.path.join(self.base, "wt")), first)
 
     def test_a_new_branch_can_stay_here(self):
         told = []
-        made = worktree.create(self.repo, "AB-1-a", os.path.join(self.base, "wt"), told.append, push=False)
-        self.assertEqual((made["pushed"], made["error"]), (False, None))
+        made = worktree.create(self.repo, "AB-1-a", os.path.join(self.base, "wt"), told.append, local=True)
+        self.assertIsNone(made["error"])
         self.assertNotIn("Pushing the branch", told)
         self.assertNotIn("AB-1-a", self.git("branch", cwd=os.path.join(self.base, "origin.git")))
         self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "mine", cwd=made["path"])
@@ -120,7 +120,7 @@ class Create(unittest.TestCase):
     def test_failed_push_keeps_the_worktree(self):
         self.git("remote", "set-url", "--push", "origin", "/nope")
         got = worktree.create(self.repo, "AB-2-b", os.path.join(self.base, "wt"))
-        self.assertFalse(got["pushed"])
+        self.assertTrue(got["error"])
         self.assertTrue(os.path.isdir(got["path"]))
 
     def made(self, branch="AB-3-c"):
@@ -276,7 +276,7 @@ class Create(unittest.TestCase):
         self.git("config", "remote.origin.followRemoteHEAD", "never")
         origin = os.path.join(self.base, "origin.git")
         self.git("branch", "-m", "main", "master", cwd=origin)
-        self.assertTrue(worktree.create(self.repo, "AB-9-z", os.path.join(self.base, "wt"))["pushed"])
+        self.assertIsNone(worktree.create(self.repo, "AB-9-z", os.path.join(self.base, "wt"))["error"])
         self.assertEqual(worktree.default_ref(lambda *a: worktree.sh(["git", *a], self.repo)), "origin/master")
         self.git("remote", "set-url", "origin", "/nope")
         with self.assertRaisesRegex(RuntimeError, "default branch"):

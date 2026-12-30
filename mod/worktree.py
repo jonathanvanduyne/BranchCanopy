@@ -2,10 +2,10 @@
 """BranchCanopy's new worktrees. Each call prints one JSON object.
 
 worktree.py ticket <config.json> <text> <repo>   {key, title, branch}: the ticket in a pasted link, key or text, and a branch name for it
-worktree.py create <config.json> <repo> <branch> {path, pushed, error, behind}: the branch in its own worktree. A new branch starts at the
+worktree.py create <config.json> <repo> <branch> {path, error, behind}: the branch in its own worktree. A new branch starts at the
                                                  latest default branch and is pushed, unless `local` follows; one that exists gets
-                                                 what is new on the remote. `error` says why a push failed.
-                                                 `behind` says so when that isn't possible.
+                                                 what is new on the remote. `behind` says so when that isn't possible,
+                                                 and `error` why a push failed.
 worktree.py inspect <config.json> <repo> <path>  what removing that worktree would take with it, and `seen`, which stands for that state
 worktree.py remove <config.json> <repo> <path> <seen> <discard 0|1> <drop branch 0|1>
                                                  {branch_deleted, stashed}. Does nothing if the state is no longer the one in `seen`.
@@ -141,7 +141,7 @@ def catch_up(git, path, branch):
     return f"This is your own copy of the branch: {count(theirs)} on the remote {'is' if theirs == 1 else 'are'} missing in it, and {count(mine)} {'is' if mine == 1 else 'are'} only here. Pull under Source Control to bring them together."
 
 
-def create(repo, branch, base_dir, say=lambda step: None, existing=False, push=True):
+def create(repo, branch, base_dir, say=lambda step: None, existing=False, local=False):
     git = lambda *a, cwd=repo: sh(["git", *a], cwd, 600)
     if system.run(["git", "check-ref-format", "--branch", branch]).returncode or branch.startswith("-"):
         raise RuntimeError(f"“{branch}” can't be a branch name")
@@ -166,16 +166,15 @@ def create(repo, branch, base_dir, say=lambda step: None, existing=False, push=T
     else:
         git("worktree", "add", "--no-track", "-b", branch, path, default_ref(git))
     path = next((w["path"] for w in status.trees_of(repo) if w["branch"] == branch), path)  # as git writes it, which is how everything here finds it again
-    if has(repo, remote):
-        return {"path": path, "pushed": True, "error": None, "behind": behind}
-    if not push:
-        return {"path": path, "pushed": False, "error": None, "behind": None}
+    if has(repo, remote) or local:
+        return {"path": path, "error": None, "behind": behind}
     say("Pushing the branch")
+    error = None
     try:
         git("push", "--quiet", "-u", "origin", f"refs/heads/{branch}:refs/heads/{branch}", cwd=path)
     except Exception as e:
-        return {"path": path, "pushed": False, "error": str(e), "behind": None}
-    return {"path": path, "pushed": True, "error": None, "behind": None}
+        error = str(e)
+    return {"path": path, "error": error, "behind": None}
 
 
 def on_remote(git):
@@ -307,7 +306,7 @@ def main():
         elif mode == "create":
             steps = Path(config).parent / "canopy-data" / "step"  # what the window shows meanwhile
             steps.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            out = create(args[0], args[1], root(), lambda step: steps.write_text(step, encoding="utf-8"), "existing" in args[2:], "local" not in args[2:])
+            out = create(args[0], args[1], root(), lambda step: steps.write_text(step, encoding="utf-8"), "existing" in args[2:], "local" in args[2:])
         elif mode == "inspect":
             out = inspect(args[0], args[1])
         elif mode == "brings":
