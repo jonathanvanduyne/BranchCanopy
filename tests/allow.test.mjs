@@ -4,25 +4,54 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
 
-const { Allow, startIn, what } = await import("../mod/allow.js"), { Chat } = await import("../mod/chat.js");
-const theirs = { path: "/w/theirs", repo: "/r", branch: "theirs", tickets: [] }, own = { ...theirs, path: "/w/own", branch: "own" }, spec = { space: "s1", folder: theirs.path, name: "Claude", argv: ["claude"] };
+const { Allow, startIn, what } = await import("../mod/allow.js"),
+  { Chat } = await import("../mod/chat.js");
+const theirs = { path: "/w/theirs", repo: "/r", branch: "theirs", tickets: [] },
+  own = { ...theirs, path: "/w/own", branch: "own" },
+  spec = { space: "s1", folder: theirs.path, name: "Claude", argv: ["claude"] };
 state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
 /** The window with a teammate's worktree in it, whose branch brings `files` along. */
 function given(files, mark = "m1") {
-  state.shared = new Map(Object.entries({ "canopy.config": { agent: ["claude"] }, "canopy.local": { repos: [{ path: "/r", name: "r", default: "main", host: "github", worktrees: [theirs, own] }] },
-    "canopy.remote": { prs: [], reviews: [{ repo: "/r", number: 1, branch: "theirs", author: "sam" }] } }));
-  state.ran = []; state.overlays = [];
-  state.exec = async () => files ? { code: 0, stdout: JSON.stringify({ files, mark }), stderr: "" } : { code: 1, stdout: "", stderr: "no" };
+  state.shared = new Map(
+    Object.entries({
+      "canopy.config": { agent: ["claude"] },
+      "canopy.local": { repos: [{ path: "/r", name: "r", default: "main", host: "github", worktrees: [theirs, own] }] },
+      "canopy.remote": { prs: [], reviews: [{ repo: "/r", number: 1, branch: "theirs", author: "sam" }] },
+    }),
+  );
+  state.ran = [];
+  state.overlays = [];
+  state.exec = async () => (files ? { code: 0, stdout: JSON.stringify({ files, mark }), stderr: "" } : { code: 1, stdout: "", stderr: "no" });
 }
-const texts = part => part.render(cx).texts("#101010").map(x => x.text).join(" | ");
+const texts = part =>
+  part
+    .render(cx)
+    .texts("#101010")
+    .map(x => x.text)
+    .join(" | ");
 
 /** Clicks Start, and waits for the last look at the branch. */
-async function yes(ask) { const spawn = cx.spawn; let over; try { cx.spawn = fn => { over = fn(cx); }; click(ask, "allow-start"); } finally { cx.spawn = spawn; } await over; }
+async function yes(ask) {
+  const spawn = cx.spawn;
+  let over;
+  try {
+    cx.spawn = fn => {
+      over = fn(cx);
+    };
+    click(ask, "allow-start");
+  } finally {
+    cx.spawn = spawn;
+  }
+  await over;
+}
 
 test("in your own worktree the AI tool starts right away", async () => {
   given([]);
   assert.equal(await startIn(own, spec), true);
-  assert.deepEqual(state.ran.map(r => r[0]), ["tab.new"]);
+  assert.deepEqual(
+    state.ran.map(r => r[0]),
+    ["tab.new"],
+  );
 });
 test("in a teammate's it asks first, says what the branch changes, and remembers the yes until that is something else", async () => {
   given([{ path: ".claude/settings.json", gone: false }]);
@@ -67,7 +96,9 @@ test("nothing starts by itself in a teammate's worktree", () => {
   const chat = new Chat();
   state.spaces = [{ id: "s1", active: true, folder: theirs.path, tabs: [{ id: "t1", active: true }] }];
   state.panes = [{ tab: "t1", terminal: "x1", cwd: theirs.path }];
-  chat.closing = new Set(); chat.since = new Map([["s1", 0]]); chat.known = new Set(["s1"]);
+  chat.closing = new Set();
+  chat.since = new Map([["s1", 0]]);
+  chat.known = new Set(["s1"]);
   chat.keep();
   assert.deepEqual([state.ran, state.overlays], [[], []]);
   chat.width = 900;
@@ -76,7 +107,8 @@ test("nothing starts by itself in a teammate's worktree", () => {
   chat.since = new Map([["s1", 0]]);
   chat.keep();
   assert.equal(state.ran[0]?.[0], "tab.new", "in your own it does");
-  state.spaces = []; state.panes = [];
+  state.spaces = [];
+  state.panes = [];
 });
 test("each kind of file says what it does", () => {
   assert.match(what(".mcp.json"), /Starts other programs/);

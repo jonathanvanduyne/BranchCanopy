@@ -4,9 +4,11 @@ import test from "node:test";
 import { DEFAULTS } from "../mod/defaults.js";
 import { decide, isAside, pruned, signs } from "../mod/stuck.js";
 
-const NOW = Date.parse("2026-12-29T00:00:00Z"), DAYS = n => (NOW - n * 86400000) / 1000;
+const NOW = Date.parse("2026-12-29T00:00:00Z"),
+  DAYS = n => (NOW - n * 86400000) / 1000;
 const w = { path: "/w", branch: "AB-1-x", active: DAYS(1) };
-const find = (pr = null, tickets = [], tree = w, more = {}) => signs(tree, pr, tickets, { labels: DEFAULTS.stuck_labels, days: DEFAULTS.stale_days, now: NOW, ticketUrl: k => `t/${k}`, ...more }).map(s => s.id);
+const find = (pr = null, tickets = [], tree = w, more = {}) =>
+  signs(tree, pr, tickets, { labels: DEFAULTS.stuck_labels, days: DEFAULTS.stale_days, now: NOW, ticketUrl: k => `t/${k}`, ...more }).map(s => s.id);
 
 test("a label that says so holds a pull request up, however it is written", () => {
   for (const label of ["do-not-merge", "DO NOT MERGE", "status: blocked", "DNM"]) assert.deepEqual(find({ labels: [label] }), [`label:${label}`]);
@@ -17,7 +19,13 @@ test("so do conflicts, and a ticket that is blocked or on hold", () => {
   assert.deepEqual(find({ conflict: true, base: "main" }), ["conflict"]);
   assert.deepEqual(find(null, [["AB-1", { status: "In Progress", category: "indeterminate", blockers: [{ key: "AB-9" }] }]]), ["blocker:AB-1:AB-9"]);
   assert.deepEqual(find(null, [["AB-1", { status: "On Hold", category: "indeterminate" }]]), ["held:AB-1"]);
-  assert.deepEqual(find(null, [["AB-1", { status: "Unblocked", category: "indeterminate" }], ["AB-2", { error: "not found" }]]), []);
+  assert.deepEqual(
+    find(null, [
+      ["AB-1", { status: "Unblocked", category: "indeterminate" }],
+      ["AB-2", { error: "not found" }],
+    ]),
+    [],
+  );
 });
 test("stale is when nothing happened here nor on the pull request", () => {
   const old = { ...w, active: DAYS(20) };

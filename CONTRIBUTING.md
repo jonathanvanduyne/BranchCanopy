@@ -12,7 +12,8 @@ Bugs and ideas: open an issue. For a bug, add your system, the AI tool and the c
 1. Branch from `main`, or from your fork. `main` only changes through a pull request.
 2. Install your version to try it: `./install.sh`, on Windows `python install.py`.
 3. Run the tests: `python3 tests/run.py` and, with Node 22 or later, `node --test tests/*.mjs`. Some are skipped without Herdr: the README says how to get it for them.
-4. Open a pull request that says what changes for the person using it. GitHub runs the tests on macOS, Linux and Windows.
+4. Format the JavaScript: `npx prettier@3.10.3 --write "mod/*.js" "tests/*.mjs" "design/*.mjs"`. Lines have at most 160 characters; `.prettierrc.json` has the rest.
+5. Open a pull request that says what changes for the person using it. GitHub runs the tests on macOS, Linux and Windows.
 
 For something large, open an issue first.
 

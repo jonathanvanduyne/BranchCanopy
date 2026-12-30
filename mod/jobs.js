@@ -6,7 +6,27 @@ import { agents, closeOverlay, notify, panes, props, readTextFile, run, spaces, 
 import { button } from "./button.js";
 import { dot } from "./chip.js";
 import { endPrograms, terminalsOf } from "./close.js";
-import { AGENTS, DATA, agentName, argv, busy, colorOf, forgetColor, holding, job, ownerOf, programName, report, served, spaceOf, stackOf, tool, unsafe, warnUnsafe, worktrees } from "./data.js";
+import {
+  AGENTS,
+  DATA,
+  agentName,
+  argv,
+  busy,
+  colorOf,
+  forgetColor,
+  holding,
+  job,
+  ownerOf,
+  programName,
+  report,
+  served,
+  spaceOf,
+  stackOf,
+  tool,
+  unsafe,
+  warnUnsafe,
+  worktrees,
+} from "./data.js";
 import { kept } from "./kept.js";
 import { locked, wrong } from "./notice.js";
 import { TEXT } from "./sizes.js";
@@ -21,7 +41,10 @@ export const ask = (...args) => tool("worktree.py", args, 600000, { config: true
 export const madeIn = (path, all = worktrees()) => spaces().filter(s => !s.machine && holding(s.folder, all)?.path === path);
 
 export class Jobs {
-  constructor(reread) { this.reread = reread; this.mine = null; }
+  constructor(reread) {
+    this.reread = reread;
+    this.mine = null;
+  }
 
   tick(cx) {
     const j = job();
@@ -31,14 +54,22 @@ export class Jobs {
     this.mine = j.id;
     kept.job.set({ ...j, state: "running" });
     cx.spawn(async cx => {
-      try { await this[j.kind](j, cx); kept.job.set(null); }
-      catch (e) { this.fail(job() ?? j, String(e.message ?? e), e.made); }
+      try {
+        await this[j.kind](j, cx);
+        kept.job.set(null);
+      } catch (e) {
+        this.fail(job() ?? j, String(e.message ?? e), e.made);
+      }
     });
   }
 
   fail({ argv: _prompt, ...j }, error, made = null) {
     kept.job.set({ ...j, state: "failed", error, made });
-    report(`Couldn't ${j.kind} ${j.name ?? "the worktree"}`, error, worktrees().find(w => w.path === j.path));
+    report(
+      `Couldn't ${j.kind} ${j.name ?? "the worktree"}`,
+      error,
+      worktrees().find(w => w.path === j.path),
+    );
   }
 
   say(step) {
@@ -48,10 +79,14 @@ export class Jobs {
 
   async create(j, cx) {
     // worktree.py writes the step it is at next to its data.
-    const file = `${DATA()}/step`, before = await readTextFile(file).catch(() => null);
-    let over = false, moved = false;
+    const file = `${DATA()}/step`,
+      before = await readTextFile(file).catch(() => null);
+    let over = false,
+      moved = false;
     this.say("Getting the latest");
-    const work = ask("create", j.repo, j.branch, ...(j.existing ? ["existing"] : [])).finally(() => { over = true; });
+    const work = ask("create", j.repo, j.branch, ...(j.existing ? ["existing"] : [])).finally(() => {
+      over = true;
+    });
     work.catch(() => null);
     while (!over) {
       await cx.sleep(200);
@@ -76,15 +111,24 @@ export class Jobs {
     if (!w) throw new Error("Its folder is no longer a worktree of this repository");
     const waits = Boolean(j.plain || ownerOf(w)); // a teammate's: the AI tool starts there when you say so, see allow.js
     kept.job.set({ ...job(), path: j.path });
-    const there = spaceOf(w), plain = waits || Boolean(unsafe(w)) || !AGENTS[programName(argv()[0])]; // Herdr may not know another tool as an agent: then its terminal is all to wait for
+    const there = spaceOf(w),
+      plain = waits || Boolean(unsafe(w)) || !AGENTS[programName(argv()[0])]; // Herdr may not know another tool as an agent: then its terminal is all to wait for
     if (there) run("space.select", { id: there.id });
-    else if (unsafe(w)) { run("space.new", { name: j.name, folder: j.path, focus: true }); warnUnsafe(w); }
-    else run("space.new", { name: j.name, folder: j.path, ...(waits ? {} : { argv: j.argv }), focus: true });
+    else if (unsafe(w)) {
+      run("space.new", { name: j.name, folder: j.path, focus: true });
+      warnUnsafe(w);
+    } else run("space.new", { name: j.name, folder: j.path, ...(waits ? {} : { argv: j.argv }), focus: true });
     for (const until = Date.now() + 20000; Date.now() < until; await cx.sleep(150)) {
-      const space = spaceOf(w), tabs = new Set(space?.tabs.map(t => t.id)), own = panes().filter(p => tabs.has(p.tab) && p.terminal);
+      const space = spaceOf(w),
+        tabs = new Set(space?.tabs.map(t => t.id)),
+        own = panes().filter(p => tabs.has(p.tab) && p.terminal);
       const up = agents().some(a => a.space === space?.id) || own.some(p => plain || p.program?.agent);
       if (up) this.say("Loading the files");
-      if (up && plain && !there) served(space.id, own.map(p => p.terminal)); // else chat.js would open another one beside it
+      if (up && plain && !there)
+        served(
+          space.id,
+          own.map(p => p.terminal),
+        ); // else chat.js would open another one beside it
       if (up && kept.git.get()?.folder === j.path) return;
     }
     // A slow agent isn't an error: its terminal is on screen, and it may be asking something.
@@ -97,12 +141,13 @@ export class Jobs {
     let left = false;
     if (!j.main && stackOf({ path: j.path })?.running) {
       this.say("Stopping its dev stack");
-      left = await stopStack({ path: j.path }) === false;
+      left = (await stopStack({ path: j.path })) === false;
     }
     const open = madeIn(j.path);
     if (open.length) {
       this.say("Closing its chats and terminals");
-      const tabs = open.flatMap(s => s.tabs), theirs = new Set(terminalsOf(tabs).map(p => p.terminal));
+      const tabs = open.flatMap(s => s.tabs),
+        theirs = new Set(terminalsOf(tabs).map(p => p.terminal));
       await endPrograms(tabs);
       for (const s of open) run("space.close", { id: s.id, confirmed: true });
       for (const until = Date.now() + 8000; madeIn(j.path).length && Date.now() < until;) await cx.sleep(100);
@@ -116,8 +161,15 @@ export class Jobs {
     await this.reread(cx);
     leaveHome();
     notify({
-      title: j.main ? `The main checkout is on ${j.to}` : `Removed ${j.name}`, level: "success",
-      body: [done.stashed && `Your changes are in the stash “${done.stashed}”.`, done.branch_deleted ? "The local branch is deleted too." : j.name && "The local branch is still there.", left && "Its dev stack wasn't started by BranchCanopy, so it may still run."].filter(Boolean).join(" "),
+      title: j.main ? `The main checkout is on ${j.to}` : `Removed ${j.name}`,
+      level: "success",
+      body: [
+        done.stashed && `Your changes are in the stash “${done.stashed}”.`,
+        done.branch_deleted ? "The local branch is deleted too." : j.name && "The local branch is still there.",
+        left && "Its dev stack wasn't started by BranchCanopy, so it may still run.",
+      ]
+        .filter(Boolean)
+        .join(" "),
     });
   }
 }
@@ -125,7 +177,19 @@ export class Jobs {
 /** How far the job is, for the dialog that started it. */
 export function progress(t) {
   const j = job();
-  return v_flex().flex_none().gap(14).child(div().truncate().text_size(TEXT.lead).font_semibold().text_color(t.foreground).child(j?.name ?? "")).children(j ? [steps(j, t)] : []).child(locked(t));
+  return v_flex()
+    .flex_none()
+    .gap(14)
+    .child(
+      div()
+        .truncate()
+        .text_size(TEXT.lead)
+        .font_semibold()
+        .text_color(t.foreground)
+        .child(j?.name ?? ""),
+    )
+    .children(j ? [steps(j, t)] : [])
+    .child(locked(t));
 }
 
 /** The dialog over a worktree that is being opened. Gone when it's done. */
@@ -135,15 +199,51 @@ export class Progress {
     if (!props()?.overlay) return;
     this.handle.focus();
     this.id = job()?.id;
-    cx.timer.every(150, () => { if (job()?.id !== this.id) this.close(); });
+    cx.timer.every(150, () => {
+      if (job()?.id !== this.id) this.close();
+    });
   }
-  close() { closeOverlay(props().overlay); }
+  close() {
+    closeOverlay(props().overlay);
+  }
   render() {
-    const t = theme(), j = job(), failed = j?.state === "failed", w = worktrees().find(w => w.path === j?.path);
-    return v_flex().id("canopy-progress").track_focus(this.handle).size_full().p(18).gap(12).bg(t.popover).text_size(TEXT.lead).text_color(t.foreground)
-      .on_key_down((e, cx) => { if (!busy() && e.key === "escape") this.close(); cx.stop_propagation(); })
-      .child(h_flex().flex_none().gap(8).items_center().child(dot(w ? colorOf(w) : t.accent)).child(div().text_size(TEXT.title).font_semibold().child(failed ? "Couldn't open it" : "Opening worktree")))
+    const t = theme(),
+      j = job(),
+      failed = j?.state === "failed",
+      w = worktrees().find(w => w.path === j?.path);
+    return v_flex()
+      .id("canopy-progress")
+      .track_focus(this.handle)
+      .size_full()
+      .p(18)
+      .gap(12)
+      .bg(t.popover)
+      .text_size(TEXT.lead)
+      .text_color(t.foreground)
+      .on_key_down((e, cx) => {
+        if (!busy() && e.key === "escape") this.close();
+        cx.stop_propagation();
+      })
+      .child(
+        h_flex()
+          .flex_none()
+          .gap(8)
+          .items_center()
+          .child(dot(w ? colorOf(w) : t.accent))
+          .child(
+            div()
+              .text_size(TEXT.title)
+              .font_semibold()
+              .child(failed ? "Couldn't open it" : "Opening worktree"),
+          ),
+      )
       .child(failed ? wrong(j.error ?? "", t) : progress(t))
-      .when(failed, el => el.child(div().flex_1()).child(h_flex().justify_end().child(button("progress-close", "Close", "quiet", t, () => this.close()))));
+      .when(failed, el =>
+        el.child(div().flex_1()).child(
+          h_flex()
+            .justify_end()
+            .child(button("progress-close", "Close", "quiet", t, () => this.close())),
+        ),
+      );
   }
 }

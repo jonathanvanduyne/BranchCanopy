@@ -3,17 +3,36 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { cx, state, themeFrom } from "../design/draw.mjs";
-const { Strip } = await import("../mod/strip.js"), { Viewer } = await import("../mod/viewer.js"), { hold, isHome } = await import("../mod/data.js"), { goHome, leaveHome, stirring } = await import("../mod/home.js");
+const { Strip } = await import("../mod/strip.js"),
+  { Viewer } = await import("../mod/viewer.js"),
+  { hold, isHome } = await import("../mod/data.js"),
+  { goHome, leaveHome, stirring } = await import("../mod/home.js");
 
-const tree = (branch, more = {}) => ({ path: `/shop/${branch}`, branch, tickets: [], dirty: 0, active: 1, main: false, ...more }), space = (w, active = false) => ({ id: w.path, name: w.branch, folder: w.path, active, status: "idle", tabs: [] });
+const tree = (branch, more = {}) => ({ path: `/shop/${branch}`, branch, tickets: [], dirty: 0, active: 1, main: false, ...more }),
+  space = (w, active = false) => ({ id: w.path, name: w.branch, folder: w.path, active, status: "idle", tabs: [] });
 /** `open`: the worktrees with a space, the first one is shown. */
 function set(worktrees, open, more = {}) {
   state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
-  state.shared = new Map(Object.entries({ "canopy.config": { repos: ["/shop"] }, "canopy.local": { repos: [{ path: "/shop", name: "shop", default: "develop", worktrees }] }, "canopy.remote": { prs: [], reviews: [] }, "canopy.setup": { repos: true, agent: true, host: true, tickets: true }, ...more }));
-  state.spaces = open.map((w, i) => space(w, !i)); state.ran = [];
+  state.shared = new Map(
+    Object.entries({
+      "canopy.config": { repos: ["/shop"] },
+      "canopy.local": { repos: [{ path: "/shop", name: "shop", default: "develop", worktrees }] },
+      "canopy.remote": { prs: [], reviews: [] },
+      "canopy.setup": { repos: true, agent: true, host: true, tickets: true },
+      ...more,
+    }),
+  );
+  state.spaces = open.map((w, i) => space(w, !i));
+  state.ran = [];
 }
-const header = () => { const s = new Strip(); Object.assign(s, { width: 1400, offset: 0, error: null }); return s.render().html(); };
-const main = tree("develop", { main: true }), a = tree("a"), b = tree("b", { active: 5 });
+const header = () => {
+  const s = new Strip();
+  Object.assign(s, { width: 1400, offset: 0, error: null });
+  return s.render().html();
+};
+const main = tree("develop", { main: true }),
+  a = tree("a"),
+  b = tree("b", { active: 5 });
 
 test("a main checkout is home while it is on the default branch, whatever that is called", () => {
   set([main], []);
@@ -32,7 +51,8 @@ test("it has no card, not even when the window shows it, and has one on another 
 test("without worktrees the window says so, and offers to make one", () => {
   set([main], [main]);
   assert.ok(header().includes("No worktrees yet"));
-  const v = new Viewer(); v.init(null, cx);
+  const v = new Viewer();
+  v.init(null, cx);
   assert.match(v.render().html(), /No worktrees yet.*New Worktree/s);
 });
 test("it goes to the worktree you were in last, never to home or to one on hold", () => {

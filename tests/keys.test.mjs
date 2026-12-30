@@ -4,7 +4,9 @@ import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 
 const MOD = new URL("../mod/", import.meta.url);
-const files = readdirSync(MOD).filter(f => f.endsWith(".js")).map(f => [f, readFileSync(new URL(f, MOD), "utf8")]);
+const files = readdirSync(MOD)
+  .filter(f => f.endsWith(".js"))
+  .map(f => [f, readFileSync(new URL(f, MOD), "utf8")]);
 
 test("dialogs with text fields let typing through", () => {
   const typed = files.filter(([f, code]) => f === "dialog.js" || /\b(Input|Textarea)State\.new\(/.test(code)); // dialog.js: the frame of several of them

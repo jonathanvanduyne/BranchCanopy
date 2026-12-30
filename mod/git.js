@@ -15,16 +15,29 @@ export function folderNow() {
   const w = current();
   if (w) return w.path;
   const space = spaces().find(s => s.active);
-  return space?.machine ? null : panes().find(p => p.pane === focused()?.pane)?.cwd ?? space?.folder ?? null;
+  return space?.machine ? null : (panes().find(p => p.pane === focused()?.pane)?.cwd ?? space?.folder ?? null);
 }
 
 /** Where the checked out branch stands, from what is known here without asking the remote: {branch, base, home, ahead, theirs, behind, merging, stash}.
  *  `ahead` is null while the branch isn't on the remote, `theirs` counts commits there that aren't here, `behind` what `base` has gained. */
 async function standing(root) {
-  const one = async args => { const r = await git(root, args); return r.code === 0 ? r.stdout.trim() : null; };
-  const [branch, head, merge, stash] = await Promise.all([one(["symbolic-ref", "--short", "-q", "HEAD"]), one(["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]), one(["rev-parse", "-q", "--verify", "MERGE_HEAD"]), one(["rev-parse", "-q", "--verify", "refs/stash"])]);
-  const home = head?.replace(/^origin\//, "") ?? "main", w = current(), base = (w?.path === root && prOf(w)?.base) || home;
-  const [both, behind] = await Promise.all([branch && one(["rev-list", "--left-right", "--count", `refs/remotes/origin/${branch}...HEAD`]), one(["rev-list", "--count", `HEAD..refs/remotes/origin/${base}`])]);
+  const one = async args => {
+    const r = await git(root, args);
+    return r.code === 0 ? r.stdout.trim() : null;
+  };
+  const [branch, head, merge, stash] = await Promise.all([
+    one(["symbolic-ref", "--short", "-q", "HEAD"]),
+    one(["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]),
+    one(["rev-parse", "-q", "--verify", "MERGE_HEAD"]),
+    one(["rev-parse", "-q", "--verify", "refs/stash"]),
+  ]);
+  const home = head?.replace(/^origin\//, "") ?? "main",
+    w = current(),
+    base = (w?.path === root && prOf(w)?.base) || home;
+  const [both, behind] = await Promise.all([
+    branch && one(["rev-list", "--left-right", "--count", `refs/remotes/origin/${branch}...HEAD`]),
+    one(["rev-list", "--count", `HEAD..refs/remotes/origin/${base}`]),
+  ]);
   const [theirs, ahead] = both ? both.split(/\s+/).map(Number) : [0, null];
   return { branch, base, home, ahead, theirs, behind: Number(behind ?? 0), merging: Boolean(merge), stash };
 }
@@ -32,7 +45,8 @@ async function standing(root) {
 /** Keeps `kept.git` = {folder, root, repo, hasHead, head, files, limited, error, stamp} right for the shown folder. */
 export class Repo {
   start(cx, onVisit, onRefresh) {
-    this.onVisit = onVisit; this.onRefresh = onRefresh;
+    this.onVisit = onVisit;
+    this.onRefresh = onRefresh;
     this.tick(cx);
     cx.timer.every(300, cx => this.tick(cx));
   }
@@ -46,20 +60,27 @@ export class Repo {
       if (!folder) kept.git.set(null); // else the viewer would keep the last worktree's file
       this.onVisit(folder, cx);
     }
-    const v = this.visit, now = Date.now();
-    if (!folder || v.busy || window()?.active === false && v.root) return;
+    const v = this.visit,
+      now = Date.now();
+    if (!folder || v.busy || (window()?.active === false && v.root)) return;
     if ((v.dirty && now >= v.next) || now >= v.poll) this.refresh(v, cx);
   }
 
   refresh(v, cx) {
-    v.busy = true; v.dirty = false;
+    v.busy = true;
+    v.dirty = false;
     const started = Date.now();
     cx.spawn(async cx => {
       let data;
-      try { data = await this.read(v); }
-      catch (e) { data = { root: v.root ?? v.folder, repo: Boolean(v.root), hasHead: false, files: this.data?.files ?? [], error: String(e.message ?? e) }; }
+      try {
+        data = await this.read(v);
+      } catch (e) {
+        data = { root: v.root ?? v.folder, repo: Boolean(v.root), hasHead: false, files: this.data?.files ?? [], error: String(e.message ?? e) };
+      }
       const took = Date.now() - started;
-      v.busy = false; v.next = Date.now() + Math.max(400, Math.min(60000, 5 * took)); v.poll = Date.now() + Math.max(10000, 5 * took);
+      v.busy = false;
+      v.next = Date.now() + Math.max(400, Math.min(60000, 5 * took));
+      v.poll = Date.now() + Math.max(10000, 5 * took);
       if (this.visit !== v) return;
       this.watch(v, cx);
       this.data = data;
@@ -73,12 +94,25 @@ export class Repo {
   async read(v) {
     const top = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: v.folder });
     if (top.code !== 0) return { root: v.folder, repo: false, hasHead: false, files: [], error: null };
-    const root = v.root = top.stdout.trim();
-    const [status, head] = await Promise.all([git(root, ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"]), git(root, ["rev-parse", "--verify", "HEAD"])]);
+    const root = (v.root = top.stdout.trim());
+    const [status, head] = await Promise.all([
+      git(root, ["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all"]),
+      git(root, ["rev-parse", "--verify", "HEAD"]),
+    ]);
     if (status.code !== 0) throw new Error(status.stderr.trim());
-    const hasHead = head.code === 0, entries = status.stdout.split("\0").filter(Boolean);
+    const hasHead = head.code === 0,
+      entries = status.stdout.split("\0").filter(Boolean);
     const counts = hasHead && entries.length ? await git(root, ["diff", "HEAD", "--numstat", "-z", "--no-renames"]) : null;
-    return { root, repo: true, hasHead, head: head.stdout.trim(), ...(hasHead ? await standing(root) : {}), files: parseStatus(entries.slice(0, MAX).join("\0"), counts?.stdout ?? ""), limited: entries.length > MAX, error: null };
+    return {
+      root,
+      repo: true,
+      hasHead,
+      head: head.stdout.trim(),
+      ...(hasHead ? await standing(root) : {}),
+      files: parseStatus(entries.slice(0, MAX).join("\0"), counts?.stdout ?? ""),
+      limited: entries.length > MAX,
+      error: null,
+    };
   }
 
   watch(v, cx) {
@@ -90,9 +124,16 @@ export class Repo {
           v.watching = watchFolder(v.root ?? v.folder);
           if ((await v.watching).length) v.dirty = true;
         }
-      } catch { /* too many folders to watch: the 10 s poll carries on */ }
+      } catch {
+        /* too many folders to watch: the 10 s poll carries on */
+      }
     });
   }
   /** Look again now: something here changed the repo. */
-  now() { if (this.visit) { this.visit.dirty = true; this.visit.next = 0; } }
+  now() {
+    if (this.visit) {
+      this.visit.dirty = true;
+      this.visit.next = 0;
+    }
+  }
 }

@@ -1,5 +1,7 @@
-// Every size that BranchCanopy's window uses again and again, by name. Text and corners have no other sizes anywhere; the shared components (button.js, chip.js, field.js, toggle.js, row.js, notice.js, steps.js,
-// dialog.js) take their heights, icons and spaces from here too. tests/design.test.mjs holds them to it. design/README.md says when to use which. Without imports, so that Node can test it.
+// Every size that BranchCanopy's window uses again and again, by name. Text and corners have no other sizes anywhere; the shared components (button.js,
+// chip.js, field.js, toggle.js, row.js, notice.js, steps.js,
+// dialog.js) take their heights, icons and spaces from here too. tests/design.test.mjs holds them to it. design/README.md says when to use which. Without
+// imports, so that Node can test it.
 
 /** Text. `body` is the one for sentences, `control` for what can be pressed or typed in. Code has a size of its own, from the settings. */
 export const TEXT = { mini: 10, badge: 10.5, note: 11, small: 11.5, body: 12, control: 12.5, lead: 13, title: 14, heading: 16 };

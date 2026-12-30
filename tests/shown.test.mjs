@@ -5,7 +5,12 @@ import test from "node:test";
 import { SKILL_GROUPS } from "../mod/defaults.js";
 import { flip, sorted } from "../mod/shown.js";
 
-const all = [{ say: "/release", origin: "repo" }, { say: "/tidy", origin: "own" }, { say: "/kit:draw", origin: "more" }, { say: "/kit:new", origin: "more" }];
+const all = [
+  { say: "/release", origin: "repo" },
+  { say: "/tidy", origin: "own" },
+  { say: "/kit:draw", origin: "more" },
+  { say: "/kit:new", origin: "more" },
+];
 const names = ({ shown, hidden }) => [shown.map(s => s.say), hidden.map(s => s.say)];
 
 test("everything shows until you hide it", () => assert.deepEqual(names(sorted(all)), [all.map(s => s.say), []]));
@@ -21,5 +26,8 @@ test("hiding twice brings it back, and leaves the others and the list itself alo
 });
 test("setup.py knows the same groups", () => {
   const code = readFileSync(new URL("../mod/setup.py", import.meta.url), "utf8");
-  assert.deepEqual([...code.match(/key == "skill_groups_hidden":\s+return .* in \(([^)]*)\)/)[1].matchAll(/"(\w+)"/g)].map(m => m[1]), Object.keys(SKILL_GROUPS));
+  assert.deepEqual(
+    [...code.match(/key == "skill_groups_hidden":\s+return .* in \(([^)]*)\)/)[1].matchAll(/"(\w+)"/g)].map(m => m[1]),
+    Object.keys(SKILL_GROUPS),
+  );
 });

@@ -7,14 +7,22 @@ test("the newest error comes first, and the same one again only counts up", () =
   let list = withError([], { title: "Couldn't push", text: "rejected", path: "/a", branch: "a" }, 1);
   list = withError(list, { title: "Couldn't merge", text: new Error("x").message }, 2);
   list = withError(list, { title: "Couldn't push", text: "rejected", path: "/a", branch: "a" }, 3);
-  assert.deepEqual(list.map(e => [e.id, e.title, e.times, e.at]), [[1, "Couldn't push", 2, 3], [2, "Couldn't merge", 1, 2]]);
+  assert.deepEqual(
+    list.map(e => [e.id, e.title, e.times, e.at]),
+    [
+      [1, "Couldn't push", 2, 3],
+      [2, "Couldn't merge", 1, 2],
+    ],
+  );
   assert.equal(withError(list, { title: "Couldn't push", text: "rejected", path: "/b" }, 4).length, 3); // another worktree's
 });
 test("the list stays short, and every error in it has its own id", () => {
   let list = [];
   for (let i = 0; i < 70; i++) list = withError(list, { title: `e${i}`, text: "x".repeat(9000) }, i);
-  assert.equal(list.length, 50); assert.equal(new Set(list.map(e => e.id)).size, 50);
-  assert.equal(list[0].title, "e69"); assert.equal(list[0].text.length, 4000);
+  assert.equal(list.length, 50);
+  assert.equal(new Set(list.map(e => e.id)).size, 50);
+  assert.equal(list[0].title, "e69");
+  assert.equal(list[0].text.length, 4000);
 });
 test("a password in an address is left out", () => {
   const [e] = withError([], { title: "Couldn't push", text: "fatal: unable to access 'https://me:s3cret@example.com/x.git'" }, 1);
