@@ -33,7 +33,7 @@ async function endStacks(open) {
   await Promise.all(
     mine.map(async ([path, terminal]) => {
       await hc(["keys", terminal, "ctrl+c"]); // refused when it has ended already. Whether it has is what counts:
-      if (!(await tool("stack.py", ["ended", path], 200000, { config: true })).ended) throw new Error("its dev stack didn't stop");
+      if (!(await tool("stack.py", ["ended", path], 200000, { config: true })).ended) throw new Error("its app didn't stop");
     }),
   );
 }

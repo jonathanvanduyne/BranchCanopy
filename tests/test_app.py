@@ -1,4 +1,5 @@
 """Run: python3 -m unittest discover -s tests"""
+import errno
 import json
 import os
 import subprocess
@@ -17,7 +18,7 @@ import skills
 
 
 def known(**more):
-    return {"main": False, "set": True, "running": False, "taken": False, "alive": False, "url": "http://localhost:4110", "setup": False, "stop": False, **more}
+    return {"main": False, "set": True, "running": False, "taken": False, "alive": False, "url": "http://localhost:4110", "setup": False, "stop": False, "env": {"CANOPY_PORT": "4110", "CANOPY_NAME": "w"}, **more}
 
 
 class App(unittest.TestCase):
@@ -57,6 +58,9 @@ class App(unittest.TestCase):
         find = lambda folder: app.here({}, self.data, folder)[0]
         self.assertEqual([find(self.tree + "/src"), find(self.tree), find(self.repo), find(self.repo + "/trees")], [self.tree, self.tree, self.repo, self.repo])
 
+    def test_state_says_what_its_commands_get(self):
+        self.assertRegex(app.state({}, self.data, self.tree), r"doesn't run(.|\n)*CANOPY_PORT=4110 CANOPY_NAME=w$")
+
     def test_other_folders_and_projects_without_commands_are_told_so(self):
         with self.assertRaisesRegex(SystemExit, "the project's own way"):
             app.here({}, self.data, self.dir)
@@ -91,8 +95,17 @@ class App(unittest.TestCase):
             threading.Timer(0.3, self.now).start()
             return {}
         self.window(react)
-        with self.assertRaisesRegex(SystemExit, "ended again(.|\n)*no such module"):
+        with self.assertRaisesRegex(SystemExit, "start command is over(.|\n)*`state`(.|\n)*no such module"):
             app.start({}, self.data, self.tree)
+
+    def test_a_sign_in_address_is_passed_on_and_not_kept(self):
+        with self.assertRaisesRegex(SystemExit, "doesn't run"):
+            app.login({}, self.data, self.tree, "admin")
+        self.now(running=True, login=True, roles=["admin", "viewer"])
+        self.assertIn("`login <role>` opens it signed in: admin, viewer", app.state({}, self.data, self.tree))
+        self.window(lambda q: {"url": "http://localhost:4110/?token=" + q["role"]})
+        self.assertEqual(app.login({}, self.data, self.tree, "admin"), "http://localhost:4110/?token=admin")
+        self.assertNotIn("token", Path(self.data, "app-answer.json").read_text())
 
     def test_stop_asks_only_when_something_runs(self):
         self.window(lambda q: {})
@@ -121,7 +134,16 @@ class App(unittest.TestCase):
     def test_a_sandbox_without_a_network_is_not_a_stopped_app(self):
         with mock.patch.object(app.socket.socket, "connect", side_effect=PermissionError), self.assertRaisesRegex(SystemExit, "outside the sandbox"):
             app.check_reach()
+        with mock.patch.object(app.socket, "if_nameindex", return_value=[(1, "lo")]), self.assertRaisesRegex(SystemExit, "outside the sandbox"):
+            app.check_reach()  # its own network: nothing refuses, and nothing is there
         app.check_reach()
+
+    def test_a_folder_that_it_may_not_write_in_is_said_and_other_failures_are_not_hidden(self):
+        for code, raised, said in ((errno.EROFS, SystemExit, "run it outside"), (errno.EACCES, SystemExit, "run it outside"), (errno.ENOSPC, OSError, "full")):
+            with self.subTest(code), mock.patch.object(app, "DATA", self.data), mock.patch.object(sys, "argv", ["app.py", "log"]), \
+                    mock.patch.object(app, "config", return_value={}), mock.patch.object(app, "check_reach"), \
+                    mock.patch.dict(app.DO, log=mock.Mock(side_effect=OSError(code, "full"))), self.assertRaisesRegex(raised, said):
+                app.main()
 
 
 class Teach(unittest.TestCase):
@@ -130,9 +152,9 @@ class Teach(unittest.TestCase):
         self.addCleanup(d.cleanup)
         self.home = d.name
         env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME")}
-        for patch in (mock.patch.dict(os.environ, {**env, "HOME": self.home, "USERPROFILE": self.home}, clear=True),):
-            patch.start()
-            self.addCleanup(patch.stop)
+        patch = mock.patch.dict(os.environ, {**env, "HOME": self.home, "USERPROFILE": self.home}, clear=True)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def file(self, folder):
         return Path(self.home, folder, "worktree-app", "SKILL.md")
@@ -161,6 +183,11 @@ class Teach(unittest.TestCase):
     def test_the_command_runs_in_every_shell(self):
         with mock.patch.object(app.system, "python", return_value=os.sep.join(["", "My Programs", "python"])):
             self.assertTrue(app.command().startswith('"/My Programs/python" -X utf8 '))
+            app.teach({})
+            self.assertIn("In PowerShell", self.file(".claude/skills").read_text(encoding="utf-8"))
+        with mock.patch.object(app.system, "python", return_value="python"), mock.patch.object(app, "__file__", "/canopy/app.py"):
+            app.teach({})
+            self.assertNotIn("PowerShell", self.file(".claude/skills").read_text(encoding="utf-8"))
         r = subprocess.run(app.system.shell(app.command() + " nonsense"), capture_output=True, text=True)
         self.assertIn("state | start | stop | log", r.stderr)
 

@@ -55,7 +55,7 @@ test("the dots tell the most pressing thing, and nothing when all is quiet", () 
   const failed = { state: "failed", failed: 1, stamp: "a" },
     stack = ["Running", "positive"];
   assert.deepEqual(hint({ on: CARD_ICONS, stack, tests: failed, stamp: "a" }), ["negative", "Tests: 1 test failed"]);
-  assert.deepEqual(hint({ on: CARD_ICONS, stack, tests: failed, stamp: "changed since" }), ["positive", "Dev stack: Running"]);
+  assert.deepEqual(hint({ on: CARD_ICONS, stack, tests: failed, stamp: "changed since" }), ["positive", "App: Running"]);
   assert.equal(hint({ on: CARD_ICONS, stack: ["Stopped", "neutral"] }), null);
   assert.equal(hint({ on: ["pull"], stack, tests: failed, stamp: "a" }), null);
 });

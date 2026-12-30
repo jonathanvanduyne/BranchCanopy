@@ -286,7 +286,7 @@ export function stackOf(w) {
   const s = kept.stacks.get()?.stacks?.[w?.path];
   return s ? { ...s, stopping: Boolean(kept.stops.get()?.[w.path]?.busy) } : null;
 }
-export const openStack = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 520, height: 640, props: { part: "stack", path: w.path } });
+export const openStack = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 520, height: 720, props: { part: "stack", path: w.path } });
 
 /** What the last run of a worktree's tests came to, or null: see testing.py. */
 export const testsOf = w => kept.tests.get()?.[w?.path] ?? null;

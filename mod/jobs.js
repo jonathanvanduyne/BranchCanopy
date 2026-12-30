@@ -31,7 +31,7 @@ import { kept } from "./kept.js";
 import { locked, wrong } from "./notice.js";
 import { TEXT } from "./sizes.js";
 import { leaveHome } from "./home.js";
-import { stopStack } from "./stack.js";
+import { cleanStack, stopStack } from "./stack.js";
 import { steps } from "./steps.js";
 import { theme } from "./theme.js";
 
@@ -139,8 +139,9 @@ export class Jobs {
     this.say("Checking it once more");
     if ((await ask("inspect", j.repo, j.path)).seen !== j.seen) throw new Error("Something changed in this worktree since you looked. Check it again.");
     let left = false;
+    const cleanup = !j.main && !j.unclean && stackOf({ path: j.path })?.cleanup;
     if (!j.main && stackOf({ path: j.path })?.running) {
-      this.say("Stopping its dev stack");
+      this.say("Stopping its app");
       left = (await stopStack({ path: j.path })) === false;
     }
     const open = madeIn(j.path);
@@ -155,6 +156,10 @@ export class Jobs {
       // The space goes first, its programs a moment later. Windows deletes no folder that one of them is still in.
       for (const until = Date.now() + 8000; terminals().some(x => x.state === "live" && theirs.has(x.address)) && Date.now() < until;) await cx.sleep(50);
     }
+    if (cleanup) {
+      this.say("Cleaning up its data");
+      await cleanStack({ path: j.path });
+    }
     this.say(j.main ? `Switching to ${j.to}` : "Deleting the folder");
     const done = await ask("remove", j.repo, j.path, j.seen, j.discard ? "1" : "0", j.drop ? "1" : "0");
     if (!j.main) forgetColor(j.path);
@@ -166,7 +171,7 @@ export class Jobs {
       body: [
         done.stashed && `Your changes are in the stash “${done.stashed}”.`,
         done.branch_deleted ? "The local branch is deleted too." : j.name && "The local branch is still there.",
-        left && "Its dev stack wasn't started by BranchCanopy, so it may still run.",
+        left && "Its app wasn't started by BranchCanopy, so it may still run.",
       ]
         .filter(Boolean)
         .join(" "),
