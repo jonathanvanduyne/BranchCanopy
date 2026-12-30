@@ -3,6 +3,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { notify } from "herdr";
+import { button } from "./button.js";
 import { INK, TINT } from "./colors.js";
 import {
   EYE,
@@ -515,6 +516,27 @@ export class Status {
   // --- the lists under them ---
 
   todo(rows, pr, t) {
+    const w = current(),
+      ended = endedOf(w);
+    if (!rows.length && ended && !ended.later)
+      return [
+        h_flex()
+          .h(52)
+          .px(14)
+          .gap(8)
+          .items_center()
+          .text_size(TEXT.control)
+          .text_color(t.positive)
+          .child(icon("circle-check", 15, t.positive))
+          .child(
+            div()
+              .flex_1()
+              .min_w(0)
+              .truncate()
+              .child(ended.state === "merged" ? "Merged. This work is done!" : "Closed. Nothing is left to do here"),
+          )
+          .child(button("done-remove", "Remove this worktree…", "main", t, () => removeWorktree(w))),
+      ];
     if (!rows.length)
       return [
         h_flex()
@@ -685,7 +707,7 @@ export class Status {
       });
     if (!sel)
       return root
-        .child(div().p(14).text_size(TEXT.body).text_color(t.muted).child(nothingYet()))
+        .child(div().p(14).text_size(TEXT.body).text_color(t.muted).child(nothingYet("The ticket and pull request show here once you open a worktree")))
         .when(mistakes().length > 0, el => el.child(div().id("canopy-errors").flex_1().min_h(0).overflow_y_scrollbar().children(this.errors.list(t))));
     const tab = this.tab;
     const unplaced = tracker() === "azure" && !kept.config.get()?.azure?.project && hostName(sel.repo) !== HOSTS.azure;
@@ -769,14 +791,7 @@ export class Status {
                 : data.failed?.includes(sel.repo)
                   ? this.empty("no-pr", PR, "Couldn't read pull requests", "Check the sign-in", openSetup, t)
                   : over
-                    ? this.empty(
-                        "over-pr",
-                        PR,
-                        endOf(over)[1],
-                        over.later ? `Open #${over.number}` : "Remove this worktree",
-                        over.later ? (_e, cx) => openUrl(cx, over.url) : () => removeWorktree(sel),
-                        t,
-                      )
+                    ? this.empty("over-pr", PR, endOf(over)[1], `See it on ${hostName(sel.repo)}`, (_e, cx) => openUrl(cx, over.url), t)
                     : at
                       ? this.empty(
                           "at-pr",

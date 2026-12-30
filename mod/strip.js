@@ -75,7 +75,7 @@ const LIGHTS = 78,
   WORDS = 900 /* the narrowest header with its name in it */,
   AMPLE = 1200 /* and the narrowest one with words around the branch at its start */,
   LEAST = 190,
-  MORE = 46 /* the button for the cards that don't fit */,
+  MORE = 78 /* the button for the cards that don't fit */,
   TURN = 60 /* the words "Your turn" on a card */,
   MOST = 440; // LIGHTS clears the Mac's window buttons, which are as large at every zoom
 const COMING = "coming"; // in place of a path, for the worktree being made
@@ -241,6 +241,8 @@ export class Strip {
       mine = Boolean(now) && (now.path === w.path || (now.kind === "create" && now.repo === w.repo && now.branch === w.branch)),
       alert = has.count > 0 || status === "blocked";
     const doing = mine ? (now.kind === "remove" ? "Removing" : "Opening") : status === "working" ? `${agentName()} is working` : null;
+    // Only the card you are in always shows it. On the others it comes up under the pointer, over what stands there, so that the names get the room.
+    const close = () => closeX(`remove-${w.path}`, 17, w.main ? "Done with this branch…" : "Remove this worktree…", t, () => removeWorktree(w));
     const over = endOf(endedOf(w)),
       fresh = newOf(sinceOf(w)),
       ground = selected ? color + TINT.soft : t.background;
@@ -280,7 +282,13 @@ export class Strip {
           .when(!selected, el => el.border_1().border_color(t.input))
           .when(Boolean(owner), el => el.border_dashed())
           .when(!now, el => el.hover(s => s.bg(selected ? color + TINT.medium : t.hover)))
-          .tooltip(about),
+          .tooltip(about)
+          .on_hover((on, cx) => {
+            if (on) this.over = w.path;
+            else if (this.over === w.path) this.over = null;
+            else return;
+            cx.notify();
+          }),
         () => goTo(w),
       )
         .child(
@@ -357,7 +365,9 @@ export class Strip {
               .child(`±${w.dirty}`),
           ),
         )
-        .child(closeX(`remove-${w.path}`, 17, w.main ? "Done with this branch…" : "Remove this worktree…", t, () => removeWorktree(w))),
+        .when(selected || this.over === w.path, el =>
+          el.child(selected ? close() : div().absolute().right(5).top(6).rounded(ROUND.chip).bg(t.hover).child(close())),
+        ),
     );
   }
 
@@ -418,7 +428,9 @@ export class Strip {
         .text_color(legible(color, t, fill, { ground: INK.header }))
         .hover(s => s.bg(color + TINT.strong))
         .tooltip(`${many(names.length, "more card")}${calls ? ", and one waits for you" : ""}`)
-        .child(`+${names.length}`),
+        .gap(4)
+        .child(`${names.length} more`)
+        .child(icon("chevron-down", 11, legible(color, t, fill, { ground: INK.header }))),
       () => openMore(names, x + this.left),
     );
   }
@@ -513,7 +525,7 @@ export class Strip {
         want: this.want(
           titleOf(w),
           null,
-          46 +
+          (w.path === sel?.path ? 46 : 23) +
             (turnOf(w) ? TURN : 0) +
             (endedOf(w) || sinceOf(w) ? 58 : 0) +
             noteRoom(w) +

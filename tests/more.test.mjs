@@ -5,6 +5,8 @@ import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
 const { Strip, fitting, shares } = await import("../mod/strip.js"),
   { More } = await import("../mod/more.js"),
+  { theme } = await import("../mod/theme.js"),
+  { nextPage } = await import("../mod/next.js"),
   { kept } = await import("../mod/kept.js");
 
 const names = "abcdefghij".split("");
@@ -51,7 +53,7 @@ test("the button has the number of cards that are hidden, at every width", () =>
   for (const width of [700, 1000, 1400, 1800, 2300, 3000]) {
     const html = strip(width).render().html(),
       shown = names.filter(n => html.includes(`/w/${n}"`) || html.includes(`>${n}<`)).length,
-      more = Number(/>\+(\d+)</.exec(html)?.[1] ?? 0);
+      more = Number(/>(\d+) more</.exec(html)?.[1] ?? 0);
     assert.equal(shown + more, names.length, `${width} wide`);
   }
 });
@@ -79,4 +81,19 @@ test("a click takes the mark off a card", () => {
   click(s, "turn-/w/a");
   assert.deepEqual(kept.turns.get(), {});
   assert.doesNotMatch(s.render().html(), />Your turn</);
+});
+test("with no worktree open, the viewer says what needs you first, with a button for each", () => {
+  const over = { repo: "/shop", branch: "c", number: 7, state: "merged", url: "https://x/7", later: 0 };
+  set({ "canopy.turns": { "/w/b": 1 }, "canopy.remote": { prs: [], reviews: [], ended: [over] } }, null);
+  state.spaces = [{ id: "j", name: "j", folder: "/w/j", active: false, status: "blocked", tabs: [] }];
+  const page = { render: () => nextPage(theme()) },
+    html = page.render().html();
+  assert.match(html, /2 worktrees need you/);
+  assert.match(html, /Needs you[^]*is finished and waits for you[^]*is asking you something[^]*In progress[^]*Done[^]*#7 is merged/);
+  click(page, "next-go-/w/j");
+  assert.deepEqual(state.ran, [["space.select", { id: "j" }]]);
+  click(page, "next-go-/w/c");
+  assert.deepEqual([state.overlays.at(-1).props.part, state.overlays.at(-1).props.path], ["remove", "/w/c"]);
+  set({ "canopy.remote": { prs: [], reviews: [], ended: [] } }, null);
+  assert.match(page.render().html(), /All clear/);
 });

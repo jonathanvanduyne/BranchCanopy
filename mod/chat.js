@@ -221,7 +221,7 @@ export class Chat {
                 .truncate()
                 .text_size(TEXT.body)
                 .text_color(t.muted)
-                .child(kept.config.get()?.repos?.length ? `Choose a card at the top to chat with ${agentName()}` : nothingYet()),
+                .child(kept.config.get()?.repos?.length ? `Open a worktree to chat with ${agentName()}` : nothingYet()),
             ),
           ),
       )

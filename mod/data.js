@@ -49,7 +49,8 @@ export function script(lines, args, options) {
 export const worktrees = () => (kept.local.get()?.repos ?? []).flatMap(r => r.worktrees.map(w => ({ ...w, repo: r.path })));
 
 /** What a part of the window says while there is nothing it could show. The viewer has the steps to change that. */
-export const nothingYet = () => (kept.config.get()?.repos?.length ? "No worktree selected" : "No repositories yet");
+export const nothingYet = (words = "Files and changes show here once you open a worktree") =>
+  kept.config.get()?.repos?.length ? words : "No repositories yet";
 
 /** A space belongs to the worktree it was made in, else to where its first terminal is now. */
 export function worktreeOf(space, all, live = panes()) {
