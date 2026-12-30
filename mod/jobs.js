@@ -16,7 +16,6 @@ import {
   forgetColor,
   holding,
   job,
-  ownerOf,
   programName,
   report,
   served,
@@ -24,6 +23,7 @@ import {
   stackOf,
   tool,
   unsafe,
+  waitsForYou,
   warnUnsafe,
   worktrees,
 } from "./data.js";
@@ -109,7 +109,7 @@ export class Jobs {
     await this.reread(cx); // so its card and color are there first
     const w = worktrees().find(w => w.path === j.path);
     if (!w) throw new Error("Its folder is no longer a worktree of this repository");
-    const waits = Boolean(j.plain || ownerOf(w)); // a teammate's: the AI tool starts there when you say so, see allow.js
+    const waits = j.plain || waitsForYou(w); // a teammate's: the AI tool starts there when you say so, see allow.js
     kept.job.set({ ...job(), path: j.path });
     const there = spaceOf(w),
       plain = waits || Boolean(unsafe(w)) || !AGENTS[programName(argv()[0])]; // Herdr may not know another tool as an agent: then its terminal is all to wait for

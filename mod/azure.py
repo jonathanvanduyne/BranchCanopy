@@ -1,10 +1,11 @@
-"""Azure DevOps pull requests, in the shape GitHub gives them. The same functions as github.py has: `slug_of`, `prs_of`, `failing` and `open_pr`. Python 3.9 stdlib only.
+"""Azure DevOps pull requests, in the shape GitHub gives them. The same functions as github.py has: `slug_of`, `prs_of`, `beyond`, `failing` and `open_pr`. Python 3.9 stdlib only.
 
 Signs in with a personal access token from the system's password store (saved by setup.py), else with the Azure CLI's own sign-in (`az login`).
 A repository is named "organization/project/repository".
 """
 import json
 import re
+from functools import partial
 from urllib.parse import quote, unquote
 
 import system
@@ -213,6 +214,35 @@ def prs_of(slug, branches, state_dir=None):
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(6) as pool:
         return me["name"], list(pool.map(full, wanted)), [node(pr, slug, name) for pr in waiting]
+
+
+def beyond(slug, branches, heads):
+    """What `prs_of` doesn't tell, as github.py's: the last completed or abandoned pull request of these branches, and the one that each of these commits is of."""
+    org, project, repo = split(slug)
+    auth, here = token(org), f"{quote(org)}/{quote(project)}/_apis/git/repositories/{quote(repo)}"
+    me = whoami(auth, org)
+    name = naming(me)
+
+    def brief(pr):
+        by = pr.get("createdBy") or {}
+        return {"number": pr["pullRequestId"], "title": pr.get("title") or "", "branch": branch(pr["sourceRefName"]), "author": name(by), "mine": by.get("id") == me["id"],
+                "url": f"https://dev.azure.com/{quote(org)}/{quote(project)}/_git/{quote(repo)}/pullrequest/{pr['pullRequestId']}",
+                "state": {"completed": "merged", "abandoned": "closed"}.get(pr.get("status"), "open"), "at": at(pr.get("closedDate")), "head": (pr.get("lastMergeSourceCommit") or {}).get("commitId")}
+
+    def last(b):
+        ref = quote(f"refs/heads/{b}", safe="")
+        found = [brief(pr) for pr in call(auth, f"{here}/pullrequests?searchCriteria.sourceRefName={ref}&searchCriteria.status=all&$top=20&api-version=7.1")["value"] if not pr.get("forkSource")]
+        return max((pr for pr in found if pr["state"] != "open"), key=lambda pr: pr["at"], default=None)
+    ended = {b: pr for b, pr in zip(branches, system.together([partial(last, b) for b in branches])) if isinstance(pr, dict)}
+    there = {}
+    if heads:
+        answer = call(auth, f"{here}/pullrequestquery?api-version=7.1", {"queries": [{"type": "commit", "items": heads}]})
+        for found in answer.get("results") or []:
+            for oid, prs in found.items():
+                fits = [pr for pr in map(brief, prs) if pr["state"] == "open" or pr["head"] == oid]
+                if fits:
+                    there[oid] = max(fits, key=lambda pr: (pr["head"] == oid, pr["state"] == "open"))
+    return ended, there
 
 
 def failing(_slug, pr, _count):

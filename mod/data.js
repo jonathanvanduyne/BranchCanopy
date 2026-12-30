@@ -5,6 +5,7 @@ import { INK, themeOf } from "./colors.js";
 import { DEFAULTS, NOTE_FONTS } from "./defaults.js";
 import { kept } from "./kept.js";
 import { withError } from "./mistakes.js";
+import { ordered } from "./order.js";
 import { themeWith, worktreeColors } from "./palette.js";
 import { ago, checksOf, forGitSh, holding, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "./pulls.js";
 import { PYTHON, SH } from "./runtime.js";
@@ -67,15 +68,32 @@ export const reviews = () => kept.remote.get()?.reviews ?? [];
 const branchKey = w => `${w.repo}\n${w.branch}`;
 /** Whose work a worktree holds, when it isn't yours: the pull request's author, also after it is merged. Null for your own. */
 export function ownerOf(w) {
-  if (!w?.branch) return null;
+  if (!w) return null;
+  if (!w.branch) {
+    const at = headOf(w);
+    return at && !at.mine ? at.author : null;
+  }
   const pr = prOf(w),
     review = reviews().find(r => r.repo === w.repo && r.branch === w.branch);
-  return pr ? (pr.mine === false ? pr.author : null) : (review?.author ?? kept.owners.get()?.[branchKey(w)] ?? null);
+  return pr
+    ? pr.mine === false
+      ? pr.author
+      : null
+    : (review?.author ?? (endedOf(w)?.mine === false ? endedOf(w).author : null) ?? kept.owners.get()?.[branchKey(w)] ?? null);
 }
+/** Is it on no branch, and nobody knows whose commit it is? It is treated as yours, but the AI tool doesn't start there by itself. */
+export const unsure = w => Boolean(w && !w.branch && !headOf(w) && kept.local.get()?.repos?.find(r => r.path === w.repo)?.slug);
+/** Does the AI tool wait there for you to say so? */
+export const waitsForYou = w => Boolean(ownerOf(w)) || unsure(w);
 /** Remembers the owners, since a merged pull request is no longer in the answer. */
 export function keepOwners(all) {
   const before = kept.owners.get() ?? {},
-    now = Object.fromEntries(all.map(w => [branchKey(w), ownerOf(w)]).filter(([, who]) => who));
+    now = Object.fromEntries(
+      all
+        .filter(w => w.branch)
+        .map(w => [branchKey(w), ownerOf(w)])
+        .filter(([, who]) => who),
+    );
   if (JSON.stringify(before) !== JSON.stringify(now)) kept.owners.set(now);
 }
 /** Work of a teammate is silver everywhere: no worktree of yours ever gets that color. */
@@ -131,7 +149,13 @@ export async function keepTheme(settings) {
 }
 
 export const prs = () => kept.remote.get()?.prs ?? [];
-export const prOf = w => (w?.branch && prs().find(p => p.repo === w.repo && p.branch === w.branch)) || null;
+/** The pull request that a worktree's commit is of, while it is on no branch: { number, title, url, branch, author, mine, state }. */
+export const headOf = w => (w && !w.branch && kept.remote.get()?.heads?.find(h => h.repo === w.repo && h.commit === w.head)) || null;
+export const prOf = w => (w && prs().find(p => p.repo === w.repo && (w.branch ? p.branch === w.branch : p.number === headOf(w)?.number))) || null;
+/** Its pull request that is merged or closed, as long as there is no open one: { number, state, later, … }. `later`: how many commits came after that. */
+export const endedOf = w => (w?.branch && !prOf(w) && kept.remote.get()?.ended?.find(e => e.repo === w.repo && e.branch === w.branch)) || null;
+/** What is new in a teammate's pull request since you reviewed it, or null. */
+export const sinceOf = w => prOf(w)?.since ?? (w?.branch && reviews().find(r => r.repo === w.repo && r.branch === w.branch)?.since) ?? null;
 export const ticketOf = key => kept.tickets.get()?.[key] ?? null;
 export const needsOf = (pr, tickets) => (pr?.needs.length ?? 0) + tickets.reduce((n, k) => n + (ticketOf(k)?.needs?.length ?? 0), 0);
 /** Where tickets live. The key of a GitHub issue is "owner/repo#123", of an Azure DevOps work item "organization/project#123". */
@@ -159,9 +183,16 @@ export function isDefault(w) {
 /** A repository's main checkout while it is on the default branch: worktrees are made from it, and nobody works in it. So it has no card. On another branch it
  * is work like any other. */
 export const isHome = w => Boolean(w?.main) && isDefault(w);
-/** What a worktree is called: its branch. In a main checkout with its repository, when there are several. */
-export const titleOf = w =>
-  w.main && (kept.local.get()?.repos ?? []).length > 1 ? `${w.repo.split("/").pop()} ${w.branch ?? ""}` : (w.branch ?? "detached HEAD");
+/** What a worktree is called: its branch. On no branch it is the pull request that it shows, or else its folder. */
+export function nameOf(w) {
+  const at = headOf(w);
+  return w.branch ?? (at ? `#${at.number} ${at.branch}` : w.path.split(/[\\/]/).pop());
+}
+/** The same, in a main checkout with its repository when there are several. */
+export const titleOf = w => (w.main && (kept.local.get()?.repos ?? []).length > 1 ? `${w.repo.split("/").pop()} ${w.branch ?? ""}` : nameOf(w));
+/** These worktrees, all of one repository, in the order of their cards: see order.js. */
+export const inOrder = all =>
+  ordered(all.map(w => ({ w, tickets: w.tickets, owner: ownerOf(w), ended: endedOf(w), number: headOf(w)?.number, title: nameOf(w) }))).map(c => c.w);
 /** What is open on a branch with these tickets, and with the ones of its pull request: see `openIn`. */
 export const openOn = (pr, own, t) =>
   openIn(
@@ -221,8 +252,7 @@ export function startJob(spec) {
 }
 /** Opens a worktree in a new space, behind a small dialog that shows how far it is. */
 export function openWorktree(w) {
-  const name = w.branch ?? w.path.split("/").pop();
-  if (startJob({ kind: "open", path: w.path, name, argv: argv(), plain: Boolean(ownerOf(w)) }))
+  if (startJob({ kind: "open", path: w.path, name: nameOf(w), argv: argv(), plain: waitsForYou(w) }))
     openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 440, height: 248, props: { part: "progress" } });
 }
 export const openNotes = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 1, height: 1, props: { part: "notes", path: w.path } });

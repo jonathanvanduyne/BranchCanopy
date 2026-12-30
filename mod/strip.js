@@ -4,7 +4,7 @@ import { h_flex } from "gpui-base";
 import { checking, run, settings, window } from "herdr";
 import { Background } from "./background.js";
 import { button, closeX } from "./button.js";
-import { badge } from "./chip.js";
+import { badge, chip } from "./chip.js";
 import { hint } from "./choices.js";
 import { INK, TINT } from "./colors.js";
 import {
@@ -15,7 +15,9 @@ import {
   calls,
   colorOf,
   current,
+  endedOf,
   icon,
+  inOrder,
   isHome,
   job,
   needsOf,
@@ -36,6 +38,7 @@ import {
   recolor,
   removeWorktree,
   reviews,
+  sinceOf,
   spaceOf,
   stateOf,
   ticketOf,
@@ -48,6 +51,7 @@ import { kept } from "./kept.js";
 import { logo, logoWidth } from "./logo.js";
 import { about } from "./menu.js";
 import { noteRoom, noteTabs } from "./notes.js";
+import { endOf, newOf } from "./order.js";
 import { BRACE, brace, origin, originOf } from "./origin.js";
 import { legible } from "./palette.js";
 import { HEIGHT, ROUND, TEXT, circle } from "./sizes.js";
@@ -215,11 +219,16 @@ export class Strip {
       mine = Boolean(now) && (now.path === w.path || (now.kind === "create" && now.repo === w.repo && now.branch === w.branch)),
       alert = has.count > 0 || status === "blocked";
     const doing = mine ? (now.kind === "remove" ? "Removing" : "Opening") : status === "working" ? `${agentName()} is working` : null;
+    const over = endOf(endedOf(w)),
+      fresh = newOf(sinceOf(w)),
+      ground = selected ? color + TINT.soft : t.background;
     const about = [
-      w.branch,
+      w.branch ?? `${titleOf(w)}\nOn no branch (detached HEAD)`,
       owner && `${owner}'s work, here for your review`,
       ...tickets.map(k => ticketOf(k)?.summary),
       pr && `#${pr.number} ${stateOf(pr)[0]}`,
+      over?.[1],
+      fresh?.[1],
       w.path,
       has.words,
       doing,
@@ -297,6 +306,7 @@ export class Strip {
               .child(owner),
           ),
         )
+        .children(over ? [chip(over[0], endedOf(w).state === "merged" ? INK.pull : t.muted, t, ground)] : fresh ? [chip(fresh[0], t.accent, t, ground)] : [])
         .children(notes ? [notes] : [])
         .child(div().flex_1())
         .when(w.dirty > 0, el =>
@@ -411,8 +421,7 @@ export class Strip {
       here = every.filter(w => !isHome(w) && (!asideOf(w) || w.path === sel?.path)),
       repos = [...new Set(here.map(w => w.repo))],
       all = repos.flatMap(r => {
-        const of = here.filter(w => w.repo === r);
-        return [...of.filter(w => !ownerOf(w)), ...of.filter(ownerOf)]; // a repository's cards stay together, for the brackets
+        return inOrder(here.filter(w => w.repo === r)); // a repository's cards stay together, for the brackets
       }),
       aside = every.filter(asideOf),
       hold = aside.length,
@@ -433,7 +442,11 @@ export class Strip {
       ...all.map(w => ({
         repo: w.repo,
         path: w.path,
-        want: this.want(w.branch, null, 46 + noteRoom(w) + (w.dirty > 0 ? 28 : 0) + (ownerOf(w) ? Math.min(110, ownerOf(w).length * 6.2) + 6 : 0)),
+        want: this.want(
+          titleOf(w),
+          null,
+          46 + (endedOf(w) || sinceOf(w) ? 58 : 0) + noteRoom(w) + (w.dirty > 0 ? 28 : 0) + (ownerOf(w) ? Math.min(110, ownerOf(w).length * 6.2) + 6 : 0),
+        ),
         draw: (x, width) => this.card(w, x, width, w.path === sel?.path, t),
       })),
       ...loose.map(p => ({ want: Math.min(300, this.want(p.branch, p, 0)), draw: (x, width) => this.ghost(p, x, width, t) })),

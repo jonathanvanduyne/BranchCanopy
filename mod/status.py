@@ -30,7 +30,7 @@ from settings import HOSTS, agent, config, host_of, tracker
 system.add_path(system.usual_path())
 os.environ["MCP_CONNECTION_NONBLOCKING"] = "false"  # `claude -p` waits for its connectors; else it may start without Jira
 # slug_of(url): the repository in a remote's address, or None. prs_of(slug, branches, state_dir): (you, your open pull requests and those on these branches, those that
-# wait for your review), all in GitHub's shape. failing(slug, pr, count): the names and pages of its failing checks. open_pr(…): opens one, and returns its page.
+# wait for your review), all in GitHub's shape. beyond(slug, branches, commits): ({branch: its merged or closed one}, {commit: the one it is of}). failing(slug, pr, count): the names and pages of its failing checks. open_pr(…): opens one, and returns its page.
 CODE = {"github": github, "azure": azure}
 # keys_in(branch, cfg, repo): the tickets that a branch name has. look(cfg, keys, state_dir): (state, {key: ticket}, [keys Claude has to read]). title(cfg, key).
 TICKETS = {"jira": jira, "github": issues, "azure": boards}
@@ -152,11 +152,43 @@ def tracked(cfg, keys, state_dir):
     return service.look(cfg, keys, state_dir) if service else ("off", {}, [])
 
 
+def after(path, branch, pr, default):
+    """How many commits a worktree got after its pull request ended. None when the branch isn't that one anymore: a new one can have an old one's name."""
+    git = lambda *a: sh(["git", "--no-optional-locks", *a], path)
+    try:
+        if git("rev-parse", "HEAD").strip() == pr["head"]:
+            return 0
+        left, right = map(int, git("rev-list", "--left-right", "--count", f"{pr['head']}...HEAD").split())
+        if not right:
+            return 0  # some of its commits aren't here yet
+        own = int(git("rev-list", "--count", "HEAD", "--not", pr["head"], *([f"refs/remotes/origin/{default}"] if default else [])))
+        return own if own and not left else None
+    except (RuntimeError, ValueError):  # the commit was never fetched
+        return None
+
+
+def look_beyond(repo, prs):
+    """({ended}, {heads}) of a repository's worktrees: see `beyond`. Only those are asked for that have no open pull request here."""
+    known = {pr["branch"] for pr in prs}
+    trees = [w for w in repo["worktrees"] if w["branch"] and w["branch"] not in known and w["branch"] != repo["default"]]
+    loose = [w["head"] for w in repo["worktrees"] if not w["branch"] and w.get("head")]
+    if not trees and not loose:
+        return [], []
+    ended, there = CODE[repo["host"]].beyond(repo["slug"], [w["branch"] for w in trees], loose)
+    out = []
+    for w in trees:
+        pr = ended.get(w["branch"])
+        later = after(w["path"], w["branch"], pr, repo["default"]) if pr else None
+        if later is not None:
+            out.append({**pr, "repo": repo["path"], "later": later})
+    return out, [{**pr, "repo": repo["path"], "commit": oid} for oid, pr in there.items()]
+
+
 def remote(cfg, state_dir, now):
     """Pull requests, reviews and tickets. `failed`: the repos that couldn't be read, `error`: why the last of them couldn't."""
     seen_path = Path(state_dir) / "seen.json"
     seen = load(seen_path, None) or {"since": now, "ids": []}
-    out = {"at": now, "me": None, "prs": [], "reviews": [], "error": None, "failed": [], "new": []}
+    out = {"at": now, "me": None, "prs": [], "reviews": [], "ended": [], "heads": [], "error": None, "failed": [], "new": []}
     keys, repos = [], local(cfg, count=False)["repos"]
     host = host_of(cfg, repos)
     for repo in repos:
@@ -177,6 +209,7 @@ def remote(cfg, state_dir, now):
             continue
         out["me"] = me
         out["reviews"] += [r for r in (asked(pr, repo["path"], me) for pr in asks) if cfg.get("review_bots") or r["yours"] or not r["bot"]]
+        here = len(out["prs"])
         for raw in prs:
             pr, events = summarize(raw, me)
             pr["repo"] = repo["path"]
@@ -192,6 +225,12 @@ def remote(cfg, state_dir, now):
             out["prs"].append(pr)
             for e in fresh(events, seen, cfg.get("notify_bots")):
                 out["new"].append(dict(e, pr=pr["number"], branch=pr["branch"], repo=repo["path"]))
+        try:
+            ended, heads = look_beyond(repo, out["prs"][here:])
+            out["ended"] += ended
+            out["heads"] += heads
+        except Exception as e:  # what is open still shows
+            out["error"] = f"{HOSTS[repo['host']]}: {e}"
     out["tracker"], out["tickets"], out["ask"] = tracked(cfg, list(dict.fromkeys(keys)), state_dir)
     seen["ids"] = (seen["ids"] + [e["id"] for e in out["new"]])[-2000:]
     save(seen_path, seen)  # last: a look that is cut off before tells its comments the next time

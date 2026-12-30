@@ -1,7 +1,7 @@
 // What BranchCanopy tells you by itself: a chat that is finished or asks something, checks that fail, new comments.
 import { agents, notify, playSound, window } from "herdr";
 import * as herdr from "herdr";
-import { agentName, onWindows, prefers, spaceOf, tool, worktrees } from "./data.js";
+import { agentName, nameOf, onWindows, prefers, spaceOf, tool, worktrees } from "./data.js";
 
 const short = text => (text.length > 160 ? text.slice(0, 160).replace(/\s+\S*$/, "") + "…" : text);
 
@@ -32,7 +32,7 @@ export class Bell {
       const w = worktrees().find(w => spaceOf(w)?.id === a.space);
       this.banner(
         state === "blocked" ? `${agentName()} needs your answer` : `${agentName()} is finished`,
-        `${w?.branch ?? a.space_name}${a.title ? `\n${short(a.title)}` : ""}`,
+        `${w ? nameOf(w) : a.space_name}${a.title ? `\n${short(a.title)}` : ""}`,
       );
     }
     for (const address of this.was.keys()) if (!live.has(address)) this.was.delete(address);

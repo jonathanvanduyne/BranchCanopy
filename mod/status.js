@@ -12,7 +12,9 @@ import {
   ago,
   checksOf,
   current,
+  endedOf,
   frameColor,
+  headOf,
   hostName,
   icon,
   isDefault,
@@ -26,6 +28,7 @@ import {
   prOf,
   prPage,
   press,
+  removeWorktree,
   report,
   reviewOf,
   ticketName,
@@ -38,6 +41,7 @@ import {
 } from "./data.js";
 import { Errors, mistakes } from "./errors.js";
 import { kept } from "./kept.js";
+import { endOf } from "./order.js";
 import { legible } from "./palette.js";
 import { bareTitle } from "./pulls.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
@@ -661,7 +665,9 @@ export class Status {
       sel = current(),
       data = kept.remote.get(),
       jira = kept.jira.get(),
-      pr = prOf(sel);
+      pr = prOf(sel),
+      over = endedOf(sel),
+      at = headOf(sel);
     const keys = [...new Set([...(sel?.tickets ?? []), ...(pr?.tickets ?? [])])],
       { tickets, rows, open } = openOn(pr, sel?.tickets ?? [], t);
     const root = v_flex()
@@ -762,7 +768,25 @@ export class Status {
                 ? this.empty("no-pr", PR, "Loading…", "", null, t)
                 : data.failed?.includes(sel.repo)
                   ? this.empty("no-pr", PR, "Couldn't read pull requests", "Check the sign-in", openSetup, t)
-                  : this.empty("no-pr", PR, "No open pull request", "Open one", sel.branch && !isDefault(sel) ? () => openPr(sel) : null, t),
+                  : over
+                    ? this.empty(
+                        "over-pr",
+                        PR,
+                        endOf(over)[1],
+                        over.later ? `Open #${over.number}` : "Remove this worktree",
+                        over.later ? (_e, cx) => openUrl(cx, over.url) : () => removeWorktree(sel),
+                        t,
+                      )
+                    : at
+                      ? this.empty(
+                          "at-pr",
+                          PR,
+                          `#${at.number} ${at.title}`,
+                          at.mine ? "Open it" : `By ${at.author}. Open it`,
+                          (_e, cx) => openUrl(cx, at.url),
+                          t,
+                        )
+                      : this.empty("no-pr", PR, "No open pull request", "Open one", sel.branch && !isDefault(sel) ? () => openPr(sel) : null, t),
           ),
       )
       .child(

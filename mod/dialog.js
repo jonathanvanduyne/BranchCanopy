@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { closeX } from "./button.js";
 import { TINT } from "./colors.js";
-import { icon } from "./data.js";
+import { icon, nameOf } from "./data.js";
 import { HEIGHT, ICON, ROUND, SPACE, TEXT } from "./sizes.js";
 
 /** The whole dialog window. It stops Escape only: a key that is stopped is not typed into a field either. `self` is its part of the window: it has a `handle`
@@ -99,7 +99,7 @@ export function sheet(
                   .truncate()
                   .text_size(TEXT.lead)
                   .font_semibold()
-                  .child(w?.branch ?? "detached HEAD"),
+                  .child(w ? nameOf(w) : ""),
               ),
           ),
         )

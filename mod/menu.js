@@ -12,6 +12,7 @@ import {
   hold,
   hostName,
   isHome,
+  nameOf,
   openNotes,
   openStack,
   openTests,
@@ -134,7 +135,7 @@ export class Menu {
     if (row.url) openUrl(cx, row.url);
     if (row.id === "hold") {
       hold(w);
-      notify({ title: `${w.branch ?? "The worktree"} is on hold`, body: "Find it under On hold, at the top right.", level: "info", timeout: 5000 });
+      notify({ title: `${nameOf(w)} is on hold`, body: "Find it under On hold, at the top right.", level: "info", timeout: 5000 });
     }
     this.close(cx);
   }
