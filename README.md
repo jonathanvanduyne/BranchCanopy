@@ -36,6 +36,26 @@ It runs on macOS, Linux and Windows. You need the Herdr app (start it once), git
 
 **To update:** `git pull`, then install again the same way. Your settings are kept. Do that too when you have removed or moved the Python it was installed with.
 
+### Uninstall
+
+1. Stop dev stacks that still run.
+2. In the settings (the gear), under `Connections`, click `Sign out` next to each Jira, Confluence or Azure DevOps token you saved: that deletes it from your password store. Leave GitHub, your AI tool and the Azure CLI if you use them elsewhere: there, `Sign out` counts for the whole computer.
+3. In the Herdr app, choose another layout.
+4. In the Herdr app's folder, `~/.config/herdr-app` on every system (on Windows `%USERPROFILE%\.config\herdr-app`), delete:
+
+| | |
+|---|---|
+| `mods/canopy/` | BranchCanopy itself |
+| `layouts/BranchCanopy.json`, `layouts/BranchCanopy.svg` | its layout |
+| `layouts/.state/BranchCanopy.json` | the sizes you dragged its windows to |
+| `themes/branchcanopy.json` | its colors. Older versions called it `themes/proton.json`: leave that one if it is a theme of your own |
+| `canopy.json` | **your settings**. Keep it if you may come back |
+| `canopy-data/` | what it remembers: which pull requests you have seen, the dev stacks it started, **what *Looking back* can restore** |
+
+Your **sticky notes** are in Herdr's own `shared.json` there, under `canopy.notes`. Copy what you still need. Other mods keep their things in that file too, so don't delete it: quit Herdr first if you want to take out the entries that begin with `canopy.`.
+
+Your repositories, worktrees and branches stay as they are, and so does Herdr. The cloned `BranchCanopy` folder can go too.
+
 ## Your first ten minutes
 
 BranchCanopy opens and asks for four things:
