@@ -54,6 +54,8 @@ This also opens it, if Herdr is running. With `--no-switch` your window stays as
 | `canopy.json` | **your settings**. Keep it if you may come back |
 | `canopy-data/` | what it remembers: which pull requests you have seen, the dev stacks it started, **what *Looking back* can restore** |
 
+Also delete the skill `worktree-app`, in `~/.claude/skills` or `~/.agents/skills`: it tells your AI tool about a command that is gone by then.
+
 Your **sticky notes** are in Herdr's own `shared.json` there, under `canopy.notes`. Copy what you still need. Other mods keep their things in that file too, so don't delete it: quit Herdr first if you want to take out the entries that begin with `canopy.`.
 
 Your repositories, worktrees and branches stay as they are, and so does Herdr. The cloned `BranchCanopy` folder can go too.
@@ -241,7 +243,7 @@ Only `start` is needed. `setup` runs once per worktree. The commands run in the 
 
 **To stop it**, choose `Stop the app` in the menu on its card (for one in `main`, in the menu beside its name), or *Stop* under *Other options* in its dialog. That ends the app with everything it started, and then runs `stop`. Apps in other worktrees keep running. One that was started outside BranchCanopy can only be stopped here if there is a `stop` command.
 
-**The AI tool in a worktree knows its own app.** Once a project's app is set up, Claude Code, Codex, Gemini CLI or another tool can find out the address, start the app, stop it and read its output, so it tests its own copy and never another worktree's. Just ask it to try its change in the app. What it starts is the same app as the one on the card: the dots turn green, and `Stop the app` stops it. In a teammate's worktree, only you can start it.
+**The AI tool in a worktree knows its own app.** Once a project's app is set up, Claude Code, Codex, Gemini CLI or another tool can find out the address, start the app, stop it and read its output, so it tests its own copy and never another worktree's. Just ask it to try its change in the app. What it starts is the same app as the one on the card: the dots turn green, and `Stop the app` stops it. In a teammate's worktree, only you can start or stop it.
 
 For that, BranchCanopy writes one small skill, `worktree-app`, in your own folder of skills: `~/.claude/skills` for Claude Code, `~/.agents/skills` for the others. No file of a project changes. It is written again when BranchCanopy opens; to keep your own version, take out the line “Written by BranchCanopy”. If you remove BranchCanopy, delete that folder too. A tool that runs commands in a sandbox may ask you first, since the command looks at a local port and writes in BranchCanopy's data folder.
 
