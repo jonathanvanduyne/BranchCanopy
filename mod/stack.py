@@ -173,7 +173,7 @@ def find(cfg, path):
     main = repo_of(cfg, path)["path"]
     spec = commands(cfg, main)
     if not spec:
-        raise SystemExit("This worktree has no dev stack in canopy.json")
+        raise SystemExit("This project has no app set up in canopy.json")
     return main, spec
 
 
@@ -252,7 +252,7 @@ def own_address(text):
 def login(cfg, state_dir, path, role=""):
     main, spec = find(cfg, path)
     if not spec.get("login"):
-        raise SystemExit("This project has no login command. It can get one under “Change commands” in the dev stack's dialog.")
+        raise SystemExit("This project has no login command. It can get one under “Change commands” in its app's dialog.")
     if role and role not in roles(spec) or not role and roles(spec):
         raise SystemExit(f"Sign in as one of: {', '.join(roles(spec)) or 'nobody in particular, without a role'}")
     env = {**os.environ, **values(path, main, ports(state_dir, [path])[path]), "CANOPY_ROLE": role}
@@ -308,7 +308,7 @@ def run(cfg, state_dir, path):
     system.colors()
     holding = system.hold(mark(state_dir, path))
     if holding is None:
-        raise SystemExit("The dev stack of this worktree runs in another terminal already.")
+        raise SystemExit("The app of this worktree runs in another terminal already.")
     try:
         start(spec, state_dir, path, main)
     finally:

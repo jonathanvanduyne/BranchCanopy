@@ -34,9 +34,9 @@ test("a step it skipped isn't shown as still to come, and one that wasn't planne
     "now Starting Claude",
     "later Loading the files",
   ]);
-  assert.deepEqual(read({ kind: "remove", state: "running", steps: ["Checking it once more", "Stopping its dev stack"] }), [
+  assert.deepEqual(read({ kind: "remove", state: "running", steps: ["Checking it once more", "Stopping its app"] }), [
     "done Checking it once more",
-    "now Stopping its dev stack",
+    "now Stopping its app",
     "later Deleting the folder",
   ]);
 });

@@ -3,7 +3,7 @@
 sentences, so any tool can use it.
 
 state   its address, whether it runs, and the CANOPY_* values its commands get
-start   starts it as the card does, in a tab “Dev stack”, and waits until it answers
+start   starts it as the card does, in a tab “App”, and waits until it answers
 stop    stops it as the card does
 log     the last lines that its tab shows
 login   an address that opens the app signed in, as `login <role>` if the project has roles

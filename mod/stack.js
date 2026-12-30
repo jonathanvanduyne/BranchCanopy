@@ -5,31 +5,40 @@ import { checking, closeOverlay, notify, props, run, spaces } from "herdr";
 import { button, option, otherOptions } from "./button.js";
 import { dot } from "./chip.js";
 import { closeTab } from "./close.js";
-import { colorOf, icon, openUrl, openWorktree, readSettings, report, spaceOf, stackOf, tool, worktrees } from "./data.js";
+import { colorOf, icon, openUrl, openWorktree, press, readSettings, report, spaceOf, stackOf, tool, worktrees } from "./data.js";
 import { backdrop, gone, sheet } from "./dialog.js";
 import { field, labeled } from "./field.js";
 import { kept } from "./kept.js";
 import { wrong } from "./notice.js";
 import { item } from "./row.js";
 import { serve } from "./serve.js";
-import { TEXT } from "./sizes.js";
+import { SPACE, TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
 
+/** [key, name, what stands in it while it is empty]. The first ones run the app, the last three are extras. */
 const FIELDS = [
   ["start", "Start", "The command that starts the app"],
-  ["setup", "Set up, once per worktree", "Optional, like npm install"],
+  ["setup", "Set up, once in each worktree", "Optional, like npm install"],
   ["stop", "Stop", "Optional, if Ctrl+C isn't enough"],
-  ["url", "Address", "http://localhost:$CANOPY_PORT"],
-  ["cleanup", "Clean up, when the worktree is removed", "Optional, like docker compose -p $CANOPY_NAME down -v"],
-  ["login", "Sign in", "Optional. It prints an address that opens the app signed in"],
-  ["roles", "Roles to sign in as", "Optional, like admin, viewer. The command gets $CANOPY_ROLE"],
+  ["url", "Address of the app", "http://localhost:$CANOPY_PORT"],
+  ["cleanup", "Delete its data", "Like docker compose -p $CANOPY_NAME down -v"],
+  ["login", "Open it signed in", "Prints an address that opens the app signed in"],
+  ["roles", "Roles, one button each", "Like admin, viewer"],
 ];
+const EXTRAS = ["cleanup", "login", "roles"];
+const WHY = {
+  cleanup: "Adds Start with fresh data, and runs when you remove the worktree",
+  login: "Adds a button that signs you in. The command gets the role in $CANOPY_ROLE",
+};
 
 export const stackTool = (...args) => tool("stack.py", args, 200000, { config: true });
 
+/** A command as it runs in this worktree: with its own port and name in place of $CANOPY_…. */
+export const plain = (command, s) => command.replace(/\$\{?(CANOPY_[A-Z]+)\}?/g, (all, name) => s.env?.[name] ?? all);
+
 /** [words, theme color] for a stack. The tab that starts it is where its output shows. */
 export function stackState(s, tab) {
-  if (!s.set) return ["Set up its dev stack", "neutral"];
+  if (!s.set) return ["Set up the app", "neutral"];
   if (s.stopping) return ["Stopping…", "warning"];
   if (s.running) return ["Running", "positive"];
   if (s.taken) return ["Its address is taken by another worktree or program", "warning"];
@@ -157,6 +166,7 @@ export class Stack {
   }
   fill(spec) {
     for (const [key, input] of Object.entries(this.inputs)) input.set_value(spec[key] ?? "");
+    this.extras = EXTRAS.some(key => spec[key]); // folded away while there are none
   }
   save(w, cx, start) {
     if (this.busy) return;
@@ -244,7 +254,16 @@ export class Stack {
 
   /** What starts the app: suggestions to pick from, and the commands themselves to change. */
   form(s, color, t) {
-    const now = this.inputs.start.value();
+    const now = this.inputs.start.value(),
+      one = key => {
+        const [, name] = FIELDS.find(f => f[0] === key);
+        return labeled(name, field(`stack-${key}`, this.inputs[key], this.typing === key, t), t, WHY[key]);
+      },
+      beside = (...keys) =>
+        h_flex()
+          .gap(SPACE.roomy)
+          .items_start()
+          .children(keys.map(key => one(key).flex_1().min_w(0)));
     return v_flex()
       .gap(12)
       .child(
@@ -255,9 +274,11 @@ export class Stack {
           .child(
             this.options === null
               ? "Looking at how this project starts…"
-              : this.options.length
-                ? "Found in the project's files. Check it, and change what isn't right. It counts for every worktree of this repository."
-                : "Nothing in the project's files says how it starts. Type its command. It counts for every worktree of this repository.",
+              : s.set
+                ? "These commands run the app in every worktree of this repository."
+                : this.options.length
+                  ? "Found in the project's files. Check it, and change what isn't right. It counts for every worktree of this repository."
+                  : "Nothing in the project's files says how it starts. Type its command. It counts for every worktree of this repository.",
           ),
       )
       .when(this.options?.length > 1, el =>
@@ -275,14 +296,29 @@ export class Stack {
             ),
         ),
       )
-      .children(FIELDS.map(([key, name]) => labeled(name, field(`stack-${key}`, this.inputs[key], this.typing === key, t), t)))
+      .child(one("start"))
+      .child(one("setup"))
+      .child(beside("url", "stop"))
+      .child(div().text_size(TEXT.small).line_height("17px").text_color(t.dim).child("$CANOPY_PORT is a port that only this worktree gets."))
+      .child(div().flex_none().h(1).bg(t.input))
       .child(
-        div()
-          .text_size(TEXT.small)
-          .line_height("17px")
-          .text_color(t.dim)
-          .child("$CANOPY_PORT is a port that only this worktree gets. The address is where the app answers once it runs."),
-      );
+        press(
+          h_flex()
+            .id("stack-extras")
+            .gap(SPACE.close)
+            .items_center()
+            .text_size(TEXT.control)
+            .font_medium()
+            .text_color(t.muted)
+            .hover(s => s.text_color(t.foreground))
+            .child(icon(this.extras ? "chevron-down" : "chevron-right", 12, t.muted))
+            .child("Extras: fresh data and signing in"),
+          () => {
+            this.extras = !this.extras;
+          },
+        ),
+      )
+      .when(Boolean(this.extras), el => el.child(one("cleanup")).child(one("login")).child(one("roles")));
   }
 
   render() {
@@ -291,7 +327,7 @@ export class Stack {
       s = w && stackOf(w),
       color = w ? colorOf(w) : t.dim;
     const root = backdrop(this, "canopy-stack", t);
-    if (!s) return root.child(gone(w ? "Looking at its dev stack…" : "This worktree is gone.", t));
+    if (!s) return root.child(gone(w ? "Looking at its app…" : "This worktree is gone.", t));
     const tab = stackTab(w),
       closed = !spaceOf(w),
       [words, tone] = stackState(s, tab),
@@ -359,10 +395,10 @@ export class Stack {
         {
           id: "stack",
           mark: "server",
-          title: "Dev stack",
+          title: "App",
           w,
           color,
-          tip: up ? "Close. The dev stack keeps running." : "Close",
+          tip: up ? "Close. The app keeps running." : "Close",
           rows: v_flex()
             .gap(12)
             .when(!form || Boolean(busy), el =>
@@ -397,7 +433,7 @@ export class Stack {
                   .child("The first start also runs this repository's setup command. You see its output in a terminal tab."),
               ),
             )
-            .when(!form && up && !busy && s.login, el =>
+            .when(!form && up && !busy && s.login && !asking, el =>
               el.child(
                 h_flex()
                   .flex_wrap()
@@ -418,7 +454,13 @@ export class Stack {
             )
             .when(asking, el =>
               el.child(
-                item("server", t.negative, "The data of this worktree's app goes", `It runs: ${s.cleanup}. Then the setup and the start command run again.`, t),
+                item(
+                  "server",
+                  t.negative,
+                  "Delete the data of this worktree's app?",
+                  `It runs ${plain(s.cleanup, s)}. Then the app is set up and started again.`,
+                  t,
+                ),
               ),
             )
             .when(Boolean(error), el => el.child(wrong(error ?? "", t))),

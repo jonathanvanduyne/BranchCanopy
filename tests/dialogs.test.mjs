@@ -157,7 +157,7 @@ test("what can't be stopped is told, not called a success", async () => {
 test("the app's data goes with the worktree, and a cleanup that fails is yours to decide about", () => {
   const r = removing();
   state.shared.set("canopy.stacks", { stacks: { [PATH]: { set: true, cleanup: "docker compose down -v" } } });
-  assert.match(r.render().html(), /Runs the project&#39;s cleanup command|Runs the project's cleanup command/);
+  assert.match(r.render().html(), /Runs the project&#39;s cleanup command|Runs docker compose down -v/);
   click(r, "branch-keep");
   click(r, "remove-go");
   assert.equal(job().unclean, false);
@@ -180,10 +180,10 @@ test("fresh data is asked about first, and signing in is one click per role", as
   const s = new Stack();
   s.init(null, cx);
   click(s, "stack-fresh");
-  assert.match(s.render().html(), /It runs: dropdb x/);
+  assert.match(s.render().html(), /It runs dropdb x/);
   assert.ok(!ran.some(([mode]) => mode === "cleanup"));
   click(s, "stack-fresh-no");
-  assert.doesNotMatch(s.render().html(), /It runs: dropdb x/);
+  assert.doesNotMatch(s.render().html(), /It runs dropdb x/);
   const spawn = cx.spawn;
   let done;
   cx.spawn = fn => {
@@ -196,4 +196,19 @@ test("fresh data is asked about first, and signing in is one click per role", as
     cx.spawn = spawn;
   }
   assert.deepEqual(ran.at(-1), ["login", PATH, "viewer"]);
+});
+test("a command is shown as it runs here, and the extras of the form are folded away until there are some", () => {
+  set(stack({ cleanup: "docker compose -p $CANOPY_NAME down ${CANOPY_PORT} $HOME", env: { CANOPY_NAME: "shop-a", CANOPY_PORT: "4100" } }));
+  const s = new Stack();
+  s.init(null, cx);
+  click(s, "stack-fresh");
+  assert.match(s.render().html(), /docker compose -p shop-a down 4100 \$HOME/);
+  s.fresh = false;
+  s.editing = true;
+  s.options = [];
+  set(stack({ running: false }));
+  s.fill({ start: "npm start" });
+  assert.doesNotMatch(s.render().html(), /Delete its data/);
+  s.fill({ start: "npm start", cleanup: "dropdb x" });
+  assert.match(s.render().html(), /Delete its data/);
 });

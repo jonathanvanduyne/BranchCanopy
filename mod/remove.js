@@ -9,7 +9,7 @@ import { ask, madeIn, progress } from "./jobs.js";
 import { looking, wrong } from "./notice.js";
 import { decision, heading, item } from "./row.js";
 import { SPACE } from "./sizes.js";
-import { UNCLEAN } from "./stack.js";
+import { UNCLEAN, plain } from "./stack.js";
 import { theme } from "./theme.js";
 import { check } from "./toggle.js";
 import { many } from "./words.js";
@@ -163,7 +163,7 @@ export class Remove {
         ),
       );
     const cleanup = !main && stackOf({ path })?.cleanup;
-    if (cleanup && !this.unclean) goes.push(item("server", t.negative, "Its app's data", `Runs the project's cleanup command: ${cleanup}`, t));
+    if (cleanup && !this.unclean) goes.push(item("server", t.negative, "Its app's data", `Runs ${plain(cleanup, stackOf({ path }))}`, t));
     if (files.length && !main) goes.push(item("file-text", t.negative, many(files.length, "uncommitted file"), names, t));
     const unsaved = Object.keys(drafts()).filter(f => f.startsWith(`${path}/`));
     if (unsaved.length && !main)

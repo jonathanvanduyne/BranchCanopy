@@ -275,7 +275,7 @@ export class Tests {
             "Something these tests need isn't running, like a database.",
             ...(stackOf(w)
               ? [
-                  press(div().id("tests-stack").text_color(t.accent).child("Open the dev stack"), () => {
+                  press(div().id("tests-stack").text_color(t.accent).child("Open its app"), () => {
                     this.close();
                     openStack(w);
                   }),

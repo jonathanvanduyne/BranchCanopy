@@ -141,7 +141,7 @@ export class Jobs {
     let left = false;
     const cleanup = !j.main && !j.unclean && stackOf({ path: j.path })?.cleanup;
     if (!j.main && stackOf({ path: j.path })?.running) {
-      this.say("Stopping its dev stack");
+      this.say("Stopping its app");
       left = (await stopStack({ path: j.path })) === false;
     }
     const open = madeIn(j.path);
@@ -171,7 +171,7 @@ export class Jobs {
       body: [
         done.stashed && `Your changes are in the stash “${done.stashed}”.`,
         done.branch_deleted ? "The local branch is deleted too." : j.name && "The local branch is still there.",
-        left && "Its dev stack wasn't started by BranchCanopy, so it may still run.",
+        left && "Its app wasn't started by BranchCanopy, so it may still run.",
       ]
         .filter(Boolean)
         .join(" "),
