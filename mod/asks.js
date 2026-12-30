@@ -3,17 +3,27 @@
 import { hc, readTextFile, writeTextFile } from "herdr";
 import { terminalsOf } from "./close.js";
 import { DATA, ownerOf, report, spaceOf, tool, worktrees } from "./data.js";
+import { kept } from "./kept.js";
 import { serve } from "./serve.js";
-import { readStacks, stackTab, stopForSure } from "./stack.js";
+import { readStacks, stackTab, stopForSure, stopOf } from "./stack.js";
 
 const LINES = 60,
   FRESH = 15000; // milliseconds: whoever asked longer ago has given up
 
+/** Whether the chat may start or stop this app. `allowed` knows a teammate's worktree by its folder, whatever branch is in it by now. */
+function check(w) {
+  if (ownerOf(w) || kept.allowed.get()?.[w.path]) throw new Error("This is a teammate's branch. Ask the user to start or stop its app, on its card.");
+  if (stopOf(w)?.busy) throw new Error("This app is being stopped right now. Try again in a moment.");
+}
 async function start(w, cx) {
-  if (ownerOf(w)) throw new Error("This is a teammate's branch. Ask the user to start its app, on its card.");
+  check(w);
   if (!spaceOf(w)) throw new Error("This worktree isn't open in BranchCanopy. Ask the user to click its card, then try again.");
   if (!(await readStacks()).stacks[w.path]?.alive) await serve(w, stackTab(w), cx, false);
   await readStacks();
+}
+async function stop(w, cx) {
+  check(w);
+  await stopForSure(w, ms => cx.sleep(ms));
 }
 async function log(w) {
   const tab = stackTab(w),
@@ -23,7 +33,7 @@ async function log(w) {
   if (r.code !== 0) throw new Error(r.stderr.trim() || "Its tab couldn't be read.");
   return { text: r.stdout.trimEnd().split("\n").slice(-LINES).join("\n") };
 }
-const DO = { start, stop: (w, cx) => stopForSure(w, ms => cx.sleep(ms)), log };
+const DO = { start, stop, log };
 
 export class Asks {
   /** Once a second. */

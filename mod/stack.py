@@ -131,7 +131,8 @@ def state(cfg, state_dir):
     all_ = [(w, r["path"], commands(cfg, r["path"])) for r in local(cfg, **ROOMS)["repos"] for w in r["worktrees"] if os.path.isdir(w["path"])]
     given = ports(state_dir, [w["path"] for w, _, spec in all_ if spec])
     ready, out, runs = load(memory(state_dir), {}).get("ready", []), {}, started(state_dir, given)
-    urls = {w["path"]: Template(spec.get("url") or URL).safe_substitute(values(w["path"], main, given[w["path"]])) for w, main, spec in all_ if spec}
+    envs = {w["path"]: values(w["path"], main, given[w["path"]]) for w, main, spec in all_ if spec}
+    urls = {w["path"]: Template(spec.get("url") or URL).safe_substitute(envs[w["path"]]) for w, _, spec in all_ if spec}
     asked = list(dict.fromkeys(urls.values()))
     answers = dict(zip(asked, system.together([partial(listening, url) for url in asked])))  # side by side: Windows takes its time to say that nothing answers
     for w, main, spec in all_:
@@ -145,7 +146,7 @@ def state(cfg, state_dir):
         mine = up
         if up and not re.search(r"\$\{?CANOPY_PORT\b", at):  # every worktree has this address: whose app is it?
             mine = path in runs
-        out[path] = {"main": w["main"], "set": True, "running": mine, "taken": up and not mine, "alive": path in runs, "url": url, "setup": bool(spec.get("setup")) and path not in ready, "stop": bool(spec.get("stop"))}
+        out[path] = {"main": w["main"], "set": True, "running": mine, "taken": up and not mine, "alive": path in runs, "url": url, "setup": bool(spec.get("setup")) and path not in ready, "stop": bool(spec.get("stop")), "env": envs[path]}
     return {"stacks": out}
 
 

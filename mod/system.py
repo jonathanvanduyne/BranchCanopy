@@ -285,6 +285,11 @@ def tidy(path):
     return path.replace("\\", "/") if WINDOWS else path
 
 
+def shell_hint(line):
+    """What a text for people or AI tools says below this command, whose shell may be any: PowerShell takes a quoted word at the start as text."""
+    return "\nIn PowerShell, put `& ` in front of it, because it begins with a quote.\n" if line.startswith('"') else ""
+
+
 def patiently(do, *waits, error=OSError):
     """Tries again after each of these waits. The last try raises what is wrong."""
     for seconds in waits:
