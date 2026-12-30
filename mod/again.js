@@ -41,7 +41,7 @@ export class Again {
       w = worktrees().find(w => w.path === path),
       root = backdrop(this, "canopy-again", t).on_key_down((e, cx) => {
         // the same as its main button; Escape is the backdrop's
-        if (e.key === "enter" && w && chat) this.go(w, true, cx);
+        if (e.key === "enter" && w && chat && this.handle.is_focused()) this.go(w, true, cx);
         else if (e.key === "escape") {
           this.close();
           cx.stop_propagation();
