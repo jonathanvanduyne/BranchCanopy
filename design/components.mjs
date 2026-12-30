@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { cx, state, themeFrom } from "./draw.mjs";
 
 const read = file => readFileSync(new URL(file, import.meta.url), "utf8");
-const { INK, ROLES, THEMES, TINT, wear } = await import("../mod/colors.js"),
+const { INK, ROLES, THEMES, wear } = await import("../mod/colors.js"),
   { contrast, dress, over, themeWith, worktreeColors } = await import("../mod/palette.js");
 const { closeX, button, iconButton, option, otherOptions, tab } = await import("../mod/button.js"),
   { badge, chip, dot, strongChip } = await import("../mod/chip.js"),

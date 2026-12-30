@@ -7,6 +7,7 @@ import { dot } from "./chip.js";
 import { closeTab } from "./close.js";
 import { colorOf, icon, openUrl, openWorktree, readSettings, report, spaceOf, stackOf, tool, worktrees } from "./data.js";
 import { backdrop, gone, sheet } from "./dialog.js";
+import { holdKeys } from "./keys.js";
 import { field, labeled } from "./field.js";
 import { kept } from "./kept.js";
 import { wrong } from "./notice.js";
@@ -101,7 +102,7 @@ export async function stopAndTell(w, pause) {
 
 export class Stack {
   init(_props, cx) {
-    this.handle = cx.focus_handle();
+    holdKeys(this, cx);
     this.error = null;
     this.options = null;
     this.menu = false;
@@ -118,7 +119,6 @@ export class Stack {
       });
     }
     if (checking()) return;
-    this.handle.focus();
     kept.stacksAsk.set(Date.now());
     this.suggest(cx);
     cx.timer.every(1000, cx => cx.notify());

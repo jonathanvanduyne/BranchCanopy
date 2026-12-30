@@ -88,6 +88,7 @@ Take one of these before you draw something. Clicks go through `press`, which ev
 | **`locked`** | the whole window waits | only while a worktree is made, opened or removed |
 | **`steps`**, `steps.js` | something with stages | the stages are in `timeline.js` |
 | **`backdrop`**, **`sheet`**, `dialog.js` | every dialog | see below |
+| **`holdKeys`**, `reach`, `keys.js` | the keyboard | `holdKeys` in the `init` of a dialog keeps it there. `reach` puts something you can press on the way of Tab, and tells a screen reader that it is a button: `button.js` and `toggle.js` do that already |
 | **`logo`**, `logo.js` | the header | see the brand guide |
 | Origin, `origin.js` | the start of the header | the default branch, `+ New Worktree` and the brackets around the cards. A dashed green outline is around both. The branch can't be pressed, only the dots beside it, which are there while something goes on in its folder: they open the menu that a card has behind its dots, `dots.js`. The brackets, `brace-open.svg` and `brace-close.svg`, are as high as the cards and scroll with them. They hold the worktrees of the repository that the origin names, which is why a repository's cards stay together, and are left out when it has none |
 | Card, `strip.js` · Menu, `menu.js` | a worktree in the header, and what can be done with it | each is there once |

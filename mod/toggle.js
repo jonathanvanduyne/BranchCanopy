@@ -3,6 +3,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { TINT } from "./colors.js";
 import { icon, press } from "./data.js";
+import { reach } from "./keys.js";
 import { ICON, ROUND, SPACE, TEXT, circle } from "./sizes.js";
 
 /** The switch itself. What it is about stands left of it, and the whole row can be pressed. */
@@ -42,18 +43,21 @@ export const tick = (on, color, t) =>
 /** A tick with what it does, as a row that can be pressed anywhere. */
 export const check = (id, on, title, about, color, t, fn) =>
   press(
-    h_flex()
-      .id(id)
-      .flex_none()
-      .px(SPACE.roomy)
-      .py(SPACE.normal)
-      .gap(SPACE.roomy)
-      .items_center()
-      .rounded(ROUND.control)
-      .border_1()
-      .border_color(on ? color + TINT.heavy : t.input)
-      .bg(on ? color + TINT.wash : t.background)
-      .hover(s => s.border_color(color)),
+    reach(
+      h_flex()
+        .id(id)
+        .flex_none()
+        .px(SPACE.roomy)
+        .py(SPACE.normal)
+        .gap(SPACE.roomy)
+        .items_center()
+        .rounded(ROUND.control)
+        .border_1()
+        .border_color(on ? color + TINT.heavy : t.input)
+        .bg(on ? color + TINT.wash : t.background)
+        .hover(s => s.border_color(color)),
+      t,
+    ),
     fn,
   )
     .child(tick(on, color, t))
