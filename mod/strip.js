@@ -15,7 +15,9 @@ import {
   calls,
   colorOf,
   current,
+  dropTurn,
   endedOf,
+  goTo,
   icon,
   inOrder,
   isHome,
@@ -24,12 +26,12 @@ import {
   newWorktree,
   onMac,
   openMenu,
+  openMore,
   openOn,
   openReviews,
   openSetup,
   openStuck,
   openUrl,
-  openWorktree,
   ownerOf,
   prOf,
   prefers,
@@ -43,6 +45,7 @@ import {
   stateOf,
   ticketOf,
   titleOf,
+  turnOf,
   worktrees,
   zoomed,
 } from "./data.js";
@@ -50,6 +53,7 @@ import { dots } from "./dots.js";
 import { kept } from "./kept.js";
 import { logo, logoWidth } from "./logo.js";
 import { about } from "./menu.js";
+import { anyCalls, nameFor } from "./more.js";
 import { noteRoom, noteTabs } from "./notes.js";
 import { endOf, newOf } from "./order.js";
 import { BRACE, brace, origin, originOf } from "./origin.js";
@@ -71,9 +75,21 @@ const LIGHTS = 78,
   WORDS = 900 /* the narrowest header with its name in it */,
   AMPLE = 1200 /* and the narrowest one with words around the branch at its start */,
   LEAST = 190,
+  MORE = 46 /* the button for the cards that don't fit */,
+  TURN = 60 /* the words "Your turn" on a card */,
   MOST = 440; // LIGHTS clears the Mac's window buttons, which are as large at every zoom
 const COMING = "coming"; // in place of a path, for the worktree being made
 const STATUS = { working: "working", blocked: "blocked", done: "done", idle: "idle" };
+
+/** [the cards that show, the others]. `room`: how many fit beside the button for the others, `all`: how many without it. The one that is called `show` is
+ * always there, in the last place if it would be hidden. */
+export function fitting(cards, room, all, show) {
+  if (cards.length <= Math.max(1, all)) return [cards, []];
+  const n = Math.max(1, room),
+    at = cards.findIndex(c => c.path && c.path === show),
+    seen = at < n ? cards.slice(0, n) : [...cards.slice(0, n - 1), cards[at]];
+  return [seen, cards.filter(c => !seen.includes(c))];
+}
 
 export class Strip {
   init(_props, cx) {
@@ -83,12 +99,6 @@ export class Strip {
     this.background = new Background();
     this.background.start(cx);
     cx.timer.every(60, cx => this.menus(cx));
-  }
-
-  select(w) {
-    const space = spaceOf(w);
-    if (space) run("space.select", { id: space.id });
-    else openWorktree(w);
   }
 
   /** A small badge that opens something of its own: the card under it must not get the click. */
@@ -259,7 +269,7 @@ export class Strip {
           .when(Boolean(owner), el => el.border_dashed())
           .when(!now, el => el.hover(s => s.bg(selected ? color + TINT.medium : t.hover)))
           .tooltip(about),
-        () => this.select(w),
+        () => goTo(w),
       )
         .child(
           h_flex()
@@ -307,6 +317,23 @@ export class Strip {
           ),
         )
         .children(over ? [chip(over[0], endedOf(w).state === "merged" ? INK.pull : t.muted, t, ground)] : fresh ? [chip(fresh[0], t.accent, t, ground)] : [])
+        .children(
+          turnOf(w)
+            ? [
+                press(
+                  h_flex()
+                    .id(`turn-${w.path}`)
+                    .flex_none()
+                    .tooltip(`${agentName()} is finished: your turn\nThis goes away when you reply, or with a click`)
+                    .child(chip("Your turn", t.positive, t, selected ? color + TINT.soft : t.background)),
+                  (_e, cx) => {
+                    cx.stop_propagation();
+                    dropTurn(w.path);
+                  },
+                ),
+              ]
+            : [],
+        )
         .children(notes ? [notes] : [])
         .child(div().flex_1())
         .when(w.dirty > 0, el =>
@@ -352,6 +379,35 @@ export class Strip {
         .child(icon("plus", 11, quiet))
         .child(div().flex_1().min_w(0).truncate().text_size(TEXT.body).text_color(quiet).child(pr.branch))
         .child(this.pull(pr, pr.tickets ?? [], t)),
+    );
+  }
+
+  /** The way to the cards that don't fit. Red when one of them waits for you. */
+  more(names, x, t) {
+    const calls = anyCalls(names),
+      color = calls ? t.negative : t.muted,
+      fill = color + (calls ? TINT.medium : TINT.soft);
+    return press(
+      h_flex()
+        .id("strip-more")
+        .absolute()
+        .left(x)
+        .top(TOP)
+        .w(MORE)
+        .h(CARD)
+        .items_center()
+        .justify_center()
+        .rounded(ROUND.card)
+        .bg(fill)
+        .border_1()
+        .border_color(color + TINT.line)
+        .text_size(TEXT.control)
+        .font_semibold()
+        .text_color(legible(color, t, fill, { ground: INK.header }))
+        .hover(s => s.bg(color + TINT.strong))
+        .tooltip(`${many(names.length, "more card")}${calls ? ", and one waits for you" : ""}`)
+        .child(`+${names.length}`),
+      () => openMore(names, x + this.left),
     );
   }
 
@@ -438,35 +494,42 @@ export class Strip {
     );
     const room = Math.max(0, this.width - side - LEFT - GEAR - GAP - (asked ? ASKED + GAP : 0) - (hold ? STUCK + GAP : 0) - 10 - GAP);
     // The row, from left to right. `want`: how wide a card would like to be, `fixed`: how wide a bracket is, `draw`: at which place, and how wide.
-    const cards = [
+    const candidates = [
       ...all.map(w => ({
         repo: w.repo,
         path: w.path,
         want: this.want(
           titleOf(w),
           null,
-          46 + (endedOf(w) || sinceOf(w) ? 58 : 0) + noteRoom(w) + (w.dirty > 0 ? 28 : 0) + (ownerOf(w) ? Math.min(110, ownerOf(w).length * 6.2) + 6 : 0),
+          46 +
+            (turnOf(w) ? TURN : 0) +
+            (endedOf(w) || sinceOf(w) ? 58 : 0) +
+            noteRoom(w) +
+            (w.dirty > 0 ? 28 : 0) +
+            (ownerOf(w) ? Math.min(110, ownerOf(w).length * 6.2) + 6 : 0),
         ),
         draw: (x, width) => this.card(w, x, width, w.path === sel?.path, t),
       })),
-      ...loose.map(p => ({ want: Math.min(300, this.want(p.branch, p, 0)), draw: (x, width) => this.ghost(p, x, width, t) })),
+      ...loose.map(p => ({ url: p.url, want: Math.min(300, this.want(p.branch, p, 0)), draw: (x, width) => this.ghost(p, x, width, t) })),
       ...(coming ? [{ repo: coming.repo, path: COMING, want: this.want(coming.branch, null, 0), draw: (x, width) => this.coming(coming, x, width, t) }] : []),
     ];
     this.left = LEFT;
+    const show = coming ? COMING : sel?.path,
+      [cards, hidden] = fitting(candidates, Math.floor((room - 2 * SIDE - MORE) / (LEAST + GAP)), Math.floor((room - 2 * SIDE + GAP) / (LEAST + GAP)), show);
     // The brackets are around the worktrees of the repository that the header starts with: not another one's, nor a pull request that has no worktree yet.
     const first = cards.findIndex(c => c.repo && c.repo === repo),
       inside = cards.filter(c => c.repo && c.repo === repo),
       others = cards.filter(c => !inside.includes(c)),
       bracket = which => ({ fixed: BRACE, draw: x => brace(which, x, t) }),
-      row = inside.length ? [...others.slice(0, first), bracket("open"), ...inside, bracket("close"), ...others.slice(first)] : others;
+      rest = hidden.length ? [{ fixed: MORE, draw: x => this.more(hidden.map(nameFor), x, t) }] : [],
+      row = inside.length ? [...others.slice(0, first), bracket("open"), ...inside, bracket("close"), ...others.slice(first), ...rest] : [...others, ...rest];
     const sum = (some, size) => some.reduce((all, c) => all + size(c), 0),
       share = Math.min(1, (room - sum(row, c => (c.fixed ?? 0) + GAP)) / sum(cards, c => c.want)),
       wide = c => c.fixed ?? Math.max(LEAST, c.want * share), // too many: all get narrower, then the row scrolls
       at = n => sum(row.slice(0, n), c => wide(c) + GAP),
       total = at(row.length);
     // Brings a newly selected card into view, or the one being made, with the bracket that may be beside it.
-    const show = coming ? COMING : sel?.path,
-      i = row.findIndex(c => c.path && c.path === show);
+    const i = row.findIndex(c => c.path && c.path === show);
     if (i >= 0 && this.shown !== show) {
       this.shown = show;
       this.offset = Math.max(Math.min(this.offset, at(i) - SIDE), at(i + 1) + SIDE - room);

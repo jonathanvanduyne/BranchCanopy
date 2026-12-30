@@ -31,6 +31,8 @@ export const kept = {
   aside: part("aside", ["data.js"]),
   /** { worktree's path: [{ id, text, color }] }, the sticky notes */
   notes: part("notes", ["notes.js"]),
+  /** { worktree's path: when its chat was finished }, until you reply in it: see bell.js */
+  turns: part("turns", ["bell.js", "data.js"]),
   /** The one slow thing going on, or null: see jobs.js */
   job: part("job", ["data.js", "jobs.js"]),
   /** { path, at } of the card's menu that is open, for the dots on that card */
