@@ -54,6 +54,8 @@ This also opens it, if Herdr is running. With `--no-switch` your window stays as
 | `canopy.json` | **your settings**. Keep it if you may come back |
 | `canopy-data/` | what it remembers: which pull requests you have seen, the dev stacks it started, **what *Looking back* can restore** |
 
+Also delete the skill `worktree-app`, in `~/.claude/skills` or `~/.agents/skills`: it tells your AI tool about a command that is gone by then.
+
 Your **sticky notes** are in Herdr's own `shared.json` there, under `canopy.notes`. Copy what you still need. Other mods keep their things in that file too, so don't delete it: quit Herdr first if you want to take out the entries that begin with `canopy.`.
 
 Your repositories, worktrees and branches stay as they are, and so does Herdr. The cloned `BranchCanopy` folder can go too.
