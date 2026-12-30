@@ -84,7 +84,14 @@ export class Jobs {
     let over = false,
       moved = false;
     this.say("Getting the latest");
-    const work = ask("create", j.repo, j.branch, ...(j.existing ? ["existing"] : []), ...(j.local ? ["local"] : [])).finally(() => {
+    const work = ask(
+      "create",
+      j.repo,
+      j.branch,
+      ...(j.existing ? ["existing"] : []),
+      ...(j.local ? ["local"] : []),
+      ...(j.base ? [`from:${j.base}`] : []),
+    ).finally(() => {
       over = true;
     });
     work.catch(() => null);

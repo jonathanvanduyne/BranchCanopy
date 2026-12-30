@@ -2,8 +2,10 @@
 """BranchCanopy's new worktrees. Each call prints one JSON object.
 
 worktree.py ticket <config.json> <text> <repo>   {key, title, branch}: the ticket in a pasted link, key or text, and a branch name for it
+worktree.py bases <config.json> <repo>           {default, branches: [{name, local}]}: what a new branch can start from, the last changed first
 worktree.py create <config.json> <repo> <branch> {path, error, behind}: the branch in its own worktree. A new branch starts at the
-                                                 latest default branch and is pushed, unless `local` follows; one that exists gets
+                                                 latest default branch, or at another one with `from:<branch>`, and is
+                                                 pushed, unless `local` follows; one that exists gets
                                                  what is new on the remote. `behind` says so when that isn't possible,
                                                  and `error` why a push failed.
 worktree.py inspect <config.json> <repo> <path>  what removing that worktree would take with it, and `seen`, which stands for that state
@@ -126,6 +128,38 @@ def default_ref(git):
     return f"origin/{named.group(1)}"
 
 
+BASE = "canopybase"  # branch.<name>.canopybase in the repository's settings: what it was started from, if that wasn't the default branch. Git deletes it with the branch
+
+
+def started_from(git, branch):
+    """The branch that this one was started from, or None when that is the default one."""
+    try:
+        return git("config", f"branch.{branch}.{BASE}").strip() or None
+    except RuntimeError:
+        return None
+
+
+def goes_to(git, branch):
+    """The branch that this one's pull request goes to. Asks the remote about one that isn't the default: it may be merged and gone by now."""
+    home, base = default_ref(git).split("/", 1)[-1], started_from(git, branch)
+    if not base:
+        return home
+    if git("ls-remote", "--heads", "origin", f"refs/heads/{base}").strip():
+        return base
+    try:
+        git("show-ref", "--verify", "--quiet", f"refs/remotes/origin/{base}")
+    except RuntimeError:  # it was never there
+        raise RuntimeError(f"This branch builds on {base}, which isn't on the remote yet. Publish that one first.")
+    return home
+
+
+def bases(repo):
+    git = lambda *a: sh(["git", "--no-optional-locks", *a], repo, 60)
+    names = lambda where: [l for l in git("for-each-ref", "--sort=-committerdate", "--format=%(refname:lstrip=" + ("3" if "remotes" in where else "2") + ")", where).split("\n") if l and l != "HEAD"]
+    there, here = names("refs/remotes/origin"), {w["branch"] for w in status.trees_of(repo)}
+    return {"default": default_ref(git).split("/", 1)[-1], "branches": [{"name": n, "local": False} for n in there[:500]] + [{"name": n, "local": True} for n in names("refs/heads") if n in here and n not in there]}
+
+
 def catch_up(git, path, branch):
     """Brings a branch that was here already to where the remote is. When it has commits of its own nothing is changed: returns what to know then, else None."""
     mine, theirs = map(int, git("rev-list", "--left-right", "--count", f"HEAD...refs/remotes/origin/{branch}", cwd=path).split())
@@ -141,7 +175,7 @@ def catch_up(git, path, branch):
     return f"This is your own copy of the branch: {count(theirs)} on the remote {'is' if theirs == 1 else 'are'} missing in it, and {count(mine)} {'is' if mine == 1 else 'are'} only here. Pull under Source Control to bring them together."
 
 
-def create(repo, branch, base_dir, say=lambda step: None, existing=False, local=False):
+def create(repo, branch, base_dir, say=lambda step: None, existing=False, local=False, base=None):
     git = lambda *a, cwd=repo: sh(["git", *a], cwd, 600)
     if system.run(["git", "check-ref-format", "--branch", branch]).returncode or branch.startswith("-"):
         raise RuntimeError(f"“{branch}” can't be a branch name")
@@ -164,7 +198,13 @@ def create(repo, branch, base_dir, say=lambda step: None, existing=False, local=
     elif existing:  # a pull request's branch: never make up an empty one with its name
         raise RuntimeError(f"The remote has no branch “{branch}” in this repository. It may be merged, or in a fork.")
     else:
-        git("worktree", "add", "--no-track", "-b", branch, path, default_ref(git))
+        home = default_ref(git)
+        start = next((ref for ref in (f"refs/remotes/origin/{base}", f"refs/heads/{base}") if has(repo, ref)), None) if base else home
+        if not start:
+            raise RuntimeError(f"There is no branch “{base}” to start from anymore")
+        git("worktree", "add", "--no-track", "-b", branch, path, start)
+        if base and f"origin/{base}" != home:
+            git("config", f"branch.{branch}.{BASE}", base)
     path = next((w["path"] for w in status.trees_of(repo) if w["branch"] == branch), path)  # as git writes it, which is how everything here finds it again
     if has(repo, remote) or local:
         return {"path": path, "error": None, "behind": behind}
@@ -306,9 +346,12 @@ def main():
         elif mode == "create":
             steps = Path(config).parent / "canopy-data" / "step"  # what the window shows meanwhile
             steps.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            out = create(args[0], args[1], root(), lambda step: steps.write_text(step, encoding="utf-8"), "existing" in args[2:], "local" in args[2:])
+            out = create(args[0], args[1], root(), lambda step: steps.write_text(step, encoding="utf-8"), "existing" in args[2:], "local" in args[2:],
+                         next((a.partition(":")[2] for a in args[2:] if a.startswith("from:")), None))
+        elif mode == "bases":
+            out = bases(args[0])
         elif mode == "inspect":
-            out = inspect(args[0], args[1])
+            out = {**inspect(args[0], args[1]), "using": system.using(args[1])}
         elif mode == "brings":
             out = brings(args[0], args[1])
         else:

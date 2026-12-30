@@ -82,6 +82,30 @@ class Create(unittest.TestCase):
         now = worktree.inspect(self.repo, made["path"])
         self.assertEqual((now["commits"], now["droppable"]), (1, False), "removing it still warns")
 
+    def test_a_branch_from_another_one_goes_back_there(self):
+        commit = lambda words, cwd: self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", words, cwd=cwd)
+        wt = os.path.join(self.base, "wt")
+        first = worktree.create(self.repo, "first", wt)["path"]
+        commit("one", first)
+        self.git("push", "-q", "origin", "first", cwd=first)
+        second = worktree.create(self.repo, "second", wt, base="first")["path"]
+        self.assertEqual(self.git("log", "-1", "--format=%s", cwd=second).strip(), "one")
+        git = lambda *a: worktree.sh(["git", *a], second)
+        self.assertEqual((worktree.goes_to(git, "second"), worktree.goes_to(git, "first")), ("first", "main"))
+        found = worktree.bases(self.repo)
+        self.assertEqual(found["default"], "main")
+        self.assertIn({"name": "first", "local": False}, found["branches"])
+        self.git("push", "-q", "origin", "--delete", "first", cwd=first)
+        self.git("update-ref", "refs/remotes/origin/first", "HEAD", cwd=first)  # another clone deleted it: this one still remembers
+        self.assertEqual(worktree.goes_to(git, "second"), "main", "it is merged and gone")
+        self.git("update-ref", "-d", "refs/remotes/origin/first", cwd=first)
+        with self.assertRaisesRegex(RuntimeError, "Publish that one first"):
+            worktree.goes_to(git, "second")
+        self.assertIn({"name": "first", "local": True}, worktree.bases(self.repo)["branches"])
+        with self.assertRaisesRegex(RuntimeError, "no branch “gone”"):
+            worktree.create(self.repo, "third", wt, base="gone")
+        self.assertIsNone(worktree.started_from(git, "first"))
+
     def test_a_branch_that_was_here_already_gets_what_is_new(self):
         commit = lambda words, cwd: self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", words, cwd=cwd)
         for branch in ("old", "both"):

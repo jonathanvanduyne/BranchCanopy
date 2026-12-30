@@ -266,6 +266,8 @@ def fits(key, value):
         return value in ("proton", "light", "dark")
     if key == "note_font":
         return value in ("handwritten", "app", "comic", "arial", "verdana", "georgia", "times", "courier")
+    if key == "open_chat":
+        return value in ("ask", "last", "new")
     if key == "editor":
         return value in ("vscode", "cursor", "zed", "sublime", "idea", "pycharm", "webstorm", "xcode", "other")
     if key == "editor_command":

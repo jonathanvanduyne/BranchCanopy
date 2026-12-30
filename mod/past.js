@@ -4,7 +4,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { agents, checking, closeOverlay, notify, props, run } from "herdr";
 import { startIn } from "./allow.js";
 import { button, tab } from "./button.js";
-import { AGENTS, agentName, ago, argv, colorOf, icon, openFile, press, programName, spaceOf, tool, worktrees } from "./data.js";
+import { AGENTS, agentName, ago, colorOf, icon, openFile, press, resume, spaceOf, tool, worktrees } from "./data.js";
 import { backdrop, gone, sheet } from "./dialog.js";
 import { kept } from "./kept.js";
 import { looking, nothing, wrong } from "./notice.js";
@@ -61,11 +61,6 @@ export class Requests {
   }
 }
 
-/** The command that goes on with a chat. For the AI tool in use it keeps the options you gave it. */
-function resume({ agent, id }) {
-  const own = programName(argv()[0]) === agent ? argv() : [agent];
-  return agent === "codex" ? [...own, "resume", id] : [...own, "--resume", id];
-}
 const CHANGE = { A: ["Added", "positive"], M: ["Changed", "warning"], D: ["Deleted", "negative"], T: ["Changed", "warning"] };
 const files = n => many(n, "file");
 

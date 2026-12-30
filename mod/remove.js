@@ -158,6 +158,16 @@ export class Remove {
           t,
         ),
       );
+    if (s.using?.length && !main)
+      goes.push(
+        item(
+          "terminal",
+          t.warning,
+          `${s.using.length > 1 ? "Other programs are" : "Another program is"} still in this folder`,
+          `${s.using.slice(0, 4).join(", ")}${s.using.length > 4 ? ` and ${s.using.length - 4} more` : ""}. Close ${s.using.length > 1 ? "them" : "it"} first, or ${s.using.length > 1 ? "they are" : "it is"} left in a folder that is gone.`,
+          t,
+        ),
+      );
     if (files.length && !main) goes.push(item("file-text", t.negative, many(files.length, "uncommitted file"), names, t));
     const unsaved = Object.keys(drafts()).filter(f => f.startsWith(`${path}/`));
     if (unsaved.length && !main)

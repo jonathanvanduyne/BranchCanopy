@@ -219,11 +219,41 @@ export function startJob(spec) {
   kept.job.set({ ...spec, id, state: "asked", steps: [], at: Date.now() });
   return id;
 }
+/** The command that goes on with a chat, as sessions.py lists them. For the AI tool in use it keeps the options you gave it. */
+export function resume({ agent, id }) {
+  const own = programName(argv()[0]) === agent ? argv() : [agent];
+  return agent === "codex" ? [...own, "resume", id] : [...own, "--resume", id];
+}
+/** What a worktree starts with: an earlier chat to go on with, or null. `open_chat` in the settings says whether you are asked: then `asked` gets that chat. */
+export async function chatToOpen(w, asked) {
+  const how = prefers("open_chat");
+  if (how === "new" || ownerOf(w)) return null;
+  const last = (await tool("sessions.py", ["list", w.path], 15000).catch(() => null))?.[0] ?? null;
+  if (last && how === "ask") {
+    asked(last);
+    return undefined;
+  }
+  return last;
+}
+export const openAgain = (w, chat, space = null) =>
+  openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 520, height: 400, props: { part: "again", path: w.path, chat, space } });
 /** Opens a worktree in a new space, behind a small dialog that shows how far it is. */
-export function openWorktree(w) {
+export function startOpening(w, command = argv()) {
   const name = w.branch ?? w.path.split("/").pop();
-  if (startJob({ kind: "open", path: w.path, name, argv: argv(), plain: Boolean(ownerOf(w)) }))
+  if (startJob({ kind: "open", path: w.path, name, argv: command, plain: Boolean(ownerOf(w)) }))
     openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 440, height: 248, props: { part: "progress" } });
+}
+let opening = null; // a second click while the first one looks for a chat
+/** The same, with the chat you had there before if you like. */
+export async function openWorktree(w) {
+  if (opening === w.path || busy()) return;
+  opening = w.path;
+  try {
+    const chat = await chatToOpen(w, chat => openAgain(w, chat));
+    if (chat !== undefined) startOpening(w, chat ? resume(chat) : argv());
+  } finally {
+    opening = null;
+  }
 }
 export const openNotes = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 1, height: 1, props: { part: "notes", path: w.path } });
 export const removeWorktree = w =>
@@ -330,7 +360,7 @@ export const newWorktree = (repo, branch) =>
     kind: "dialog",
     modal: true,
     width: 540,
-    height: branch ? 388 : 452,
+    height: branch ? 388 : 512,
     props: { part: "new", repo, ...(branch ? { branch } : {}) },
   });
 

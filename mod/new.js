@@ -4,6 +4,7 @@ import { div } from "gpui-kit";
 import { InputState, TextareaState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props } from "herdr";
 import { button, closeX } from "./button.js";
+import { Based } from "./based.js";
 import { agentName, argv, argvWith, busy, icon, job, press, prefers, prs, reviews, startJob, ticketName, ticketUrl, ticketWord, tracker } from "./data.js";
 import { area, field, labeled } from "./field.js";
 import { ask, progress } from "./jobs.js";
@@ -49,6 +50,7 @@ export class New {
   init(_props, cx) {
     this.branch = props()?.branch ?? null;
     this.repo = props()?.repo;
+    this.based = this.branch ? null : new Based();
     this.found = null;
     this.look = 0;
     this.error = null;
@@ -80,6 +82,7 @@ export class New {
     this.handle.focus();
     cx.timer.every(150, cx => this.follow(cx));
     if (!this.branch) cx.timer.after(100, () => this.paste.focus());
+    this.based?.load(this.repo, cx);
   }
 
   /** Looks the pasted ticket up, and names the branch after it unless you already did. */
@@ -140,6 +143,7 @@ export class New {
       kind: "create",
       existing: Boolean(this.branch),
       local: !prefers("push_new"),
+      base: this.based?.chosen ?? null,
       plain: this.theirs,
       repo: this.repo,
       branch,
@@ -231,6 +235,7 @@ export class New {
                       .child(r.name),
                     (_e, cx) => {
                       this.repo = r.path;
+                      this.based?.load(this.repo, cx);
                       this.read(cx);
                     },
                   ),
@@ -274,6 +279,7 @@ export class New {
               .when(!this.reading && !f, el => el.child(tracker() === "none" ? "It names the branch" : "Its title names the branch")),
           )
           .child(labeled("Branch", field("new-name", this.name, this.naming, t), t))
+          .child(labeled("Starts from", this.based.view(t), t))
           .child(
             div()
               .flex_none()
@@ -281,7 +287,7 @@ export class New {
               .line_height("18px")
               .text_color(t.dim)
               .child(
-                `Starts from the latest main branch and ${prefers("push_new") ? "is pushed" : "stays on this computer until you publish it"}. ${agentName()} then reads ${tracker() === "none" ? "the code" : "the ticket"} and proposes a plan before changing anything.`,
+                `It ${prefers("push_new") ? "is pushed right away" : "stays on this computer until you publish it"}${this.based.chosen ? `, and its pull request goes to ${this.based.chosen}` : ""}. ${agentName()} then reads ${tracker() === "none" ? "the code" : "the ticket"} and proposes a plan before changing anything.`,
               ),
           ),
       )

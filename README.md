@@ -206,13 +206,15 @@ The clock above the chat has two lists:
 - **Undo a request**: every request to the AI tool with the files it changed. *Go back to before this* restores them, and you can undo that too. Commits stay as they are, and files that git ignores are never touched. Kept for 14 days.
 - **Past chats**: earlier chats of this worktree with Claude Code, Codex or Gemini CLI. Click one to carry on.
 
+When you open a worktree that has an earlier chat, also after a restart, you are asked whether to go on with it. Tick *Don't ask again*, or choose under `Look` in the settings.
+
 ### Sticky notes
 
 Choose `Write a sticky note` in the menu on a card, and the drawer comes down. Peel one off the pad, write, and throw it away when it's done, or hand it to the AI tool as a task. What you write hangs on the card, beside the branch's name: click it to open the drawer again. Notes stay on your computer.
 
 ### Worktrees from tickets
 
-`+ New Worktree` takes a link, a key or number, or the ticket's text. The branch starts from the latest default branch and is named like `ABC-123-three-telling-words`, or `123-three-telling-words` for an issue.
+`+ New Worktree` takes a link, a key or number, or the ticket's text. The branch starts from the latest default branch and is named like `ABC-123-three-telling-words`, or `123-three-telling-words` for an issue. Under *Starts from* you can choose another branch, for a release or for work that builds on work: its pull request goes there too, and *Update* merges that one in. Once that branch is merged and deleted, the default branch takes its place.
 
 A ticket belongs to a worktree by its branch name: the key for Jira, the number at the start for GitHub Issues and Azure DevOps.
 
@@ -280,6 +282,7 @@ Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` 
 | `notify_bots`, `notify_claude`, `notify_checks` | alerts for comments by bots (false), for the AI tool (true), for failing checks (true) |
 | `review_bots` | also list pull requests by bots under Reviews (false) |
 | `push_new` | push a new worktree's branch right away (true). When off, no checks run on an empty branch: `Publish` in Source Control pushes it, and so does opening a pull request |
+| `open_chat` | a worktree with an earlier chat: `"ask"`, `"last"` (go on with it) or `"new"` |
 | `stuck_labels` | labels that hold a pull request up (`"do not merge"`, `"dnm"`, `"blocked"`, `"on hold"`). Capitals and dashes don't matter |
 | `stale_days` | days without any change that the On hold list tells you about (14; 0 turns it off) |
 | `skills_hidden`, `skill_groups_hidden` | what the Skills list leaves out: skills by what runs them, like `"/release"`, and groups (`"repo"`, `"own"`, `"other"`, `"more"`) |
