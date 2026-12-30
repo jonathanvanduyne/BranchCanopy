@@ -5,7 +5,7 @@ import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
 const { Remove } = await import("../mod/remove.js"),
   { Menu } = await import("../mod/menu.js"),
-  { Stack, stopForSure, stopOf } = await import("../mod/stack.js");
+  { Stack, UNCLEAN, stopForSure, stopOf } = await import("../mod/stack.js");
 
 const PATH = "/w/a",
   w = { path: PATH, branch: "a", tickets: [], dirty: 0 };
@@ -153,4 +153,47 @@ test("what can't be stopped is told, not called a success", async () => {
   } finally {
     Date.now = now;
   }
+});
+test("the app's data goes with the worktree, and a cleanup that fails is yours to decide about", () => {
+  const r = removing();
+  state.shared.set("canopy.stacks", { stacks: { [PATH]: { set: true, cleanup: "docker compose down -v" } } });
+  assert.match(r.render().html(), /Runs the project&#39;s cleanup command|Runs the project's cleanup command/);
+  click(r, "branch-keep");
+  click(r, "remove-go");
+  assert.equal(job().unclean, false);
+  state.shared.set("canopy.job", { ...job(), state: "failed", error: `${UNCLEAN}: no such database.` });
+  r.follow(cx);
+  r.state = { ...INSPECTED };
+  assert.match(r.render().html(), /Remove it without cleaning up/);
+  click(r, "remove-unclean");
+  click(r, "remove-go");
+  assert.equal(job().unclean, true);
+});
+test("fresh data is asked about first, and signing in is one click per role", async () => {
+  set(stack({ cleanup: "dropdb x", login: true, roles: ["admin", "viewer"] }));
+  const ran = [];
+  state.exec = async (_program, args) => {
+    const at = args.findIndex(a => /stack\.py$/.test(a));
+    ran.push([args[at + 1], ...args.slice(at + 4)]);
+    return { code: 0, stderr: "", stdout: JSON.stringify({ url: "http://localhost:4100/in", stacks: { [PATH]: { set: true, running: false, roles: [] } } }) };
+  };
+  const s = new Stack();
+  s.init(null, cx);
+  click(s, "stack-fresh");
+  assert.match(s.render().html(), /It runs: dropdb x/);
+  assert.ok(!ran.some(([mode]) => mode === "cleanup"));
+  click(s, "stack-fresh-no");
+  assert.doesNotMatch(s.render().html(), /It runs: dropdb x/);
+  const spawn = cx.spawn;
+  let done;
+  cx.spawn = fn => {
+    done = fn({ ...cx, open_url() {} });
+  };
+  try {
+    click(s, "stack-login-viewer");
+    await done;
+  } finally {
+    cx.spawn = spawn;
+  }
+  assert.deepEqual(ran.at(-1), ["login", PATH, "viewer"]);
 });

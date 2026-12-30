@@ -10,6 +10,7 @@ import { backdrop, gone, sheet } from "./dialog.js";
 import { field, labeled } from "./field.js";
 import { kept } from "./kept.js";
 import { wrong } from "./notice.js";
+import { item } from "./row.js";
 import { serve } from "./serve.js";
 import { TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
@@ -19,9 +20,12 @@ const FIELDS = [
   ["setup", "Set up, once per worktree", "Optional, like npm install"],
   ["stop", "Stop", "Optional, if Ctrl+C isn't enough"],
   ["url", "Address", "http://localhost:$CANOPY_PORT"],
+  ["cleanup", "Clean up, when the worktree is removed", "Optional, like docker compose -p $CANOPY_NAME down -v"],
+  ["login", "Sign in", "Optional. It prints an address that opens the app signed in"],
+  ["roles", "Roles to sign in as", "Optional, like admin, viewer. The command gets $CANOPY_ROLE"],
 ];
 
-const stackTool = (...args) => tool("stack.py", args, 200000, { config: true });
+export const stackTool = (...args) => tool("stack.py", args, 200000, { config: true });
 
 /** [words, theme color] for a stack. The tab that starts it is where its output shows. */
 export function stackState(s, tab) {
@@ -53,6 +57,16 @@ export async function stopStack(w) {
   kept.stacksAsk.set(Date.now());
   return Boolean(tab) || command;
 }
+/** Runs a worktree's cleanup command. Throws what may be left behind when that fails. */
+export async function cleanStack(w) {
+  try {
+    await stackTool("cleanup", w.path);
+  } catch (e) {
+    throw new Error(`${UNCLEAN}: ${e.message ?? e}. Its database, containers or volumes may still be there. Nothing was removed.`);
+  }
+}
+/** How that error begins, for the dialog that offers to go on without it. */
+export const UNCLEAN = "Its cleanup command failed";
 /** Asks the header, which is always there, to stop a worktree's app: the menu or the dialog that asks may be gone before it has ended. */
 export const askStop = w => kept.stopAsk.set({ path: w.path, at: Date.now() });
 /** Looks which dev stacks run. */
@@ -188,6 +202,46 @@ export class Stack {
     });
   }
 
+  /** Opens the app signed in, as one of the project's roles if it has any. */
+  signIn(w, role, cx) {
+    if (this.busy) return;
+    this.busy = "Signing in";
+    this.error = null;
+    cx.spawn(async cx => {
+      try {
+        const { url } = await stackTool("login", w.path, ...(role ? [role] : []));
+        openUrl(cx, url);
+        this.busy = null;
+        this.close();
+      } catch (e) {
+        this.error = `Couldn't sign in: ${e.message ?? e}`;
+      } finally {
+        this.busy = null;
+        cx.notify();
+      }
+    });
+  }
+  /** Stops the app, deletes its data with the project's own command, and starts it again, which sets it up anew. */
+  renew(w, cx) {
+    if (this.busy) return;
+    this.busy = "Deleting its data";
+    this.error = null;
+    this.fresh = false;
+    cx.spawn(async cx => {
+      try {
+        if (stackOf(w)?.running || stackOf(w)?.alive) await stopForSure(w, ms => cx.sleep(ms));
+        await stackTool("cleanup", w.path);
+        await readStacks();
+        this.busy = null;
+        this.start(w, cx);
+      } catch (e) {
+        this.error = `Its data wasn't deleted: ${e.message ?? e}`;
+        this.busy = null;
+      }
+      cx.notify();
+    });
+  }
+
   /** What starts the app: suggestions to pick from, and the commands themselves to change. */
   form(s, color, t) {
     const now = this.inputs.start.value();
@@ -242,6 +296,7 @@ export class Stack {
       closed = !spaceOf(w),
       [words, tone] = stackState(s, tab),
       up = s.running,
+      asking = Boolean(this.fresh && s.cleanup && !this.busy && !s.stopping),
       form = !s.stopping && ((!up && !s.set) || this.editing);
     const terminal = () => {
       run("tab.select", { id: tab.id });
@@ -275,6 +330,16 @@ export class Stack {
               text: "Change commands",
               fn: (_e, cx) => {
                 this.editing = true;
+                cx.notify();
+              },
+            },
+          s.cleanup &&
+            !closed && {
+              id: "stack-fresh",
+              text: "Start with fresh data…",
+              danger: true,
+              fn: (_e, cx) => {
+                this.fresh = true;
                 cx.notify();
               },
             },
@@ -332,44 +397,73 @@ export class Stack {
                   .child("The first start also runs this repository's setup command. You see its output in a terminal tab."),
               ),
             )
+            .when(!form && up && !busy && s.login, el =>
+              el.child(
+                h_flex()
+                  .flex_wrap()
+                  .gap(6)
+                  .items_center()
+                  .child(
+                    div()
+                      .text_size(TEXT.control)
+                      .text_color(t.muted)
+                      .child(s.roles.length ? "Open signed in as" : "Without typing a password"),
+                  )
+                  .children(
+                    (s.roles.length ? s.roles : [null]).map(role =>
+                      button(`stack-login-${role ?? "you"}`, role ?? "Open signed in", "quiet", t, (_e, cx) => this.signIn(w, role, cx)),
+                    ),
+                  ),
+              ),
+            )
+            .when(asking, el =>
+              el.child(
+                item("server", t.negative, "The data of this worktree's app goes", `It runs: ${s.cleanup}. Then the setup and the start command run again.`, t),
+              ),
+            )
             .when(Boolean(error), el => el.child(wrong(error ?? "", t))),
-          foot: h_flex()
-            .when(!form, el =>
-              el.child(
-                otherOptions(
-                  "stack-options",
-                  lesser,
-                  this.menu,
-                  (open, cx) => {
-                    this.menu = open;
-                    cx.notify();
-                  },
-                  t,
+          foot: asking
+            ? h_flex()
+                .child(div().flex_1())
+                .child(quiet("stack-fresh-no", "Keep its data", () => (this.fresh = false)))
+                .child(button("stack-fresh-go", "Delete it and start", "destroy", t, (_e, cx) => this.renew(w, cx)))
+            : h_flex()
+                .when(!form, el =>
+                  el.child(
+                    otherOptions(
+                      "stack-options",
+                      lesser,
+                      this.menu,
+                      (open, cx) => {
+                        this.menu = open;
+                        cx.notify();
+                      },
+                      t,
+                    ),
+                  ),
+                )
+                .child(div().flex_1())
+                .when(form && s.set, el =>
+                  el.child(
+                    quiet("stack-back", "Cancel", (_e, cx) => {
+                      this.editing = false;
+                      this.error = null;
+                      this.suggest(cx);
+                    }),
+                  ),
+                )
+                .when(form, el => el.child(main("stack-save", s.set || closed ? "Save" : "Save and start", (_e, cx) => this.save(w, cx, !s.set && !closed))))
+                .when(!form && (up || s.alive || s.stopping), el => el.child(open()))
+                .when(!form && !up && !s.alive && !s.stopping, el =>
+                  el.child(
+                    main("stack-start", start, (_e, cx) => {
+                      if (closed) {
+                        this.close();
+                        openWorktree(w);
+                      } else this.start(w, cx);
+                    }),
+                  ),
                 ),
-              ),
-            )
-            .child(div().flex_1())
-            .when(form && s.set, el =>
-              el.child(
-                quiet("stack-back", "Cancel", (_e, cx) => {
-                  this.editing = false;
-                  this.error = null;
-                  this.suggest(cx);
-                }),
-              ),
-            )
-            .when(form, el => el.child(main("stack-save", s.set || closed ? "Save" : "Save and start", (_e, cx) => this.save(w, cx, !s.set && !closed))))
-            .when(!form && (up || s.alive || s.stopping), el => el.child(open()))
-            .when(!form && !up && !s.alive && !s.stopping, el =>
-              el.child(
-                main("stack-start", start, (_e, cx) => {
-                  if (closed) {
-                    this.close();
-                    openWorktree(w);
-                  } else this.start(w, cx);
-                }),
-              ),
-            ),
         },
         t,
       ),

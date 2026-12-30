@@ -234,7 +234,10 @@ Every worktree can run the app on a port of its own, so you can compare two bran
     "setup": "npm install",
     "start": "npm run dev -- --port $CANOPY_PORT",
     "stop": "docker compose -p $CANOPY_NAME down",
-    "url": "http://localhost:$CANOPY_PORT"
+    "url": "http://localhost:$CANOPY_PORT",
+    "cleanup": "docker compose -p $CANOPY_NAME down -v",
+    "login": "npm run --silent dev:login",
+    "roles": "admin, viewer"
   }
 }
 ```
@@ -242,6 +245,18 @@ Every worktree can run the app on a port of its own, so you can compare two bran
 Only `start` is needed. `setup` runs once per worktree. The commands run in the worktree with `CANOPY_PORT` (from 4100, ten apart, always the same for a worktree), `CANOPY_NAME` (a name for containers) and `CANOPY_MAIN` (the main checkout, to copy an `.env` from). The dots on the card are green while the app answers.
 
 **To stop it**, choose `Stop the app` in the menu on its card (for one in `main`, in the menu beside its name), or *Stop* under *Other options* in its dialog. That ends the app with everything it started, and then runs `stop`. Apps in other worktrees keep running. One that was started outside BranchCanopy can only be stopped here if there is a `stop` command.
+
+**A database per worktree.** Let `setup` make one that is named after `CANOPY_NAME`, and `cleanup` delete it. `cleanup` runs once when you remove the worktree, after its app has stopped. The dialog shows the command first, and if it fails, nothing is removed. It never runs for the main checkout, nor for a worktree whose app was never started here. *Start with fresh data*, under *Other options*, runs `cleanup`, `setup` and `start` again.
+
+| | With Docker Compose: a volume per worktree | With one database server: a database per worktree |
+|---|---|---|
+| `setup` | `npm install` | `createdb "$CANOPY_NAME" && DATABASE_URL="postgres://localhost/$CANOPY_NAME" npm run migrate` |
+| `start` | `WEB_PORT=$CANOPY_PORT docker compose -p $CANOPY_NAME up` | `DATABASE_URL="postgres://localhost/$CANOPY_NAME" npm run dev -- --port $CANOPY_PORT` |
+| `cleanup` | `docker compose -p $CANOPY_NAME down -v` | `dropdb --if-exists "$CANOPY_NAME"` |
+
+A system that exists only once, such as an ERP, can't be copied like that. Point your worktrees at its test company, or at a stand-in, in `setup`.
+
+**Open the app signed in.** `login` is a command of your project that prints an address which opens the app signed in, for development only. It gets the same values as the others, and `CANOPY_ROLE`: one of the `roles`, if you name some. The dialog then has *Open signed in as…*, and the AI tool can ask for such an address too. Only an address on this computer is opened. BranchCanopy keeps no password, and writes the address in no log.
 
 **The AI tool in a worktree knows its own app.** Once a project's app is set up, Claude Code, Codex, Gemini CLI or another tool can find out the address, start the app, stop it and read its output, so it tests its own copy and never another worktree's. Just ask it to try its change in the app. What it starts is the same app as the one on the card: the dots turn green, and `Stop the app` stops it. In a teammate's worktree, only you can start or stop it.
 
