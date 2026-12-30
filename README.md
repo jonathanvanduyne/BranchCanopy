@@ -162,7 +162,7 @@ They are saved for every worktree of the repository, and can be written by hand:
 
 ### Skills
 
-*Skills* above the chat lists what your AI tool can run in this worktree: the repository's own skills and commands, yours, and with Claude Code also its plugins. Search by name or by what one does, open it to read it, add details if you like, and press *Run in the chat*.
+*Skills* above the chat lists what your AI tool can run in this worktree: the repository's own skills and commands, yours, and with Claude Code also its plugins. Search by name or by what one does, open it to read it, add details if you like, and press *Run in the chat*. *Refresh* looks again, for a skill or plugin that you just added, with Claude Code also one of your claude.ai account. A chat that was already open may need `/reload-plugins` before it knows a new plugin.
 
 | AI tool | In the repository | Yours, in your home folder |
 | --- | --- | --- |
