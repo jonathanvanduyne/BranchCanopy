@@ -94,6 +94,7 @@ test("the button only shows while the mouse is on the line", () => {
     assert.equal(icons(), 0);
     edge.seam.over = true;
     assert.ok(icons() > 0);
+    assert.match(edge.render(cx).html(), /width:10px;height:10px/); // as wide as the gap in layout.json, so that it is in the middle of it
   }
 });
 test("a click on the button puts the other order into the layout's file", async () => {
