@@ -34,7 +34,7 @@ It runs on macOS, Linux and Windows. You need the Herdr app (start it once), git
     cd BranchCanopy
     ./install.sh          # on Windows: python install.py
 
-**To update:** `git pull`, then install again the same way. Your settings are kept, and files that are no longer needed are deleted. If you changed one of BranchCanopy's own files, a copy of yours stays next to it, and the installer tells you where. Do that too when you have removed or moved the Python it was installed with.
+**To update:** `git pull`, then install again the same way. Do that too when you have removed or moved the Python it was installed with. Your settings are kept, and files that are no longer needed are deleted. If you changed one of BranchCanopy's own files, the installer keeps a copy of yours and tells you where.
 
 ## Your first ten minutes
 

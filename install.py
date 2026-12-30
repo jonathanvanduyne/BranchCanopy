@@ -13,6 +13,7 @@ if sys.version_info < (3, 9):
 sys.path.insert(0, str(HERE / "mod"))
 sys.dont_write_bytecode = True
 import system
+from base import load
 
 LAYOUT = "BranchCanopy"  # its file's name is the name Herdr shows
 LIST = "installed.json"  # in the mod's folder: what an install put there, {file: its checksum}
@@ -74,24 +75,22 @@ def as_arranged(new, file):
 
 def put_all(mod, files):
     """Writes these files, {name: content}, and deletes what the last install put there that isn't among them. A file you changed since is kept as a copy.
-    A file that isn't on the last install's list stays: it is yours, or of a version that wrote no list yet. Returns {file: the copy of yours}."""
-    sums, yours = {name: checksum(content) for name, content in files.items()}, {}
-    try:
-        before = dict(json.loads((mod / LIST).read_text(encoding="utf-8")))
-    except (OSError, ValueError, TypeError):
+    A file that isn't on the last install's list stays: it is yours, or of a version that wrote no list yet."""
+    before = load(mod / LIST, {})
+    if not isinstance(before, dict):
         before = {}
     there = {name: (mod / name).read_bytes() for name in before if Path(name).name == name and (mod / name).is_file()}
     for name, content in there.items():
         now = checksum(content)
-        if now not in (before[name], sums.get(name)):
-            yours[name] = f"{name}.changed-{now[:8]}"
-            put(mod / yours[name], content)
+        if now != before[name] and content != files.get(name):
+            copy = mod / f"{name}.changed-{now[:8]}"
+            put(copy, content)
+            print(f"You had changed {name}. Your version is now {copy}")
+    for name in there.keys() - files.keys():  # before the new ones are written: on macOS and Windows, Seam.js and seam.js are one file
+        (mod / name).unlink()
     for name, content in files.items():
         put(mod / name, content)
-    for name in there.keys() - files.keys():
-        (mod / name).unlink()
-    put(mod / LIST, (json.dumps(sums, indent=2) + "\n").encode())
-    return yours
+    put(mod / LIST, (json.dumps({name: checksum(content) for name, content in files.items()}, indent=2) + "\n").encode())
 
 
 def install(app):
@@ -107,11 +106,10 @@ def install(app):
         raise SystemExit(str(e))
     mod = app / "mods" / "canopy"
     files = {f.name: f.read_bytes() for f in sorted((HERE / "mod").iterdir()) if f.suffix in (".py", ".js", ".json", ".svg")}
-    files["runtime.js"] = (f"// Written by install.py: the Python and the shell that run BranchCanopy's helpers.\nexport const PYTHON = {json.dumps(python)}, SH = {json.dumps(sh)};\n").encode()
+    files["runtime.js"] = f"// Written by install.py: the Python and the shell that run BranchCanopy's helpers.\nexport const PYTHON = {json.dumps(python)}, SH = {json.dumps(sh)};\n".encode()
     for file in ("theme.json", "theme.light.json", "theme.dark.json"):  # the ones to choose from in the settings
         files[file] = (HERE / file).read_bytes()
-    for name, copy in put_all(mod, files).items():
-        print(f"You had changed {name}. Your version is now {mod / copy}")
+    put_all(mod, files)
     put(app / "themes" / "proton.json", (HERE / "theme.json").read_bytes())
     rename_layout(app / "layouts")
     shown = app / "layouts" / f"{LAYOUT}.json"

@@ -32,6 +32,7 @@ class Install(unittest.TestCase):
         with mock.patch("sys.stdout", io.StringIO()):
             install.install(self.app)
         self.assertEqual((mod / "main.js").read_bytes(), (HERE / "mod" / "main.js").read_bytes())
+        self.assertEqual([f.read_text() for f in mod.glob("main.js.changed-*")], ["old"])
         self.assertEqual({n for n, at in first.items() if (mod / n).stat().st_mtime_ns != at} - {"main.js", "__pycache__"}, set())
         self.assertEqual((self.app / "canopy.json").read_text(), '{"repos": ["mine"]}')
         self.assertTrue((self.app / "themes" / "proton.json").is_file() and (self.app / "mods" / "canopy" / "theme.json").is_file())
@@ -43,14 +44,11 @@ class Install(unittest.TestCase):
         self.app.mkdir()
         mod = install.install(self.app)
         (mod / "mine.js").write_text("mine")
-        files = self.files(mod)
-        for name in ("old.js", "changed.js"):  # each of a version before this one
-            install.put_all(mod, {**files, name: b"old"})
-        self.assertFalse((mod / "old.js").exists())
+        install.put_all(mod, {**self.files(mod), "old.js": b"old", "changed.js": b"old"})  # an older version
         (mod / "changed.js").write_text("better")
         with mock.patch("sys.stdout", io.StringIO()) as said:
             install.install(self.app)
-        self.assertFalse((mod / "changed.js").exists())
+        self.assertFalse((mod / "old.js").exists() or (mod / "changed.js").exists())
         self.assertEqual((mod / "mine.js").read_text(), "mine")
         [copy] = mod.glob("changed.js.changed-*")
         self.assertEqual(copy.read_text(), "better")
@@ -61,14 +59,10 @@ class Install(unittest.TestCase):
     def files(self, mod):
         return {name: (mod / name).read_bytes() for name in json.loads((mod / install.LIST).read_text(encoding="utf-8"))}
 
-    def test_a_file_you_changed_is_copied_before_it_is_overwritten(self):
-        self.app.mkdir()
-        mod = install.install(self.app)
-        (mod / "main.js").write_text("mine")
-        with mock.patch("sys.stdout", io.StringIO()):
-            install.install(self.app)
-        self.assertEqual((mod / "main.js").read_bytes(), (HERE / "mod" / "main.js").read_bytes())
-        self.assertEqual([f.read_text() for f in mod.glob("main.js.changed-*")], ["mine"])
+    def test_a_file_renamed_only_in_case_is_there_after_the_update(self):
+        install.put_all(self.app, {"Seam.js": b"old"})
+        install.put_all(self.app, {"seam.js": b"new"})
+        self.assertEqual({f.name: f.read_bytes() for f in self.app.glob("*.js")}, {"seam.js": b"new"})
 
     def test_without_a_list_or_with_a_broken_one_nothing_is_deleted(self):
         for list_ in (None, "{", "[1]", "3", '{"../canopy.json": "x"}'):
