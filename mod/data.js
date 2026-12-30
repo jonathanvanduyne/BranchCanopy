@@ -250,17 +250,10 @@ export function startOpening(w, command = argv()) {
   if (startJob({ kind: "open", path: w.path, name, argv: command, plain: Boolean(ownerOf(w)) }))
     openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 440, height: 248, props: { part: "progress" } });
 }
-let opening = null; // a second click while the first one looks for a chat
-/** The same, with the chat you had there before if you like. */
-export async function openWorktree(w) {
-  if (opening === w.path || busy()) return;
-  opening = w.path;
-  try {
-    const chat = await chatToOpen(w, chat => openAgain(w, chat));
-    if (chat !== undefined) startOpening(w, chat ? resume(chat) : argv());
-  } finally {
-    opening = null;
-  }
+/** The same, with the chat you had there before if you like. The strip does it, see jobs.js: a dialog that asks for it is closed by then, and with it
+ *  goes whatever it still waits for. */
+export function openWorktree(w) {
+  if (!busy()) kept.openAsk.set({ path: w.path, at: Date.now() });
 }
 export const openNotes = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 1, height: 1, props: { part: "notes", path: w.path } });
 export const removeWorktree = w =>

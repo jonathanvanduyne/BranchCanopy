@@ -6,6 +6,7 @@ import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
 
 const { default: BranchCanopy } = await import("../mod/main.js"),
+  { Jobs } = await import("../mod/jobs.js"),
   { kept } = await import("../mod/kept.js");
 const A = { path: "/w/a", branch: "a", tickets: [], dirty: 0 },
   B = { ...A, path: "/w/b", branch: "b" };
@@ -34,7 +35,13 @@ function part(props, more = {}) {
   all.init(null, cx);
   return all.part;
 }
-const soon = () => new Promise(done => setTimeout(done, 20)); // it looks for an earlier chat first
+/** What the strip does then: it looks for an earlier chat first. */
+async function soon() {
+  const jobs = new Jobs();
+  jobs.openAsked = null;
+  jobs.opens({ spawn: fn => fn() });
+  await new Promise(done => setTimeout(done, 20));
+}
 const opened = () => state.overlays.at(-1)?.props;
 
 test("the menu of a card opens what it names", () => {
@@ -63,6 +70,7 @@ test("a click on a worktree on hold goes there, or opens it when it has no space
   click(part({ part: "stuck" }, held), `stuck-${A.path}`);
   assert.deepEqual(state.ran, [["space.select", { id: "s" }]]);
   click(part({ part: "stuck" }, held), `stuck-${B.path}`);
+  assert.equal(kept.openAsk.get().path, B.path, "the strip opens it: this dialog is gone before that is done");
   await soon();
   assert.deepEqual([kept.job.get().kind, kept.job.get().path], ["open", B.path]);
 });

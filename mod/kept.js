@@ -33,6 +33,8 @@ export const kept = {
   notes: part("notes", ["notes.js"]),
   /** The one slow thing going on, or null: see jobs.js */
   job: part("job", ["data.js", "jobs.js"]),
+  /** { path, at }: the worktree that somebody asked to open */
+  openAsk: part("openAsk", ["data.js"]),
   /** { path, at } of the card's menu that is open, for the dots on that card */
   menu: part("menu", ["menu.js"]),
   /** { space: [terminals] } that need no AI tool opened beside them */
