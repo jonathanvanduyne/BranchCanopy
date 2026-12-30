@@ -1,0 +1,5 @@
+# Commits that only changed how the code is written. GitHub skips them in its blame view by itself; for your own git, once:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Prettier (#32)
+d84e94843f724d257e51e2030b6a152ed238cbcb
