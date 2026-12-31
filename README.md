@@ -138,7 +138,7 @@ The arrows and `Enter` work in that menu, and so do the numbers: the same one al
 | Red dots | its last tests failed |
 | A dashed card | your open pull request without a worktree here. A click checks it out |
 
-**Reviews**, at the right, lists teammates' pull requests that wait for a review, those that ask you by name first. A click checks one out, and the GitHub button beside it opens it in the browser. Work that isn't yours is silver, with an eye and its author's name, and committing and pushing are off there, also when it is checked out at a commit instead of a branch. When commits come after your review, the card and the list say how many, and a click shows only those. Your AI tool doesn't start there by itself: a branch can bring settings and instructions of its own for it. The first time you start it, a dialog lists the ones the branch changes, so that you can read them before.
+**Reviews**, at the right, lists teammates' pull requests that wait for a review, those that ask you by name first. A click checks one out, and the GitHub button beside it opens it in the browser. Work that isn't yours is silver, with an eye and its author's name, and committing and pushing are off there, also when it is checked out at a commit instead of a branch. The files that it changes are listed in Source Control at once, with the first one open. When commits come after your review, the card and the list say how many, and a click shows only those. Your AI tool doesn't start there by itself: a branch can bring settings and instructions of its own for it. The first time you start it, a dialog lists the ones the branch changes, so that you can read them before.
 
 **On hold**, the hand beside it, is there once you put a worktree on hold. The number is how many there are, and it is red while one of them needs you. Their cards are out of the header, and nothing else about them changes. The list tells what holds each one up, if anything does: a label like `do not merge`, conflicts, a blocked ticket, or two weeks without any change. Click one to go there, or `Return to header` to have its card back.
 
@@ -158,7 +158,7 @@ Everything between a change and its pull request, in the order you need it:
 - **At the top**: the branch, where it stands, and one button with the next step: publish, push, pull, or open the pull request. Click the branch's name to switch, create, rename or delete one.
 - **In the middle**: your message and `Commit`. `⌘Enter` or `Ctrl+Enter` commits too. The arrow beside it commits and pushes, lets the AI tool commit, adds to the last commit or takes it back.
 - **Below**: conflicts, what is staged, what isn't. Click a file for its diff, `+` to stage it, `−` to take it out again. Nothing staged? Then `Commit` takes everything.
-- **Folded away**: your stashes and the recent commits.
+- **Folded away**: all files that the branch changed so far, your stashes and the recent commits.
 - **`…`**: everything for all files at once, and the same files as folders.
 
 Whatever you discard can come back: see *Looking back*. BranchCanopy never force-pushes. A branch whose commits are nowhere else is deleted only after you confirm it.
@@ -169,13 +169,13 @@ Click into a file and type. `⌘S` or `Ctrl+S` saves, and the `×` beside its na
 
 What you write isn't lost either: the text of a pull request, a commit message and what you typed for a new worktree are there again when you come back.
 
-`Diff` shows what you changed, and `History` every commit that touched the file. Put the cursor on a line to see who last changed it, and why.
+`Diff` shows what you changed since the last commit, `Branch` everything that the branch changed in the file, and `History` every commit that touched the file. Put the cursor on a line to see who last changed it, and why.
 
 `Open in VS Code` opens the file in your own editor, at the line you are on. Cursor, Zed, Sublime Text, IntelliJ IDEA, PyCharm, WebStorm and Xcode work too, or any other editor by its command: choose yours in the settings, under **Look**. The list there has the editors found on your computer, and **Other** for a command of your own.
 
 ### Tests
 
-`Run the tests` in the menu on a card runs those that belong to what changed in that worktree. The first time, it suggests commands from the project's own files, for JavaScript and TypeScript, Python, Go, Rust, Ruby, PHP, Java, .NET, Elixir, Swift or Dart. Check them and save: **nothing runs before you say so**. `Other options` runs everything, shows the full output or changes the commands.
+`Run the tests` in the menu on a card runs those that belong to what changed in that worktree. The first time, it suggests commands from the project's own files, for JavaScript and TypeScript, Python, Go, Rust, Ruby, PHP, Java, .NET, Elixir, Swift or Dart. Check them and save: **nothing runs before you say so**. From then on, `Run the tests` starts them right away. `Other options` runs everything, shows the full output or changes the commands.
 
 They are saved for every worktree of the repository, and can be written by hand:
 
@@ -369,7 +369,7 @@ BranchCanopy has no server and sends nothing anywhere else.
 | The app says its address is taken | Another worktree runs on it. Stop that one first, or use `$CANOPY_PORT` in the command. |
 | The AI tool doesn't know its worktree's app | Set the app up on the card first, then start a new chat: a tool looks for skills when it starts. |
 | Tests fail because a database isn't there | Start the worktree's app, then run them again. |
-| No tests are run | None belong to what changed. `Other options`, `Run all tests`. |
+| No tests are run | None belong to what changed. `Run all tests` runs the rest. |
 | No notifications | They only come while Herdr is open with this layout. Check the `Notifications` tab too. |
 | A worktree can't be removed on Windows | A program still uses it, such as an editor. Close it and try again. |
 

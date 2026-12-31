@@ -59,6 +59,8 @@ export class Tests {
         const { now, options } = await testTool("suggest", props().path);
         this.now = now;
         this.options = options;
+        const w = props().go && worktrees().find(w => w.path === props().path);
+        if (now.length && w && !testsOf(w)) ask(w);
         this.rows = (now.length ? now : options.length ? options : [{ folder: "", command: "" }]).map(s => this.row(s));
       } catch (e) {
         this.options = [];
@@ -268,7 +270,7 @@ export class Tests {
           .children(more);
     return v_flex()
       .gap(8)
-      .when(r.state === "none", el => el.child(say("Nothing that this branch changed has tests to run. You can still run all of them.")))
+      .when(r.state === "none", el => el.child(say("No test belongs to what this branch changed. You can still run all of them.")))
       .when(hints.has("stack"), el =>
         el.child(
           say(
@@ -329,8 +331,10 @@ export class Tests {
       error = this.error ?? r?.error;
     const main = (id, text, fn) => button(id, text, "main", t, fn),
       quiet = (id, text, fn) => button(id, text, "quiet", t, fn);
+    const none = done && r.state === "none"; // to run the same again would find nothing again
     const lesser = [
-      !r?.running && { id: "tests-all", text: "Run all tests", fn: () => ask(w, true) },
+      !r?.running && !none && { id: "tests-all", text: "Run all tests", fn: () => ask(w, true) },
+      none && { id: "tests-again", text: "Look for tests again", fn: () => ask(w) },
       done && {
         id: "tests-output",
         text: this.output === null ? "Show the full output" : "Hide the output",
@@ -432,9 +436,9 @@ export class Tests {
             )
             .when(!form && !loading && !r?.running, el =>
               el.child(
-                main("tests-run", r ? "Run again" : "Run tests", () => {
+                main("tests-run", none ? "Run all tests" : r ? "Run again" : "Run tests", () => {
                   this.output = null;
-                  ask(w);
+                  ask(w, none);
                 }),
               ),
             )

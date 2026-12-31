@@ -2,8 +2,8 @@
 import { div } from "gpui-kit";
 import { Input, InputState, Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { checking } from "herdr";
-import { MARK, drafts, frameColor, icon, nothingYet, onWindows, openFile, opened, press, script, zoomed } from "./data.js";
 import { listen, shortcut } from "./commands.js";
+import { MARK, current, drafts, frameColor, icon, nothingYet, onWindows, openFile, opened, ownerOf, press, script, zoomed } from "./data.js";
 import { Repo, git } from "./git.js";
 import { kept } from "./kept.js";
 import { ancestors, find } from "./parse.js";
@@ -69,6 +69,7 @@ async function directories(paths) {
 
 export class Explorer {
   init(_props, cx) {
+    this.reviewed = new Set(); // the teammates' worktrees whose changes were opened at once
     this.saved = new Map(); // folder -> its unfolded folders
     this.entries = new Map();
     this.folders = new Set();
@@ -90,7 +91,10 @@ export class Explorer {
     this.repo.start(
       cx,
       (folder, cx) => this.visit(folder, cx),
-      (_data, cx) => this.reload(cx),
+      (data, cx) => {
+        this.review(data);
+        return this.reload(cx);
+      },
     );
     cx.timer.every(300, cx => {
       if (this.tab === "changes") this.source.look(cx);
@@ -132,6 +136,15 @@ export class Explorer {
     return this.repo?.data?.root ?? null;
   }
 
+  /** A teammate's worktree is there to be reviewed: the first time it shows its changes at once, with the first file. */
+  review(data) {
+    const w = current();
+    if (!w || w.path !== data.root || !ownerOf(w) || !data.all?.length || this.reviewed.has(w.path)) return;
+    this.reviewed.add(w.path);
+    if (kept.open.get()?.[data.root]) return;
+    kept.tab.set("changes");
+    this.open(data.all[0].path, "branch");
+  }
   visit(folder, cx) {
     if (this.folder) this.saved.set(this.folder, this.folders);
     this.source.visit(this.folder, folder);

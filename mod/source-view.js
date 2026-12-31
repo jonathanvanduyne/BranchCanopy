@@ -798,7 +798,8 @@ function fileRow(self, f, group, t, shown, depth) {
     over = self.over === id,
     color = t[MARK[f.status]],
     tree = depth !== null,
-    mine = self.mine;
+    whole = group === "branch",
+    mine = self.mine && !whole;
   const act = staged
     ? ["minus", "Unstage", cx => self.unstage([f.path], cx)]
     : [f.conflict ? "check" : "plus", f.conflict ? "Mark as resolved" : "Stage", cx => self.stage([f.path], cx)];
@@ -807,14 +808,16 @@ function fileRow(self, f, group, t, shown, depth) {
       .pl(tree ? 14 + depth * 14 : 22)
       .pr(6)
       .gap(5)
-      .tooltip(`${f.path}\n${{ A: "New", M: "Changed", D: "Deleted", U: "Has conflicts" }[f.status]}. Click to see what changed`)
+      .tooltip(
+        `${f.path}\n${{ A: "New", M: "Changed", D: "Deleted", U: "Has conflicts" }[f.status]}. Click to see what ${whole ? "the branch " : ""}changed${whole ? " in it" : ""}`,
+      )
       .on_hover((on, cx) => {
         if (on) self.over = id;
         else if (self.over === id) self.over = null;
         else return;
         cx.notify();
       }),
-    () => self.explorer.open(f.path, "diff"),
+    () => self.explorer.open(f.path, whole ? "branch" : "diff"),
   )
     .when(!over, el =>
       el
@@ -865,7 +868,7 @@ function dirRow(self, r, group, t) {
     .child(div().min_w(0).truncate().child(r.name))
     .when(!open, el => el.child(div().flex_none().text_size(TEXT.note).text_color(t.dim).child(String(paths.length))))
     .child(div().flex_1())
-    .when(self.mine && group !== "conflict", el =>
+    .when(self.mine && !["conflict", "branch"].includes(group), el =>
       el.child(
         small(`act-${id}`, staged ? "minus" : "plus", `${staged ? "Unstage" : "Stage"} this folder`, t, cx =>
           staged ? self.unstage(paths, cx) : self.stage(paths, cx),
@@ -874,7 +877,7 @@ function dirRow(self, r, group, t) {
     );
 }
 
-function files(self, id, words, some, color, t, shown, acts = []) {
+function files(self, id, words, some, color, t, shown, acts = [], closed = false) {
   if (!some.length) return [];
   return section(
     self,
@@ -900,7 +903,7 @@ function files(self, id, words, some, color, t, shown, acts = []) {
           : []),
       ];
     },
-    { acts },
+    { acts, closed },
   );
 }
 
@@ -947,7 +950,7 @@ function stashes(self, t) {
   );
 }
 
-function commits(self, t) {
+function commits(self, d, t) {
   const all = self.past.commits,
     here = all.filter(c => c.here).length;
   if (!all.length) return [];
@@ -959,7 +962,24 @@ function commits(self, t) {
     t.muted,
     t,
     () =>
-      all.map((c, i) =>
+      all.flatMap((c, i) => [
+        ...(d.fork && c.hash === d.fork
+          ? [
+              h_flex()
+                .id("commits-base")
+                .flex_none()
+                .pl(22)
+                .pr(10)
+                .py(3)
+                .gap(8)
+                .items_center()
+                .text_size(TEXT.note)
+                .text_color(t.dim)
+                .tooltip(`The commits below are ${d.base}'s, from before this branch began`)
+                .child(`From ${d.base}`)
+                .child(div().flex_1().h(1).bg(t.input)),
+            ]
+          : []),
         entry(
           `commit-${c.hash}`,
           c.text,
@@ -989,7 +1009,7 @@ function commits(self, t) {
               cx.notify();
             }),
           ),
-      ),
+      ]),
     { closed: true },
   );
 }
@@ -1007,6 +1027,8 @@ export function drawSource(self, t, shown) {
     rest = d.files.filter(f => f.unstaged && !f.conflict),
     conflicts = d.files.filter(f => f.conflict);
   const paths = some => some.map(f => f.path);
+  /** Everything that its commits change. In a review it comes first and is open: that is what you are here for. */
+  const whole = () => files(self, "branch", pr ? "Changed in this pull request" : "Changed on this branch", d.all ?? [], t.foreground, t, shown, [], mine);
   const top = v_flex()
     .flex_1()
     .min_h(0)
@@ -1036,7 +1058,7 @@ export function drawSource(self, t, shown) {
         .overflow_y_scrollbar()
         .pb(6)
         .when(Boolean(d.error), el => el.child(div().px(12).py(6).text_size(TEXT.body).text_color(t.negative).child(d.error)))
-        .when(!d.files.length && !d.error && !self.unsaved.length, el =>
+        .when(!d.files.length && !d.error && !self.unsaved.length && (mine || d.merging), el =>
           el.child(
             h_flex()
               .px(12)
@@ -1049,6 +1071,7 @@ export function drawSource(self, t, shown) {
               .child(d.merging ? "Everything is resolved. Finish the merge." : "Everything is committed"),
           ),
         )
+        .children(mine ? [] : whole())
         .children(files(self, "conflict", "Conflicts", conflicts, t.negative, t, shown))
         .children(
           files(
@@ -1080,7 +1103,8 @@ export function drawSource(self, t, shown) {
           ),
         )
         .when(d.limited, el => el.child(div().px(12).py(5).text_size(TEXT.small).text_color(t.dim).child(`Only the first ${d.files.length} files are listed`)))
+        .children(mine ? whole() : [])
         .children(stashes(self, t))
-        .children(commits(self, t)),
+        .children(commits(self, d, t)),
     );
 }

@@ -5,7 +5,8 @@ import { testState } from "./todo.js";
 /** The number of each action in the menu. It is always the same, whatever else is in it, so that a hand that knows it never does something else. */
 const KEYS = { pull: 2, stack: 3, tests: 4, notes: 5, hold: 6, remove: 7 };
 
-/** [{id, key, icon, tone, title, about, url, stop}], in their order. `key`: its number, or null. `stop`: it also has a button to stop the app. `tone`: a theme color, "hold", or null for the worktree's own. `on`: the ones you want, from the
+/** [{id, key, icon, tone, title, about, url, stop, go}], in their order. `key`: its number, or null. `stop`: it also has a button to stop the app. `go`: it runs
+ * at once, once it is set up. `tone`: a theme color, "hold", or null for the worktree's own. `on`: the ones you want, from the
  * settings; to put it on hold is always there.
  *  `home`: is it a main checkout. You can go there, and it has no card to put on hold. `doing`: what goes on in it, in words. `others`: the other main
  * checkouts where something does, [{path, title, doing}]. A row with `other` shows the menu of that one.
@@ -73,6 +74,7 @@ export function choices({
       title: stack[1] === "positive" ? "Your app is running" : "Run the app here",
       about: stack[1] === "positive" ? "Open it or start it again" : stack[0],
       stop: stoppable,
+      go: stack[1] !== "positive",
     });
   if (has("tests")) {
     const [words, tone] = testState(tests, stamp);
@@ -82,6 +84,7 @@ export function choices({
       tone: tone === "neutral" ? null : tone,
       title: tests ? "See the tests" : "Run the tests",
       about: tests ? words : "Only those that belong to what changed here",
+      go: !tests,
     });
   }
   if (notes)

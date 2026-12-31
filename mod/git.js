@@ -2,7 +2,7 @@
 import { exec, focused, panes, spaces, watchFolder, window } from "herdr";
 import { current, prOf } from "./data.js";
 import { kept } from "./kept.js";
-import { parseStatus } from "./parse.js";
+import { parseChanges, parseStatus } from "./parse.js";
 
 // Reads write nothing under .git: the folder watch would see it, and every refresh would start the next one.
 const QUIET = { "core.fsmonitor": false, "diff.autoRefreshIndex": false };
@@ -45,7 +45,20 @@ async function standing(root) {
   return { branch, base, home, ahead, theirs, behind, own, merging: Boolean(merge), stash };
 }
 
-/** Keeps `kept.git` = {folder, root, repo, hasHead, head, files, limited, error, stamp} right for the shown folder. */
+/** What all commits of a branch change together, seen from where it left `base`: {fork, all: [{path, status, add, del, binary}], more}. `fork` is null when
+ * there is nothing to compare with. */
+async function wholeBranch(root, base) {
+  const fork = await git(root, ["merge-base", "HEAD", `refs/remotes/origin/${base}`]);
+  if (fork.code !== 0) return { fork: null, all: [], more: false };
+  const from = fork.stdout.trim(),
+    diff = kind => git(root, ["diff", kind, "-z", "--no-renames", "--no-ext-diff", from, "HEAD"]),
+    [names, counts] = await Promise.all([diff("--name-status"), diff("--numstat")]);
+  if (names.code !== 0) return { fork: null, all: [], more: false };
+  const all = parseChanges(names.stdout, counts.stdout);
+  return { fork: from, all: all.slice(0, MAX), more: all.length > MAX };
+}
+
+/** Keeps `kept.git` = {folder, root, repo, hasHead, head, files, fork, all, limited, error, stamp} right for the shown folder. */
 export class Repo {
   start(cx, onVisit, onRefresh) {
     this.onVisit = onVisit;
@@ -106,12 +119,21 @@ export class Repo {
     const hasHead = head.code === 0,
       entries = status.stdout.split("\0").filter(Boolean);
     const counts = hasHead && entries.length ? await git(root, ["diff", "HEAD", "--numstat", "-z", "--no-renames"]) : null;
+    const stands = hasHead ? await standing(root) : {},
+      at = head.stdout.trim();
+    // Only commits change this, here or on the base: `behind` moves when that one gains some.
+    const seen = [at, stands.base, stands.behind].join("\n");
+    if (hasHead && stands.branch !== stands.home && v.seen !== seen) {
+      v.whole = await wholeBranch(root, stands.base);
+      v.seen = seen;
+    } else if (stands.branch === stands.home) v.whole = v.seen = null;
     return {
       root,
       repo: true,
       hasHead,
-      head: head.stdout.trim(),
-      ...(hasHead ? await standing(root) : {}),
+      head: at,
+      ...stands,
+      ...(v.whole ?? { fork: null, all: [], more: false }),
       files: parseStatus(entries.slice(0, MAX).join("\0"), counts?.stdout ?? ""),
       limited: entries.length > MAX,
       error: null,

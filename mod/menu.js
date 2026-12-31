@@ -136,11 +136,11 @@ export class Menu {
       return cx.notify();
     }
     if (row.id === "go") return this.close(cx, () => goHome(w));
-    if (row.id === "stack") return this.close(cx, () => openStack(w));
+    if (row.id === "stack") return this.close(cx, () => openStack(w, row.go));
     if (row.id === "pull" && !row.url) return this.close(cx, () => openPr(w));
     if (row.id === "notes") return this.close(cx, () => openNotes(w));
     if (row.id === "remove") return this.close(cx, () => removeWorktree(w));
-    if (row.id === "tests") return this.close(cx, () => openTests(w));
+    if (row.id === "tests") return this.close(cx, () => openTests(w, row.go));
     if (row.url) openUrl(cx, row.url);
     if (row.id === "hold") {
       hold(w);

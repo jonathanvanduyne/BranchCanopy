@@ -79,9 +79,10 @@ async function open(t, before = () => {}) {
     }),
   );
   const works = [], // everything it began, to wait for
+    opened = [],
     live = { ...cx, sleep: ms => new Promise(done => setTimeout(done, ms)), spawn: fn => works.push(fn(live)) },
     repo = new Repo(),
-    explorer = { folder: here, repo, field: () => InputState.new({}), box: () => state.kit.div(), open: () => {} },
+    explorer = { folder: here, repo, field: () => InputState.new({}), box: () => state.kit.div(), open: (...file) => opened.push(file) },
     source = new Source(explorer);
   repo.now = () => {};
   const settle = async () => {
@@ -103,9 +104,32 @@ async function open(t, before = () => {}) {
     state.clicks.get(id)({}, live);
     await settle();
   };
-  return { here, there, put, source, press, said, git: (...args) => run(here, ...args) };
+  return { here, there, put, source, press, said, opened, git: (...args) => run(here, ...args) };
 }
 
+test("everything that the branch's commits change is one list, without what the base got meanwhile", async t => {
+  const s = await open(t);
+  assert.doesNotMatch(s.said(), /Changed on this branch/, "nothing is committed yet");
+  s.source.message.set_value("Both");
+  await s.press("commit");
+  s.put("b.txt", "two\n");
+  await s.press("fetch"); // so that it sees the change
+  s.source.message.set_value("And b");
+  await s.press("commit");
+  // somebody else brings something into main, and this branch hears of it
+  run(s.here, "fetch", "-q");
+  const other = s.git("commit-tree", "origin/main^{tree}", "-p", "origin/main", "-m", "Theirs");
+  s.git("push", "-q", "origin", `${other}:refs/heads/main`);
+  s.git("fetch", "-q");
+  await s.press("fetch");
+  assert.match(s.said(), /Changed on this branch\|3\|/);
+  await s.press("section-branch");
+  assert.match(s.said(), /a\.txt.*b\.txt.*new\.txt/);
+  await s.press("branch-b.txt");
+  assert.deepEqual(s.opened, [["b.txt", "branch"]]);
+  await s.press("section-commits");
+  assert.match(s.said(), /Both.*From main.*First/);
+});
 test("what is staged is committed, and nothing else", async t => {
   const s = await open(t);
   assert.match(s.said(), /Changes\|2\|/);

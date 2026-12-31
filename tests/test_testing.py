@@ -78,6 +78,16 @@ class Picks(unittest.TestCase):
         self.assertEqual(suites.fill("manage.py test $MODULES", ["a/tests/test_x.py"], []), "manage.py test a.tests.test_x")
 
 
+class Folders(unittest.TestCase):
+    def test_the_projects_own_folder_can_be_written_in_several_ways(self):
+        for given, want in (("", ""), (".", ""), ("./", ""), ("./api/", "api"), ("api", "api"), ("././api/v1", "api/v1"), (None, ""), (".hidden", ".hidden")):
+            self.assertEqual(testing.inner(given), want, given)
+
+    def test_a_dot_in_the_settings_runs_the_same_as_nothing(self):
+        cfg = {"repos": ["/r"], "tests": {"/r": [{"folder": ".", "command": "pytest $FILES"}]}}
+        self.assertEqual(testing.commands(cfg, "/r"), [{"folder": "", "command": "pytest $FILES"}])
+
+
 class Reads(unittest.TestCase):
     def first(self, text, *ends):
         got = reports.read(text, set(ends) or None)

@@ -354,11 +354,14 @@ export function stackOf(w) {
   const s = kept.stacks.get()?.stacks?.[w?.path];
   return s ? { ...s, stopping: Boolean(kept.stops.get()?.[w.path]?.busy) } : null;
 }
-export const openStack = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 520, height: 720, props: { part: "stack", path: w.path } });
+/** `go`: start it right away, if its commands are saved. In a teammate's worktree you press the button there, because it is their code that runs. */
+export const openStack = (w, go = false) =>
+  openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 520, height: 720, props: { part: "stack", path: w.path, go: go && !ownerOf(w) } });
 
 /** What the last run of a worktree's tests came to, or null: see testing.py. */
 export const testsOf = w => kept.tests.get()?.[w?.path] ?? null;
-export const openTests = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 620, height: 640, props: { part: "tests", path: w.path } });
+export const openTests = (w, go = false) =>
+  openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 620, height: 640, props: { part: "tests", path: w.path, go: go && !ownerOf(w) } });
 
 /** What came before in a worktree: undo a request, or go on with an earlier chat. */
 export const openPast = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 640, height: 600, props: { part: "past", path: w.path } });
@@ -466,7 +469,7 @@ export const newWorktree = (repo, branch) =>
     props: { part: "new", repo, ...(branch ? { branch } : {}) },
   });
 
-/** The file the viewer shows, kept per worktree. mode: "file" or "diff". */
+/** The file the viewer shows, kept per worktree. mode: "file", "diff", "branch" (all that the branch changed in it) or "history". */
 export const opened = root => kept.open.get()?.[root] ?? null;
 export const openFile = (root, path, mode = "file", line = null) => kept.open.set({ ...(kept.open.get() ?? {}), [root]: { path, mode, line, at: Date.now() } });
 
