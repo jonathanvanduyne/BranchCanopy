@@ -4,13 +4,12 @@ import { h_flex, v_flex } from "gpui-base";
 import { TINT } from "./colors.js";
 import { button } from "./button.js";
 import { icon, openSetup } from "./data.js";
-import { fixFor } from "./mistakes.js";
 import { legible } from "./palette.js";
 import { ICON, ROUND, SPACE, TEXT } from "./sizes.js";
 
-/** The same with a button, when it is something that a button helps against. `again`: tries it once more, if that is possible. */
-export function wrongAndNow(id, words, t, again = null) {
-  const fix = fixFor(words);
+/** The same with a button, when it is something that a button helps against. `fix`: what helps, as the error had it: see `trouble`. `again`: tries it once
+ * more, if that is possible. */
+export function wrongAndNow(id, words, fix, t, again = null) {
   return v_flex()
     .flex_none()
     .gap(SPACE.normal)

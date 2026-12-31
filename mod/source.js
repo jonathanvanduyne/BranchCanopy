@@ -89,7 +89,7 @@ export class Source {
       try {
         note = await fn(d.root, d);
       } catch (e) {
-        note = { text: String(e.message ?? e), full: e.full, bad: true };
+        note = { text: String(e.message ?? e), full: e.full, help: e.fix, bad: true };
       }
       if (note?.bad) report(`Couldn't ${what}`, note.full ?? note.text, { path: d.root, branch: d.branch });
       if (this.explorer.folder === folder) {

@@ -5,7 +5,6 @@ import { Popover, Textarea, h_flex, v_flex } from "gpui-base";
 import { TINT } from "./colors.js";
 import { MARK, agentName, ago, current, endedOf, icon, nothingYet, openPast, openSetup, ownerOf, press, prOf } from "./data.js";
 import { kept } from "./kept.js";
-import { fixFor } from "./mistakes.js";
 import { legible } from "./palette.js";
 import { treeRows } from "./parse.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
@@ -705,7 +704,7 @@ function notice(self, t) {
             ),
         ),
       )
-      .when(Boolean(n?.bad) && !q && fixFor(n?.text) === "sign-in", el =>
+      .when(n?.help === "sign-in" && !q, el =>
         el.child(h_flex().child(button(self, "note-sign-in", "Sign in to GitHub", "", "Opens the settings, and the sign-in", t, () => openSetup("host")))),
       )
       .when(Boolean(n?.fix) && !q, el =>

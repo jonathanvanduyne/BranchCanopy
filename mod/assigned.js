@@ -26,7 +26,7 @@ export class Mine {
         const found = await ask("mine", repo, ...(insist ? ["claude"] : []));
         if (id === this.asked) this.found = found;
       } catch (e) {
-        if (id === this.asked) this.error = String(e.message ?? e);
+        if (id === this.asked) [this.error, this.fix] = [String(e.message ?? e), e.fix];
       }
       cx.notify();
     });
@@ -85,7 +85,7 @@ export class Mine {
   /** What there is instead of a list. */
   empty(again, t) {
     const inside = this.error
-      ? [wrongAndNow("mine", this.error, t, cx => again(this.insisted, cx))]
+      ? [wrongAndNow("mine", this.error, this.fix, t, cx => again(this.insisted, cx))]
       : !this.found
         ? [looking(this.insisted ? `${agentName()} is asking ${trackerName()}…` : `Asking ${trackerName()}…`, t)]
         : this.found.ask

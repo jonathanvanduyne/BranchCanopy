@@ -31,6 +31,8 @@ export function inNoteFont(el, id = prefers("note_font")) {
 
 /** The command that runs one of BranchCanopy's Python files. utf8: Windows would read and print in a code page of its own. */
 export const python = (file, args) => [PYTHON, "-X", "utf8", `${HERE()}/${file}`, ...args];
+/** The ones that talk to the code host. */
+const REMOTE = new Set(["status.py", "branch.py", "worktree.py", "source.py", "issues.py", "history.py"]);
 /** Runs one: `file mode [config] [data] ...`. Returns what it prints; what it complains about is thrown. */
 export async function tool(file, args, timeout, { config = false, data = config } = {}) {
   const [mode, ...rest] = args,
@@ -38,8 +40,10 @@ export async function tool(file, args, timeout, { config = false, data = config 
   const r = await exec(program, all, { timeout });
   if (r.code !== 0) {
     const all = r.stderr.trim(),
-      last = all.split("\n").pop();
-    throw Object.assign(new Error(trouble(all)?.words ?? (last.replace(/^[\w.]*(Error|Exception): /, "") || "That didn't work")), {
+      last = all.split("\n").pop(),
+      known = REMOTE.has(file) ? trouble(all) : null; // the others run your own commands, whose errors are about something else
+    throw Object.assign(new Error(known?.words ?? (last.replace(/^[\w.]*(Error|Exception): /, "") || "That didn't work")), {
+      fix: known?.fix,
       full: all.startsWith("Traceback") ? last : all, // for the Errors tab
     });
   }
@@ -387,7 +391,8 @@ export const warnUnsafe = w => notify({ title: `${agentName()} wasn't started`, 
 export function served(space, ids) {
   const live = new Set(spaces().map(s => s.id)),
     before = Object.entries(kept.served.get() ?? {}).filter(([id]) => live.has(id));
-  kept.served.set({ ...Object.fromEntries(before), [space]: ids });
+  const now = { ...Object.fromEntries(before), [space]: ids };
+  if (JSON.stringify(now) !== JSON.stringify(kept.served.get())) kept.served.set(now);
 }
 /** The command that starts a chat with `text` as its first message, and stays open. */
 export const argvWith = text => [...argv(), ...(agentOf().ask ?? []), text];

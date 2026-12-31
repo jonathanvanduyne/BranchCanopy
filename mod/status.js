@@ -487,8 +487,8 @@ export class Status {
   /** Why the pull requests aren't there, with what helps. */
   unread(error, t) {
     const why = trouble(error);
-    return why?.fix === "again"
-      ? this.empty("no-pr", PR, "Can't reach the code host", "Look again", () => lookAgain(), t)
+    return ["again", "wait"].includes(why?.fix)
+      ? this.empty("no-pr", PR, why.fix === "wait" ? "GitHub was asked too often" : "Can't reach the code host", "Look again", () => lookAgain(), t)
       : this.empty(
           "no-pr",
           PR,

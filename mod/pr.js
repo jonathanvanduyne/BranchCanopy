@@ -46,7 +46,7 @@ export class Pull {
         this.title.set_value(this.draft.title);
         this.body.set_value(this.draft.body);
       } catch (e) {
-        this.error = String(e.message ?? e);
+        [this.error, this.fix] = [String(e.message ?? e), e.fix];
       }
       cx.notify();
     });
@@ -71,7 +71,7 @@ export class Pull {
         this.close();
       } catch (e) {
         this.working = false;
-        this.error = String(e.message ?? e);
+        [this.error, this.fix] = [String(e.message ?? e), e.fix];
         cx.notify();
       }
     });
@@ -113,7 +113,7 @@ export class Pull {
       .when(!d && !this.error, el => el.child(looking("Reading the commits and the template…", t)))
       .when(Boolean(d), el => el.child(field("pr-title", this.title, this.titling, t)).child(area("pr-body", this.body, this.writing, t).flex_1().min_h(0)))
       .when(Boolean(say), el => el.child(div().flex_none().text_size(TEXT.body).text_color(t.warning).child(say)))
-      .when(Boolean(this.error), el => el.child(wrongAndNow("pr", this.error ?? "", t)))
+      .when(Boolean(this.error), el => el.child(wrongAndNow("pr", this.error ?? "", this.fix, t)))
       .child(
         h_flex()
           .flex_none()

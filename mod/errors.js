@@ -7,7 +7,7 @@ import { button, closeX } from "./button.js";
 import { TINT } from "./colors.js";
 import { agentOf, ago, colorOf, current, forgetErrors, icon, lookAgain, mono, openSetup, press, worktrees } from "./data.js";
 import { kept } from "./kept.js";
-import { errorPrompt, errorText, fixFor, gist } from "./mistakes.js";
+import { errorPrompt, errorText, gist, trouble } from "./mistakes.js";
 import { ROUND, TEXT } from "./sizes.js";
 import { askAgent } from "./work.js";
 
@@ -191,7 +191,7 @@ export class Errors {
                 .child(div().text_size(TEXT.note).text_color(t.dim).child(gist(now))),
             )
             .child(
-              fixFor(gist(now)) === "sign-in"
+              trouble(now)?.fix === "sign-in"
                 ? button("errors-sign-in", "Sign in", "quiet", t, () => openSetup("host"), { size: "compact" })
                 : button("errors-again", "Look again", "quiet", t, () => lookAgain(), { size: "compact" }),
             ),
