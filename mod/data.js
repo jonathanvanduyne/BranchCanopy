@@ -299,11 +299,25 @@ export function startOpening(w, command = argv()) {
 export function openWorktree(w) {
   if (!busy()) kept.openAsk.set({ path: w.path, at: Date.now() });
 }
-/** Goes to a worktree, and opens it first if it has no space yet. */
-export function goTo(w) {
+/** Has Updates show one of its tabs: "details", "todo", "talk" or "errors". */
+export const showUpdates = tab => kept.updates.set(tab);
+/** Goes to a worktree, and opens it first if it has no space yet. `tab`: the one of Updates that you want to see there. */
+export function goTo(w, tab = null) {
+  if (tab) showUpdates(tab);
   const space = spaceOf(w);
   if (space) run("space.select", { id: space.id });
   else openWorktree(w);
+}
+/** Puts the spaces in the order of the cards, so that Herdr's own keys go to them in that order: Alt+1 to the first one that is open. One step at a time. */
+export function lineUp() {
+  const all = worktrees(),
+    local = spaces().filter(s => !s.machine),
+    repos = [...new Set(all.map(w => w.repo))],
+    cards = repos.flatMap(r => inOrder(all.filter(w => w.repo === r && !isHome(w) && !asideOf(w)))),
+    first = cards.map(w => spaceOf(w, all)).filter(Boolean),
+    wanted = [...first, ...local.filter(s => !first.some(f => f.id === s.id))],
+    at = wanted.findIndex((s, i) => s.id !== local[i].id);
+  if (at >= 0 && at < first.length) run("space.move", { id: wanted[at].id, index: at + 1 });
 }
 /** The cards that don't fit in the header: see more.js. `x`: where their button is. */
 export const openMore = (names, x) => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 1, height: 1, props: { part: "more", names, x } });

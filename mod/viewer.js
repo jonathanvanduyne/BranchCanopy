@@ -28,7 +28,9 @@ import {
   setupColor,
   tool,
   worktrees,
+  zoomed,
 } from "./data.js";
+import { shortcut } from "./commands.js";
 import { EDITORS } from "./defaults.js";
 import { CodeEditor } from "./editor.js";
 import { git } from "./git.js";
@@ -838,13 +840,17 @@ export class Viewer {
       .rounded_br(ROUND.card)
       .border_color(frameColor(t))
       .text_color(t.foreground)
+      .on_size_change((size, cx) => {
+        this.width = zoomed(size).w;
+        cx.notify();
+      })
       .track_focus(this.keys)
       .on_key_down((e, cx) => {
         const save = e.keystroke === "cmd-s" || e.keystroke === "ctrl-s",
           close = open && e.keystroke === "ctrl-w"; /* Herdr's own Cmd+W closes a tab of the chat */
         if (save) this.save(cx);
         else if (close) this.close(repo.root, cx);
-        else return;
+        else if (!shortcut(e)) return;
         cx.stop_propagation();
         cx.notify();
       });
@@ -881,6 +887,19 @@ export class Viewer {
           .child(label),
         () => openFile(repo.root, open.path, id),
       );
+    // What gives way when there is less room, in this order: words that a tooltip has too, the counts, and then the three ways to look get a line of their own.
+    const wide = this.width ?? 900,
+      low = wide < 400,
+      key = onMac() ? "⌘S" : "Ctrl+S",
+      modes = h_flex()
+        .flex_none()
+        .p(2)
+        .gap(2)
+        .rounded(ROUND.control)
+        .bg(t.canvas)
+        .child(mode("file", "File"))
+        .when(Boolean(f) || open.mode === "diff", el => el.child(mode("diff", "Diff")))
+        .child(mode("history", "History"));
     return root
       .child(
         h_flex()
@@ -896,7 +915,8 @@ export class Viewer {
           .child(icon("mods/files/file.svg", 14, f ? t[MARK[f.status]] : t.dim))
           .child(
             div()
-              .flex_none()
+              .min_w(0)
+              .flex_shrink_1()
               .max_w(320)
               .truncate()
               .font_medium()
@@ -920,13 +940,13 @@ export class Viewer {
               .text_color(t.dim)
               .child(open.path.slice(0, Math.max(0, at))),
           )
-          .when(Boolean(f?.add), el => el.child(chip(`+${f.add}`, t.positive, t)))
-          .when(Boolean(f?.del), el => el.child(chip(`−${f.del}`, t.negative, t)))
+          .when(Boolean(f?.add) && wide > 440, el => el.child(chip(`+${f.add}`, t.positive, t)))
+          .when(Boolean(f?.del) && wide > 440, el => el.child(chip(`−${f.del}`, t.negative, t)))
           .when(this.unsaved, el =>
             el.child(
-              button("viewer-save", this.saving ? "Saving…" : `Save  ${onMac() ? "⌘S" : "Ctrl+S"}`, "main", t, (_e, cx) => this.save(cx), {
+              button("viewer-save", this.saving ? "Saving…" : wide > 640 ? `Save  ${key}` : "Save", "main", t, (_e, cx) => this.save(cx), {
                 size: "compact",
-                tip: "Save this file",
+                tip: `Save this file (${key})`,
               }),
             ),
           )
@@ -946,23 +966,14 @@ export class Viewer {
                   .hover(s => s.bg(t.hover).text_color(t.foreground))
                   .tooltip(this.unsaved ? `Opens the saved file in ${editor}. Your unsaved edits stay here.` : `Open in ${editor}, at the same line`)
                   .child(icon("mods/canopy/external.svg", 12, t.dim))
-                  .child(this.starting ? "Opening…" : `Open in ${editor}`),
+                  .when(wide > 560, el => el.child(this.starting ? "Opening…" : `Open in ${editor}`)),
                 (_e, cx) => this.elsewhere(open, repo.root, cx),
               ),
             ),
           )
-          .child(
-            h_flex()
-              .flex_none()
-              .p(2)
-              .gap(2)
-              .rounded(ROUND.control)
-              .bg(t.canvas)
-              .child(mode("file", "File"))
-              .when(Boolean(f) || open.mode === "diff", el => el.child(mode("diff", "Diff")))
-              .child(mode("history", "History")),
-          ),
+          .when(!low, el => el.child(modes)),
       )
+      .when(low, el => el.child(h_flex().flex_none().px(8).py(5).border_b(1).border_color(t.input).child(modes)))
       .when(Boolean(bar), el => el.child(bar))
       .child(
         this.note ? this.empty(t, this.note, open.path) : this.full ? this.editor.render(t) : this.past ? this.commits(t) : this.rows ? this.lines(t) : div(),

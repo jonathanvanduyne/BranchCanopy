@@ -32,6 +32,7 @@ import {
   removeWorktree,
   report,
   reviewOf,
+  showUpdates,
   ticketName,
   ticketOf,
   ticketUrl,
@@ -291,6 +292,10 @@ export class Status {
   get narrow() {
     return this.width < 440;
   } // then one below the other
+  /** Is there so little height that the two cards would leave nothing for the list under them? Then each is one line. */
+  get low() {
+    return (this.height ?? 999) < (this.narrow ? 440 : 250);
+  }
   side(el) {
     return this.narrow ? el.flex_none().w_full() : el.flex_1().flex_basis(0);
   }
@@ -300,9 +305,9 @@ export class Status {
     return press(
       this.side(v_flex().id(id))
         .min_w(0)
-        .h(98)
+        .h(this.low ? 32 : 98)
         .px(11)
-        .py(9)
+        .py(this.low ? 6 : 9)
         .gap(5)
         .rounded(ROUND.card)
         .overflow_hidden()
@@ -484,12 +489,12 @@ export class Status {
   }
 
   empty(id, mark, words, link, go, t) {
-    const box = this.side(v_flex().id(id))
+    const box = this.side((this.low ? h_flex() : v_flex()).id(id))
       .min_w(0)
-      .h(98)
+      .h(this.low ? 32 : 98)
       .px(12)
-      .gap(5)
-      .justify_center()
+      .gap(this.low ? 10 : 5)
+      .when(!this.low, el => el.justify_center())
       .rounded(ROUND.card)
       .border_1()
       .border_dashed()
@@ -703,6 +708,7 @@ export class Status {
       .text_color(t.foreground)
       .on_size_change((size, cx) => {
         this.width = zoomed(size).w;
+        this.height = zoomed(size).h;
         cx.notify();
       });
     if (!sel)
@@ -744,7 +750,7 @@ export class Status {
                 .child(String(count)),
             ),
           ),
-        () => kept.updates.set(id),
+        () => showUpdates(id),
       );
     const owner = ownerOf(sel);
     return root

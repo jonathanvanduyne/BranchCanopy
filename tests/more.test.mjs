@@ -38,6 +38,9 @@ test("as many cards as fit, and always the one you are in", () => {
   assert.deepEqual(fitting(cards, 3, 4, "h").map(paths), ["abh", "cdefgij"]);
   assert.deepEqual(fitting(cards, 0, 0, "h").map(paths), ["h", "abcdefgij"]);
   assert.deepEqual(fitting(cards, 3, 4, undefined).map(paths), ["abc", "defghij"]);
+  const some = cards.map(c => ({ ...c, calls: "gj".includes(c.path) }));
+  assert.deepEqual(fitting(some, 3, 4, "b").map(paths), ["bgj", "acdefhi"], "those that need you before the others, all in their own order");
+  assert.deepEqual(fitting(some, 2, 3, "b").map(paths), ["bg", "acdefhij"]);
 });
 test("cards that get narrower fill the room, and no more than that", () => {
   const sum = list => Math.round(list.reduce((a, b) => a + b, 0));
@@ -63,7 +66,7 @@ test("the button has the number of cards that are hidden, at every width", () =>
 test("it is red while a hidden card waits for you, and opens the list of them", () => {
   set();
   assert.doesNotMatch(strip(1000).render().html(), /one waits for you/);
-  state.spaces[9].status = "blocked";
+  for (const space of state.spaces.slice(5)) space.status = "blocked";
   const s = strip(1000);
   assert.match(s.render().html(), /one waits for you/);
   click(s, "strip-more");
@@ -118,11 +121,77 @@ test("it is only all clear when nothing waits anywhere", () => {
 test("one rule says what needs you, for the button and for the first screen", () => {
   const since = { count: 2, url: "u" };
   for (const more of [
-    { "canopy.turns": { "/w/j": 1 } },
-    { "canopy.remote": { prs: [], ended: [], reviews: [{ repo: "/shop", branch: "j", number: 5, title: "x", author: "ann", url: "u5", since }] } },
+    { "canopy.turns": Object.fromEntries(["f", "g", "h", "i", "j"].map(n => [`/w/${n}`, 1])) },
+    {
+      "canopy.remote": {
+        prs: [],
+        ended: [],
+        reviews: ["f", "g", "h", "i", "j"].map((n, i) => ({ repo: "/shop", branch: n, number: i, title: "x", author: "ann", url: `u${i}`, since })),
+      },
+    },
   ]) {
     set(more);
     assert.match(strip(1000).render().html(), /one waits for you/);
-    assert.match(nextPage(theme()).html(), /1 worktree needs you/);
+    assert.match(nextPage(theme()).html(), /5 worktrees need you/);
+  }
+});
+test("what the card you are in says can be read, in every color and theme", async () => {
+  const { over, contrast } = await import("../mod/palette.js"),
+    { INK } = await import("../mod/colors.js"),
+    since = { count: 3, url: "u" };
+  for (const file of ["theme.json", "theme.light.json", "theme.dark.json"])
+    for (let color = 0; color < 6; color++) {
+      set({ "canopy.colors": { "/w/a": color }, "canopy.turns": { "/w/a": 1 } });
+      state.theme = themeFrom(JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), "utf8")));
+      const own = strip(1400)
+        .render()
+        .texts(over(INK.header, INK.header))
+        .filter(x => x.text === "Your turn");
+      assert.equal(own.length, 1);
+      assert.ok(contrast(own[0].ink, own[0].ground) >= 4.5, `${file}, ${color}: ${own[0].ink} on ${own[0].ground}`);
+      set({
+        "canopy.colors": { "/w/a": color },
+        "canopy.remote": { prs: [], ended: [], reviews: [{ repo: "/shop", branch: "a", number: 5, title: "x", author: "ann", url: "u", since }] },
+      });
+      state.theme = themeFrom(JSON.parse(readFileSync(new URL(`../${file}`, import.meta.url), "utf8")));
+      const fresh = strip(1400)
+        .render()
+        .texts(INK.header)
+        .filter(x => x.text === "3 new");
+      assert.ok(fresh.length === 1 && contrast(fresh[0].ink, fresh[0].ground) >= 4.5, `${file}: 3 new`);
+    }
+});
+test("a button on the first screen leads to the tab that says why", () => {
+  const page = { render: () => nextPage(theme()) },
+    waits = { id: "c1", kind: "thread", author: "ann", text: "Rename it", url: "u", at: "2026-12-28T10:00:00Z", path: "a.ts", line: 3 },
+    pull = { repo: "/shop", branch: "j", number: 6, title: "Mine", url: "u6", mine: true, tickets: [], unresolved: [], reviewers: [], checks: {} };
+  set({ "canopy.updates": "details", "canopy.remote": { prs: [{ ...pull, needs: [waits] }], ended: [], reviews: [] } }, null);
+  click(page, "next-go-/w/j");
+  assert.equal(kept.updates.get(), "talk");
+});
+test("Herdr's own keys go through the worktrees in the order of the cards", async () => {
+  const { lineUp } = await import("../mod/data.js");
+  set();
+  state.spaces = [{ id: "x", name: "x", folder: "/elsewhere", active: false, tabs: [] }, ...["c", "a"].map(n => state.spaces.find(s => s.id === n))];
+  const step = () => {
+    state.ran = [];
+    lineUp();
+    const [, { id, index }] = state.ran[0] ?? [null, {}];
+    if (id) state.spaces.splice(index - 1, 0, ...state.spaces.splice(state.spaces.findIndex(s => s.id === id), 1)); // prettier-ignore
+    return id;
+  };
+  while (step());
+  assert.deepEqual(
+    state.spaces.map(s => s.id),
+    ["a", "c", "x"],
+  );
+});
+test("every command in Herdr's palette is one that a part does", async () => {
+  const { COMMANDS } = await import("../mod/commands.js"),
+    { palette } = JSON.parse(readFileSync(new URL("../mod/mod.json", import.meta.url), "utf8")),
+    explorer = readFileSync(new URL("../mod/explorer.js", import.meta.url), "utf8");
+  for (const { command } of palette) {
+    const name = command.replace(/^canopy\./, "");
+    assert.ok(COMMANDS[name] || explorer.includes(`${name}: () => this.show(`), command);
   }
 });
