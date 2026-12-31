@@ -2,7 +2,7 @@
 
 **Many branches under one roof.**
 
-![Five worktrees of a made-up zoo on the moon, with the ticket, the chat, the changes and the code of one of them](preview.png)
+![Six worktrees of a made-up zoo on the moon, with the ticket, the chat, the changes and the code of one of them](preview.png)
 
 Software never stops needing things, but one person can only wait on one thing at a time. A review comes back while you are deep in something else, a check fails while you are at lunch, and a finished ticket sits for a day because nobody noticed.
 
