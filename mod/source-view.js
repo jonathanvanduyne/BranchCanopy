@@ -174,7 +174,8 @@ function next(self, d, w, pr, t) {
   if (!home && d.ahead > 0) return button(self, "push", `Push ${d.ahead}`, "push", `Send ${commits(d.ahead)} to the remote`, t, cx => self.push(cx));
   const ended = endedOf(w);
   if (ended && !ended.later) return null; // merged or closed: nothing is left to open
-  if (!home && w && !pr && lookedAt(w.repo)) return button(self, "open-pr", "Open PR", "", "Write the pull request here, and open it", t, () => openPr(w));
+  if (!home && w && !pr && d.own !== 0 && lookedAt(w.repo))
+    return button(self, "open-pr", "Open PR", "", "Write the pull request here, and open it", t, () => openPr(w));
   if (d.behind > 0) return button(self, "update", "Update", "update", `Merges the latest ${d.base} into this branch`, t, cx => self.update(d.base, cx));
   return null;
 }

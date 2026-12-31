@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { InputState, TextareaState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, notify, props } from "herdr";
 import { button } from "./button.js";
-import { icon, keepUnsent, lookAgain, press, ticketOf, unsent, worktrees } from "./data.js";
+import { icon, keepUnsent, lookAgain, press, ticketOf, unsent, wordsOf, worktrees } from "./data.js";
 import { area, field } from "./field.js";
 import { looking, wrong } from "./notice.js";
 import { TEXT } from "./sizes.js";
@@ -41,6 +41,7 @@ export class Pull {
     const { path } = props(),
       w = worktrees().find(w => w.path === path);
     const titles = Object.fromEntries((w?.tickets ?? []).map(k => [k, ticketOf(k)?.summary ?? ""]));
+    if (wordsOf(w)) titles[""] = wordsOf(w).split("\n")[0];
     cx.spawn(async cx => {
       try {
         this.draft = await branchTool("draft", path, JSON.stringify(titles));

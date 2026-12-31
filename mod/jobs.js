@@ -17,6 +17,7 @@ import {
   forgetColor,
   holding,
   job,
+  keepWords,
   keepUnsent,
   openAgain,
   programName,
@@ -127,6 +128,7 @@ export class Jobs {
       if (moved && !over) this.say(step);
     }
     const made = await work;
+    keepWords(made.path, j.words); // null for one with a ticket: another worktree may have had this folder before
     if (!j.existing) keepUnsent("new", null); // what you wrote for it is used, also when its dialog is gone by now
     if (made.error) {
       await this.reread(cx);

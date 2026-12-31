@@ -132,6 +132,13 @@ export function forgetColor(path) {
   const { [path]: _free, ...rest } = kept.colors.get() ?? {};
   kept.colors.set(rest);
   for (const what of ["pr", "commit"]) keepUnsent(`${what} ${path}`, null);
+  keepWords(path, null);
+}
+/** What you wrote that a worktree is for, when it was made without a ticket. */
+export const wordsOf = w => kept.words.get()?.[w?.path] ?? null;
+export function keepWords(path, words) {
+  const { [path]: before, ...rest } = kept.words.get() ?? {};
+  if (words || before) kept.words.set(words ? { ...rest, [path]: words } : rest);
 }
 /** Gives every new worktree the least used color, and keeps it. */
 export function assignColors(all) {

@@ -39,6 +39,7 @@ import {
   tool,
   tracker,
   trackerName,
+  wordsOf,
   zoomed,
 } from "./data.js";
 import { Errors, mistakes } from "./errors.js";
@@ -484,6 +485,36 @@ export class Status {
       );
   }
 
+  /** Has it no commit yet that its base doesn't have? Then there is nothing to open a pull request with. */
+  bare(w) {
+    const now = kept.git.get();
+    return now?.root === w.path && now.own === 0;
+  }
+  /** What you wrote that it is for, where a ticket would be. */
+  words(words, t) {
+    return this.side(v_flex().id("own-words"))
+      .min_w(0)
+      .h(98)
+      .px(12)
+      .py(9)
+      .gap(5)
+      .rounded(ROUND.card)
+      .bg(t.raised)
+      .overflow_hidden()
+      .tooltip(words)
+      .child(
+        h_flex()
+          .flex_none()
+          .gap(6)
+          .items_center()
+          .text_size(TEXT.body)
+          .text_color(t.muted)
+          .child(icon("file-text", 13, INK.ticket))
+          .child("What you want to do"),
+      )
+      .child(div().min_w(0).text_size(TEXT.control).line_height("18px").text_color(t.foreground).child(words));
+  }
+
   empty(id, mark, words, link, go, t) {
     const box = this.side(v_flex().id(id))
       .min_w(0)
@@ -770,18 +801,20 @@ export class Status {
           .p(8)
           .pb(6)
           .gap(8)
-          .when(tracker() !== "none", el =>
+          .when(tracker() !== "none" || Boolean(wordsOf(sel)), el =>
             el.child(
               keys.length
                 ? this.ticket(keys, t)
-                : this.empty(
-                    "no-ticket",
-                    "file-text",
-                    `${unplaced ? "No Azure DevOps project" : `No ${{ github: "issue", azure: "work item" }[tracker()] ?? "ticket"} in branch name`}`,
-                    unplaced ? "Set it" : "",
-                    unplaced ? openSetup : null,
-                    t,
-                  ),
+                : wordsOf(sel)
+                  ? this.words(wordsOf(sel), t)
+                  : this.empty(
+                      "no-ticket",
+                      "file-text",
+                      `${unplaced ? "No Azure DevOps project" : `No ${{ github: "issue", azure: "work item" }[tracker()] ?? "ticket"} in branch name`}`,
+                      unplaced ? "Set it" : "",
+                      unplaced ? openSetup : null,
+                      t,
+                    ),
             ),
           )
           .child(
@@ -802,7 +835,14 @@ export class Status {
                           (_e, cx) => openUrl(cx, at.url),
                           t,
                         )
-                      : this.empty("no-pr", PR, "No open pull request", "Open one", sel.branch && !isDefault(sel) ? () => openPr(sel) : null, t),
+                      : this.empty(
+                          "no-pr",
+                          PR,
+                          "No open pull request",
+                          "Open one",
+                          sel.branch && !isDefault(sel) && !this.bare(sel) ? () => openPr(sel) : null,
+                          t,
+                        ),
           ),
       )
       .child(
