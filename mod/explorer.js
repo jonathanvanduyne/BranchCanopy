@@ -93,6 +93,7 @@ export class Explorer {
     );
     cx.timer.every(300, cx => {
       if (this.tab === "changes") this.source.look(cx);
+      this.source.keep();
     });
   }
 
@@ -408,6 +409,11 @@ export class Explorer {
         cx.notify();
       })
       .text_color(t.foreground)
+      .on_key_down((e, cx) => {
+        if (e.keystroke !== "cmd-s" && e.keystroke !== "ctrl-s") return;
+        if (this.source.unsaved.length) this.source.save(cx);
+        cx.stop_propagation();
+      })
       .child(
         h_flex()
           .flex_none()

@@ -165,7 +165,9 @@ Whatever you discard can come back: see *Looking back*. BranchCanopy never force
 
 ### Code
 
-Click into a file and type. `⌘S` or `Ctrl+S` saves, and the `×` beside its name, or `Ctrl+W`, closes it. Edits you didn't save are still there when you open it again. If the AI changed the same file meanwhile, you choose which version to keep.
+Click into a file and type. `⌘S` or `Ctrl+S` saves, and the `×` beside its name, or `Ctrl+W`, closes it. Edits you didn't save are still there when you open it again. If the AI changed the same file meanwhile, `Compare` shows the difference, and you choose which version to keep. Source Control tells you which files aren't saved: git doesn't see those edits.
+
+What you write isn't lost either: the text of a pull request, a commit message and what you typed for a new worktree are there again when you come back.
 
 `Diff` shows what you changed, and `History` every commit that touched the file. Put the cursor on a line to see who last changed it, and why.
 

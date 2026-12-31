@@ -18,6 +18,7 @@ import {
   holding,
   job,
   keepWords,
+  keepUnsent,
   openAgain,
   programName,
   report,
@@ -128,6 +129,7 @@ export class Jobs {
     }
     const made = await work;
     keepWords(made.path, j.words); // null for one with a ticket: another worktree may have had this folder before
+    if (!j.existing) keepUnsent("new", null); // what you wrote for it is used, also when its dialog is gone by now
     if (made.error) {
       await this.reread(cx);
       throw Object.assign(new Error(`The worktree is ready, but the branch isn't pushed yet: ${made.error}`), { made: made.path });

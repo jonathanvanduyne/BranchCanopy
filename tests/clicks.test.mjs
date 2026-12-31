@@ -60,7 +60,7 @@ test("the menu of a card opens what it names", () => {
 });
 test("On hold is one click in the menu, and one click back", () => {
   click(part({ part: "menu", path: A.path, x: 0 }), "menu-hold");
-  assert.deepEqual(kept.aside.get()[A.path], { branch: "a", aside: true });
+  assert.deepEqual(kept.aside.get()[A.path], { branch: "a", aside: true, repo: "/shop" });
   const list = part({ part: "stuck" }, { "canopy.aside": { [B.path]: { branch: "b", aside: true } } });
   click(list, `back-${B.path}`);
   assert.equal(kept.aside.get()[B.path], undefined);

@@ -13,9 +13,10 @@ import {
   goTo,
   icon,
   job,
+  keepUnsent,
   nameOf,
-  press,
   prefers,
+  press,
   prs,
   reviews,
   startJob,
@@ -23,6 +24,7 @@ import {
   ticketUrl,
   ticketWord,
   tracker,
+  unsent,
   worktrees,
 } from "./data.js";
 import { area, field, labeled } from "./field.js";
@@ -106,7 +108,15 @@ export class New {
     if (checking()) return;
     this.handle.focus();
     cx.timer.every(150, cx => this.follow(cx));
-    if (!this.branch) cx.timer.after(100, () => this.paste.focus());
+    if (!this.branch) {
+      cx.timer.after(100, () => this.paste.focus());
+      const words = unsent("new");
+      if (words) {
+        this.paste.set_value(words);
+        this.read(cx);
+      }
+      cx.timer.every(500, () => this.keep()); // Herdr can close it too
+    }
     this.based?.load(this.repo, cx);
     this.mine?.load(this.repo, cx);
   }
@@ -130,6 +140,11 @@ export class New {
       return `You are working on this already, in ${nameOf(this.there)}. Go there, or give the branch another name to start a second one beside it.`;
     const { chosen } = this.based;
     return `You get a branch and a folder of its own${prefers("push_new") ? ", and the branch is pushed" : ". The branch stays on this computer until you publish it"}${chosen ? `. Its pull request goes to ${chosen}` : ""}. Then ${agentName()} reads ${tracker() === "none" ? "the code" : "the ticket"} and proposes a plan. No code changes before you agree.`;
+  }
+
+  /** Remembers what you typed, for when you come back. Once it is being made that is up to the job: it forgets it when that worked. */
+  keep() {
+    if (!this.branch && !this.done && !this.job && !this.made) keepUnsent("new", this.paste.value().trim());
   }
 
   /** Looks the pasted ticket up, and names the branch after it unless you already did. */
@@ -246,6 +261,7 @@ export class New {
     const now = job();
     if (now?.id !== this.job) {
       this.job = null;
+      this.done = true;
       this.close();
     } else if (now.state === "failed") {
       this.job = null;
@@ -255,6 +271,7 @@ export class New {
     }
   }
   close() {
+    this.keep();
     closeOverlay(props().overlay);
   }
 
