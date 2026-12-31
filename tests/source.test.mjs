@@ -57,7 +57,7 @@ async function open(t, before = () => {}) {
   put("new.txt", "new\n");
   before({ here, there, put });
   Object.assign(state, {
-    theme: themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8"))),
+    theme: themeFrom(JSON.parse(readFileSync(new URL("../mods/canopy/theme.json", import.meta.url), "utf8"))),
     exec: real,
     spaces: [{ id: "s", name: "work", folder: here, active: true, tabs: [] }],
     panes: [],

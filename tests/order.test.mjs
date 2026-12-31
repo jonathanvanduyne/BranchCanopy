@@ -11,7 +11,7 @@ const { endedOf, inOrder, nameOf, ownerOf, unsure, waitsForYou } = await import(
 
 const tree = (name, more = {}) => ({ path: `/w/${name}`, branch: name, head: name, tickets: [], dirty: 0, repo: "/shop", ...more });
 function set(trees, remote = {}) {
-  state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
+  state.theme = themeFrom(JSON.parse(readFileSync(new URL("../mods/canopy/theme.json", import.meta.url), "utf8")));
   state.shared = new Map(
     Object.entries({
       "canopy.config": { repos: ["/shop"] },

@@ -11,7 +11,7 @@ const { Strip, fitting, shares } = await import("../mods/canopy/strip.js"),
 
 const names = "abcdefghij".split("");
 function set(more = {}, active = "a") {
-  state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
+  state.theme = themeFrom(JSON.parse(readFileSync(new URL("../mods/canopy/theme.json", import.meta.url), "utf8")));
   state.shared = new Map(
     Object.entries({
       "canopy.config": { repos: ["/shop"] },
