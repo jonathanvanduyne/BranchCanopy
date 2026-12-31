@@ -20,6 +20,7 @@ import {
   press,
   prs,
   repoOf,
+  rowOf,
   sinceOf,
   spaceOf,
   titleOf,
@@ -34,7 +35,6 @@ import { theme } from "./theme.js";
 import { many } from "./words.js";
 
 const WIDTH = 380,
-  ROW = 46,
   MOST = 10; // rows before it scrolls
 
 /** What a hidden card is called here: a worktree by its path, a pull request that has none by its page. */
@@ -97,7 +97,7 @@ export class More {
       h_flex()
         .id(`more-${i}`)
         .flex_none()
-        .h(ROW)
+        .h(rowOf(46))
         .px(SPACE.roomy)
         .gap(SPACE.roomy)
         .items_center()
@@ -175,7 +175,7 @@ export class More {
           .left(left)
           .top(headerHeight() - 1)
           .w(WIDTH)
-          .h(Math.min(rows.length, MOST) * (ROW + 2) + 2 * SPACE.normal + 4)
+          .h(Math.min(rows.length, MOST) * (rowOf(46) + 2) + 2 * SPACE.normal + 4)
           .p(SPACE.normal)
           .gap(2)
           .overflow_y_scroll()

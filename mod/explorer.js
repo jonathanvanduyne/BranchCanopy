@@ -11,7 +11,7 @@ import { ancestors, find } from "./parse.js";
 import { parts } from "./pulls.js";
 import { Search } from "./search.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
-import { ROW, pathRow } from "./source-view.js";
+import { pathRow, row25 } from "./source-view.js";
 import { Source } from "./source.js";
 import { theme } from "./theme.js";
 import { readdir } from "fs/promises";
@@ -285,7 +285,7 @@ export class Explorer {
     const list = v_virtual_list(
       id,
       items.length,
-      ROW,
+      row25(),
       i => String(i),
       range => items.slice(range.start, range.end).map(draw),
     )
@@ -339,7 +339,7 @@ export class Explorer {
             r.note
               ? h_flex()
                   .w_full()
-                  .h(ROW)
+                  .h(row25())
                   .pl(28 + r.depth * 14)
                   .items_center()
                   .text_size(TEXT.small)
@@ -350,7 +350,7 @@ export class Explorer {
                   .relative()
                   .cursor_pointer()
                   .w_full()
-                  .h(ROW)
+                  .h(row25())
                   .pl(10 + r.depth * 14)
                   .pr(12)
                   .gap(6)
@@ -365,7 +365,7 @@ export class Explorer {
                         .top(0)
                         .left(16 + d * 14)
                         .w(1)
-                        .h(ROW)
+                        .h(row25())
                         .bg(t.input),
                     ),
                   )

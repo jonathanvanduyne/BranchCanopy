@@ -73,7 +73,10 @@ export class Bell {
 
   /** A notification of the system's own, for when Herdr isn't in front. One sound for all that come at once. `inside`: Herdr shows it already. */
   async banner(title, body, inside = false) {
-    if (Date.now() - (this.rang ?? 0) > 1000) playSound("done");
+    if (Date.now() - (this.rang ?? 0) > 1000) {
+      const sound = prefers("sound");
+      if (sound !== "none") playSound(sound);
+    }
     this.rang = Date.now();
     // Herdr 0.1.21 has no systemNotify yet. Once every Herdr has it, `banner` in system.py can go.
     const shown = herdr.systemNotify

@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { INK, PALETTE, THEMES, wear } from "../mod/colors.js";
-import { DEFAULTS, EDITORS, NOTE_FONTS, OPEN_CHAT, REPO_HEADERS, editorsFound } from "../mod/defaults.js";
+import { INK, PALETTE, THEMES, themeOf, wear } from "../mod/colors.js";
+import { DEFAULTS, EDITORS, DENSITY, LOOKS, MOTION, NOTE_FONTS, OPEN_CHAT, OPEN_WITH, REPO_HEADERS, SOUNDS, editorsFound, lookOf } from "../mod/defaults.js";
 import { worktreeColors } from "../mod/palette.js";
 
 test("config.default.json and the code agree on every preference", () => {
@@ -17,6 +17,10 @@ test("setup.py saves every font and every editor the settings offer", () => {
     ["editor", EDITORS],
     ["open_chat", OPEN_CHAT],
     ["repo_header", REPO_HEADERS],
+    ["density", DENSITY],
+    ["motion", MOTION],
+    ["sound", SOUNDS],
+    ["open_with", OPEN_WITH],
   ]) {
     const allowed = code.match(new RegExp(`key == "${key}":\\s+return value in \\(([^)]*)\\)`))[1];
     assert.deepEqual(
@@ -24,6 +28,28 @@ test("setup.py saves every font and every editor the settings offer", () => {
       Object.keys(choices),
     );
   }
+});
+test("each look sets the same things, no two are alike, and one that you changed is none of them", () => {
+  const keys = Object.values(LOOKS).map(([, , wanted]) => Object.keys(wanted).join());
+  assert.equal(new Set(keys).size, 1);
+  for (const [id, [, , wanted]] of Object.entries(LOOKS))
+    assert.equal(
+      lookOf(key => wanted[key]),
+      id,
+    );
+  assert.equal(
+    lookOf(key => DEFAULTS[key]),
+    "normal",
+  );
+  assert.equal(
+    lookOf(key => (key === "logo" ? "x" : DEFAULTS[key])),
+    null,
+  );
+});
+test("as the system: light or dark, and dark while nobody knows", () => {
+  const ground = settings => themeOf({ theme: "system", ...settings }).ground;
+  assert.deepEqual([ground({ dark: false }), ground({ dark: true }), ground({})], [THEMES.light.ground, THEMES.proton.ground, THEMES.proton.ground]);
+  assert.equal(themeOf({ theme: "light", dark: true }).ground, THEMES.light.ground);
 });
 test("ide.py can start every editor the settings offer, under the same name", () => {
   const code = readFileSync(new URL("../mod/ide.py", import.meta.url), "utf8")

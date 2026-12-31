@@ -12,6 +12,7 @@ import {
   HOSTS,
   argv,
   icon,
+  keepFonts,
   keepTheme,
   lookAgain,
   mono,
@@ -41,6 +42,7 @@ const TABS = [
   ["look", "Look"],
   ["notices", "Notifications"],
 ];
+const LOOK = 620; // as high as the dialog can get
 const TRACKERS = { jira: "Jira", github: "GitHub Issues", azure: "Azure DevOps", none: "None" };
 
 export class Setup {
@@ -58,6 +60,16 @@ export class Setup {
     this.project = InputState.new({ placeholder: "dev.azure.com/organization/project", value: "" });
     this.other = InputState.new({ placeholder: "The command that starts it", value: "" });
     this.opener = InputState.new({ placeholder: "myeditor --line $LINE $FILE", value: "" });
+    this.find = InputState.new({ placeholder: "Find a setting" });
+    this.find.on("change", (_e, cx) => cx.notify());
+    this.find.on("focus", (_e, cx) => {
+      this.finding = true;
+      cx.notify();
+    });
+    this.find.on("blur", (_e, cx) => {
+      this.finding = false;
+      cx.notify();
+    });
     this.path = InputState.new({ placeholder: "~/code/my-project", value: "" });
     this.path.on("focus", (_e, cx) => {
       this.pathing = true;
@@ -219,7 +231,12 @@ export class Setup {
     this.preferred[key] = value;
     const settings = showSetting(key, value);
     if (key === "palette" || key === "theme") cx.spawn(() => keepTheme(settings));
+    if (["font", "code_font", "chat_size"].includes(key)) cx.spawn(() => keepFonts(settings));
     this.act(cx, key, "prefer", key, JSON.stringify(value));
+  }
+  /** Changes several at once, for a whole look: only those that aren't so yet. */
+  preferAll(cx, wanted) {
+    for (const [key, value] of Object.entries(wanted)) if (JSON.stringify(prefers(key)) !== JSON.stringify(value)) this.prefer(cx, key, value);
   }
   /** Changes to a theme as it is, without a palette of yours on top. */
   wear(cx, theme) {
@@ -1068,6 +1085,7 @@ export class Setup {
           bar: true,
           rows: v_flex()
             .gap(20)
+            .when(this.tab === "look", el => el.min_h(LOOK)) // or the pages' names would move from under the pointer
             .children(
               this.tab === "look"
                 ? lookTab(this, t)

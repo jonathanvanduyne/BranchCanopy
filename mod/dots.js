@@ -1,7 +1,7 @@
 // The three dots that open a worktree's menu: on its card, and on the origin for a main checkout. While the menu is open they are an arrow up.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { icon } from "./data.js";
+import { icon, moves } from "./data.js";
 import { HEIGHT, ICON, ROUND } from "./sizes.js";
 
 const MARK = 16,
@@ -30,7 +30,7 @@ export const dots = (path, color, { open, busy }) =>
               .left(INSET)
               .top(INSET)
               .opacity(shown ? 1 : 0)
-              .transition("opacity", 160)
+              .when(moves(), el => el.transition("opacity", 160))
               .child(icon(`mods/canopy/${file}.svg`, MARK, color)),
           ),
     );

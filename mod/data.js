@@ -2,7 +2,7 @@
 import { svg } from "gpui-kit";
 import { appHome, exec, notify, openOverlay, panes, readTextFile, run, settings, spaces, window, writeTextFile } from "herdr";
 import { INK, themeOf } from "./colors.js";
-import { DEFAULTS, NOTE_FONTS } from "./defaults.js";
+import { DEFAULTS, DENSITY, NOTE_FONTS } from "./defaults.js";
 import { bring } from "./focus.js";
 import { kept, once } from "./kept.js";
 import { trouble, withError } from "./mistakes.js";
@@ -125,6 +125,13 @@ export function keepOwners(all) {
 export const EYE = "mods/canopy/eye.svg";
 /** A preference from the settings, or what it is until someone sets it. */
 export const prefers = key => kept.config.get()?.[key] ?? DEFAULTS[key];
+/** The height of a row in a list, which is `normal` high in between. */
+export const rowOf = normal => Math.round(normal * (DENSITY[prefers("density")]?.[1] ?? 1));
+/** Should things move? Not when you or your system say no. */
+export const moves = () => {
+  const how = prefers("motion");
+  return how === "system" ? !kept.looks.get()?.still : how !== "less";
+};
 /** The settings' own color, which gives way to a palette of yours. */
 export const setupColor = t => (kept.config.get()?.palette ? t.accent : INK.setup);
 
@@ -178,13 +185,26 @@ export function assignColors(all) {
 
 /** Writes the theme from the settings, in the colors of your palette if you chose one. Herdr takes it over by itself. An update brings BranchCanopy's own
  * back, so this runs at every start. */
-export async function keepTheme(settings) {
+export async function keepTheme(saved) {
+  const settings = { ...saved, dark: kept.looks.get()?.dark ?? true };
   const file = `${appHome()}/themes/branchcanopy.json`,
     [base, now] = await Promise.all([readTextFile(`${HERE()}/${themeOf(settings).file}`), readTextFile(file)]);
   if (base === null) return;
   const accent = settings?.palette?.accent,
     text = accent ? JSON.stringify(themeWith(JSON.parse(base), settings.palette), null, 2) + "\n" : base;
   if (text !== now) await writeTextFile(file, text, now);
+}
+
+/** Writes the fonts and the size of the chat's text into the layout's file, where Herdr takes them from. An update brings a new file, so this runs at every
+ * start too. What is empty is what Herdr itself is set to. */
+export async function keepFonts(settings) {
+  const file = `${appHome()}/layouts/BranchCanopy.json`,
+    text = await readTextFile(file);
+  if (text === null) return;
+  const { ui_font: _ui, font: _font, font_size: _size, ...layout } = JSON.parse(text),
+    want = key => settings?.[key] || undefined,
+    now = JSON.stringify({ ...layout, ui_font: want("font"), font: want("code_font"), font_size: want("chat_size") }, null, 2) + "\n";
+  if (JSON.stringify(JSON.parse(now)) !== JSON.stringify(JSON.parse(text))) await writeTextFile(file, now, text);
 }
 
 export const prs = () => kept.remote.get()?.prs ?? [];
@@ -476,7 +496,7 @@ export async function readSettings() {
   takeSettings(JSON.parse(await readTextFile(CONFIG())));
 }
 /** Shows these settings from now on. `showSetting`: with one of them changed, before it is saved. */
-export const takeSettings = settings => kept.config.set(settings);
+export const takeSettings = settings => kept.config.set({ ...settings, dark: kept.looks.get()?.dark ?? true });
 export function showSetting(key, value) {
   const settings = { ...kept.config.get(), [key]: value };
   takeSettings(settings);

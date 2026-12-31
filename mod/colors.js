@@ -61,7 +61,9 @@ export const RAINBOW = ["#FFFF4012", "#7FFF7F12", "#FF7FFF12", "#4FECEC12"];
  * the code says `t.accent`. */
 export const ROLES = { positive: "done", negative: "blocked", warning: "working", info: "accent", neutral: "dim" };
 
-/** The themes to choose from. `light`: is its background light. `file` is the whole theme, `ground` its background (tests/preferences.test.mjs compares the
+/** The themes to choose from. With "system" it is Proton while the system is dark, and Light else: `dark` in the settings that the window keeps says which
+ * (`takeSettings` in data.js).
+ * `light`: is its background light. `file` is the whole theme, `ground` its background (tests/preferences.test.mjs compares the
  * two), `ink` and
  *  `rainbow` are what it has instead of the ones above. `actions` are the colors that mean something, by their role. The window takes them from the theme: see
  * ROLES. Nothing else may look like them. */
@@ -111,7 +113,7 @@ export const THEMES = {
     rainbow: RAINBOW.slice(),
   },
 };
-export const themeOf = settings => THEMES[settings?.theme] ?? THEMES.proton;
+export const themeOf = settings => THEMES[settings?.theme === "system" ? (settings.dark === false ? "light" : "proton") : settings?.theme] ?? THEMES.proton;
 const PROTON = { ...INK };
 /** Puts a theme's own INK and RAINBOW in place, for everything drawn after it. */
 export function wear(settings) {
