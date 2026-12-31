@@ -20,6 +20,7 @@ import {
   icon,
   isDefault,
   lookAgain,
+  lookedAt,
   mono,
   nothingYet,
   openOn,
@@ -786,7 +787,7 @@ export class Status {
           .child(
             pr
               ? this.pull(pr, keys, t)
-              : !data
+              : !lookedAt(sel.repo)
                 ? this.empty("no-pr", PR, "Loading…", "", null, t)
                 : data.failed?.includes(sel.repo)
                   ? this.empty("no-pr", PR, "Couldn't read pull requests", "Check the sign-in", openSetup, t)

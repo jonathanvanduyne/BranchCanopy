@@ -25,6 +25,7 @@ import {
   prefers,
   press,
   report,
+  saveUnsaved,
   setupColor,
   tool,
   worktrees,
@@ -36,7 +37,7 @@ import { indentOf, stepOf } from "./indent.js";
 import { kept } from "./kept.js";
 import { legible } from "./palette.js";
 import { anythingNext, nextPage } from "./next.js";
-import { LOG, diffRows, parseBlame, parseLog } from "./parse.js";
+import { LOG, compare, diffRows, parseBlame, parseLog } from "./parse.js";
 import { ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { progress, ready, steps } from "./start.js";
 import { colors, firstLineOf, highlightJob, highlightStep, langOf, renderLine } from "./syntax.js";
@@ -61,9 +62,11 @@ export class Viewer {
     this.editor = new CodeEditor(() => {
       this.unkept = this.unkept || Date.now();
     });
+    this.saveAsked = kept.saveAsk.get()?.at;
     if (checking()) return;
     cx.timer.every(200, cx => {
       this.sync(cx);
+      this.saveIfAsked(cx);
       this.check(cx);
       if (this.unkept && Date.now() - this.unkept > 800) this.keep();
     });
@@ -159,7 +162,7 @@ export class Viewer {
     this.keep();
     this.places.set(this.full, { x: this.editor.x, y: this.editor.y });
     this.editor.close();
-    this.full = this.outside = this.failed = this.author = null;
+    this.full = this.outside = this.failed = this.author = this.comparing = null;
   }
 
   async file(repo, open, key, line, cx) {
@@ -196,7 +199,7 @@ export class Viewer {
       const place = this.places.get(full);
       if (place) this.editor.move(place.x, place.y);
     } else if (disk !== this.base && !this.locked) this.changed(disk, cx);
-    else if (this.outside) this.outside = null; // it was put back
+    else if (this.outside) this.outside = this.comparing = null; // it was put back
     this.note = null;
     if (line) this.editor.go(line);
   }
@@ -207,18 +210,27 @@ export class Viewer {
       this.base = disk;
       this.outside = null;
       this.keep();
-    } else if (this.unsaved) this.outside = { text: disk };
-    else if (disk === null) throw new Error("This file was deleted. Switch to Diff to see what it held.");
+    } else if (this.unsaved) {
+      if (this.outside?.text !== disk) this.comparing = null;
+      this.outside = { text: disk };
+    } else if (disk === null) throw new Error("This file was deleted. Switch to Diff to see what it held.");
     else this.load(disk, cx);
   }
   load(disk, cx) {
     this.base = disk;
-    this.outside = this.failed = null;
+    this.outside = this.failed = this.comparing = null;
     this.crlf = /\r\n/.test(disk) && !/(^|[^\r])\n/.test(disk);
     this.editor.replace(this.crlf ? disk.replace(/\r\n/g, "\n") : disk, cx);
     this.keep();
   }
 
+  /** Source Control asks for it: what was typed last is only known here. */
+  saveIfAsked(cx) {
+    const ask = kept.saveAsk.get();
+    if (!ask || ask.at === this.saveAsked) return;
+    this.saveAsked = ask.at;
+    if (ask.path === this.full) this.save(cx);
+  }
   save(cx, over = false) {
     if (!this.unsaved || this.saving) return;
     if (over) this.base = this.outside.text;
@@ -231,7 +243,7 @@ export class Viewer {
         await writeTextFile(full, text, base); // refuses when the file is no longer `base`
         if (this.full === full) {
           this.base = text;
-          this.outside = null;
+          this.outside = this.comparing = null;
           this.keep();
         } else if (drafts()[full]?.text === text) keepDraft(full, null);
       } catch (e) {
@@ -245,6 +257,18 @@ export class Viewer {
       }
       cx.notify();
     });
+  }
+
+  /** Shows what is different between the file on disk and your edits, or goes back to them. */
+  compare(cx) {
+    if (this.comparing) {
+      this.comparing = this.rows = null;
+      return;
+    }
+    this.comparing = true;
+    const lines = compare(this.outside.text.replace(/\r\n/g, "\n"), this.editor.text);
+    this.list.scroll_to_item(0);
+    this.show(diffRows(lines.slice(0, MAX_ROWS)), langOf(this.open.path, firstLineOf(lines)), cx);
   }
 
   /** Over the text when it can't just be saved: what happened, and what to do about it. */
@@ -282,11 +306,32 @@ export class Viewer {
     if (this.outside)
       return line(
         t.warning,
-        this.outside.text === null ? "This file was deleted while you were editing it" : "This file changed on disk while you were editing it",
-        ...(this.outside.text === null ? [] : [["outside-load", "Drop my edits", (_e, cx) => this.load(this.outside.text, cx)]]),
+        this.outside.text === null
+          ? "This file was deleted while you were editing it"
+          : this.comparing
+            ? "Red is only on disk, green is only in your edits"
+            : "This file changed on disk while you were editing it",
+        ...(this.outside.text === null
+          ? []
+          : [
+              ["outside-compare", this.comparing ? "Back to editing" : "Compare", (_e, cx) => this.compare(cx)],
+              ["outside-load", "Drop my edits", (_e, cx) => this.load(this.outside.text, cx)],
+            ]),
         ["outside-keep", "Save mine over it", (_e, cx) => this.save(cx, true)],
       );
     if (this.failed) return line(t.negative, `Not saved: ${this.failed}`);
+    const { root } = kept.git.get() ?? {},
+      open = this.open;
+    if (!this.full && open && drafts()[`${root}/${open.path}`])
+      return line(t.warning, `You have edits in this file that aren't saved, so they aren't in ${open.mode === "diff" ? "this diff" : "its history"}`, [
+        "unsaved-save",
+        "Save",
+        (_e, cx) =>
+          cx.spawn(async cx => {
+            await saveUnsaved(root, [open.path]).catch(e => report("Couldn't save", e, current()));
+            cx.notify();
+          }),
+      ]);
     return this.locked ? line(t.dim, "Too long to edit here: only the start is shown") : null;
   }
 
@@ -865,7 +910,7 @@ export class Viewer {
     if (!open) return root.child(this.empty(t, "No file open", "Pick a file, a search result or a change on the left"));
     const editor = prefers("editor") === "other" ? "your editor" : (EDITORS[prefers("editor")] ?? "your editor");
     const at = open.path.lastIndexOf("/"),
-      bar = this.full && this.bar(t);
+      bar = this.bar(t);
     const mode = (id, label) =>
       press(
         h_flex()
@@ -965,7 +1010,17 @@ export class Viewer {
       )
       .when(Boolean(bar), el => el.child(bar))
       .child(
-        this.note ? this.empty(t, this.note, open.path) : this.full ? this.editor.render(t) : this.past ? this.commits(t) : this.rows ? this.lines(t) : div(),
+        this.note
+          ? this.empty(t, this.note, open.path)
+          : this.full && this.comparing
+            ? this.lines(t)
+            : this.full
+              ? this.editor.render(t)
+              : this.past
+                ? this.commits(t)
+                : this.rows
+                  ? this.lines(t)
+                  : div(),
       )
       .when(Boolean(this.full) && !this.locked, el => el.child(this.byline(open, repo.root, t)))
       .when(open.mode === "diff" && this.cut && !this.note, el =>

@@ -66,6 +66,49 @@ export function diffRows(lines) {
   return rows;
 }
 
+/** The lines of a diff from one text to another, like git's, with `around` lines that stay the same. For texts that are in no file. */
+export function compare(from, to, around = 3) {
+  const a = from.split("\n"),
+    b = to.split("\n");
+  let start = 0,
+    end = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  const x = a.slice(start, a.length - end),
+    y = b.slice(start, b.length - end),
+    steps = a.slice(0, start).map(line => " " + line);
+  if (x.length * y.length > 1e6) steps.push(...x.map(l => "-" + l), ...y.map(l => "+" + l));
+  else {
+    // same[i][j]: how many lines x from i and y from j have in common, in order
+    const wide = y.length + 1,
+      same = new Uint32Array((x.length + 1) * wide);
+    for (let i = x.length - 1; i >= 0; i--)
+      for (let j = y.length - 1; j >= 0; j--)
+        same[i * wide + j] = x[i] === y[j] ? same[(i + 1) * wide + j + 1] + 1 : Math.max(same[(i + 1) * wide + j], same[i * wide + j + 1]);
+    for (let i = 0, j = 0; i < x.length || j < y.length;)
+      if (i < x.length && j < y.length && x[i] === y[j]) {
+        steps.push(" " + x[i++]);
+        j++;
+      } else if (i < x.length && (j >= y.length || same[(i + 1) * wide + j] >= same[i * wide + j + 1])) steps.push("-" + x[i++]);
+      else steps.push("+" + y[j++]);
+  }
+  steps.push(...a.slice(a.length - end).map(line => " " + line));
+  const near = steps.map(() => false);
+  steps.forEach((s, i) => {
+    if (s[0] !== " ") for (let k = Math.max(0, i - around); k <= Math.min(steps.length - 1, i + around); k++) near[k] = true;
+  });
+  const out = [];
+  let old = 1,
+    now = 1;
+  steps.forEach((s, i) => {
+    if (near[i] && !near[i - 1]) out.push(`@@ -${old} +${now} @@`);
+    if (near[i]) out.push(s);
+    if (s[0] !== "+") old++;
+    if (s[0] !== "-") now++;
+  });
+  return out;
+}
+
 /** {found, more}: the paths holding every word of `query`, hits in the file name first, then the shortest. `more`: there are more than `most`. */
 export function find(paths, query, most) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
