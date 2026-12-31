@@ -157,6 +157,8 @@ export class Stack {
         const { now, options } = await stackTool("suggest", props().path);
         this.options = options;
         this.fill(now ?? options[0] ?? {});
+        const w = props().go && worktrees().find(w => w.path === props().path);
+        if (now && w && spaceOf(w)) this.start(w, cx);
       } catch (e) {
         this.options = [];
         this.error = String(e.message ?? e);

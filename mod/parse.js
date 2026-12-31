@@ -4,14 +4,29 @@ export const MAX_HITS = 2000,
   PER_FILE = 200,
   MAX_LINE = 2000;
 
-/** `git status --porcelain=v1 -z --no-renames` and `git diff --numstat -z` as [{path, status, fresh, conflict, staged,
- *  unstaged, add, del, binary}]. A file can be both staged and unstaged; one with a conflict is neither until it is resolved. */
-export function parseStatus(status, numstat) {
+/** What `git diff --numstat -z` prints, by path. */
+function countsOf(numstat) {
   const stats = {};
   for (const entry of numstat.split("\0")) {
     const [add, del, ...path] = entry.split("\t");
     if (path.length) stats[path.join("\t")] = { add: Number(add) || 0, del: Number(del) || 0, binary: add === "-" };
   }
+  return stats;
+}
+/** `git diff --name-status -z --no-renames` and the same with --numstat: what a whole branch changed, as [{path, status, add, del, binary}]. */
+export function parseChanges(names, numstat) {
+  const stats = countsOf(numstat),
+    parts = names.split("\0").filter(Boolean),
+    out = [];
+  for (let i = 0; i + 1 < parts.length; i += 2)
+    out.push({ path: parts[i + 1], status: { A: "A", D: "D" }[parts[i][0]] ?? "M", ...(stats[parts[i + 1]] ?? { add: 0, del: 0, binary: false }) });
+  return out;
+}
+
+/** `git status --porcelain=v1 -z --no-renames` and `git diff --numstat -z` as [{path, status, fresh, conflict, staged,
+ *  unstaged, add, del, binary}]. A file can be both staged and unstaged; one with a conflict is neither until it is resolved. */
+export function parseStatus(status, numstat) {
+  const stats = countsOf(numstat);
   return status
     .split("\0")
     .filter(Boolean)

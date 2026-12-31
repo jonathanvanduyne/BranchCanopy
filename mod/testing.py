@@ -29,8 +29,15 @@ LONGEST = 45 * 60  # seconds
 KEEP = 20 << 20  # bytes of output that are read
 
 
+def inner(folder):
+    """A folder of the project as the suites know it: empty for the project's own, also when somebody wrote `.` or `./`."""
+    folder = re.sub(r"^(\./+)+", "", system.tidy(str(folder or "")).strip())
+    return "" if folder == "." else folder.rstrip("/")
+
+
 def commands(cfg, repo):
-    return [s for s in (cfg.get("tests") or {}).get(key_of(cfg, repo, "tests")) or [] if isinstance(s, dict) and str(s.get("command") or "").strip()]
+    found = (cfg.get("tests") or {}).get(key_of(cfg, repo, "tests")) or []
+    return [{**s, "folder": inner(s.get("folder"))} for s in found if isinstance(s, dict) and str(s.get("command") or "").strip()]
 
 
 def files_of(state_dir, path):
@@ -235,7 +242,7 @@ def change(file, path, given):
     cfg = config(file)
     repo, suites = repo_of(cfg, path)["path"], []
     for s in json.loads(given):
-        folder, command = system.tidy(str(s.get("folder") or "")).strip().strip("/"), str(s.get("command") or "").strip()
+        folder, command = inner(s.get("folder")), str(s.get("command") or "").strip()
         if not command:
             continue
         if ".." in folder.split("/") or os.path.isabs(folder) or not os.path.isdir(os.path.join(path, folder)):

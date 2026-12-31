@@ -128,6 +128,7 @@ export class Viewer {
     cx.spawn(async cx => {
       try {
         if (open.mode === "diff") await this.diff(repo, open, key, cx);
+        else if (open.mode === "branch") await this.whole(repo, open, key, cx);
         else if (open.mode === "history") await this.history(repo, open, key, cx);
         else await this.file(repo, open, key, jump ? open.line : null, cx);
       } catch (e) {
@@ -307,13 +308,34 @@ export class Viewer {
       lines = all.slice(at);
     }
     if (this.key !== key) return;
-    if (!lines.length) throw new Error("No changes since the last commit");
+    if (!lines.length)
+      throw new Error(
+        `Nothing changed since the last commit${repo.all?.some(f => f.path === open.path) ? ". Switch to Branch for what its commits changed." : ""}`,
+      );
+    this.lay(lines, open.path, cx);
+  }
+  /** What all commits of the branch changed in it. */
+  async whole(repo, open, key, cx) {
+    if (!repo.fork) throw new Error("There is nothing to compare this branch with");
+    const r = await git(repo.root, ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", repo.fork, "HEAD", "--", open.path]);
+    if (this.key !== key) return;
+    if (r.code !== 0) throw new Error(r.stderr.trim() || "git diff failed");
+    const all = r.stdout.split("\n"),
+      at = all.findIndex(l => l.startsWith("@@"));
+    if (at < 0)
+      throw new Error(
+        /^Binary files /m.test(r.stdout) ? "Binary file changed" : r.stdout.trim() ? "Nothing to show as text" : "The branch's commits don't change this file",
+      );
+    this.lay(all.slice(at), open.path, cx);
+  }
+  /** Puts what git printed on screen, unless it is there already. */
+  lay(lines, path, cx) {
     const text = lines.join("\n");
     if (text === this.text && this.rows) return;
     this.text = text;
     this.cut = lines.length > MAX_ROWS;
     this.note = null;
-    this.show(diffRows(lines.slice(0, MAX_ROWS)), langOf(open.path, firstLineOf(lines)), cx);
+    this.show(diffRows(lines.slice(0, MAX_ROWS)), langOf(path, firstLineOf(lines)), cx);
   }
 
   /** Puts a diff's rows on screen at once; their colors follow in small steps. */
@@ -865,7 +887,9 @@ export class Viewer {
     if (!open) return root.child(this.empty(t, "No file open", "Pick a file, a search result or a change on the left"));
     const editor = prefers("editor") === "other" ? "your editor" : (EDITORS[prefers("editor")] ?? "your editor");
     const at = open.path.lastIndexOf("/"),
-      bar = this.full && this.bar(t);
+      bar = this.full && this.bar(t),
+      whole = repo.all?.find(f => f.path === open.path),
+      counts = open.mode === "branch" ? whole : f;
     const mode = (id, label) =>
       press(
         h_flex()
@@ -893,7 +917,7 @@ export class Viewer {
           .border_b(1)
           .border_color(t.input)
           .text_size(TEXT.control)
-          .child(icon("mods/files/file.svg", 14, f ? t[MARK[f.status]] : t.dim))
+          .child(icon("mods/files/file.svg", 14, (f ?? whole) ? t[MARK[(f ?? whole).status]] : t.dim))
           .child(
             div()
               .flex_none()
@@ -920,8 +944,8 @@ export class Viewer {
               .text_color(t.dim)
               .child(open.path.slice(0, Math.max(0, at))),
           )
-          .when(Boolean(f?.add), el => el.child(chip(`+${f.add}`, t.positive, t)))
-          .when(Boolean(f?.del), el => el.child(chip(`−${f.del}`, t.negative, t)))
+          .when(Boolean(counts?.add), el => el.child(chip(`+${counts.add}`, t.positive, t)))
+          .when(Boolean(counts?.del), el => el.child(chip(`−${counts.del}`, t.negative, t)))
           .when(this.unsaved, el =>
             el.child(
               button("viewer-save", this.saving ? "Saving…" : `Save  ${onMac() ? "⌘S" : "Ctrl+S"}`, "main", t, (_e, cx) => this.save(cx), {
@@ -930,7 +954,7 @@ export class Viewer {
               }),
             ),
           )
-          .when(f?.status !== "D", el =>
+          .when((f ?? whole)?.status !== "D", el =>
             el.child(
               press(
                 h_flex()
@@ -960,6 +984,9 @@ export class Viewer {
               .bg(t.canvas)
               .child(mode("file", "File"))
               .when(Boolean(f) || open.mode === "diff", el => el.child(mode("diff", "Diff")))
+              .when(Boolean(whole) || open.mode === "branch", el =>
+                el.child(mode("branch", "Branch").tooltip(`All that this branch changed in it, compared to ${repo.base ?? "where it began"}`)),
+              )
               .child(mode("history", "History")),
           ),
       )
@@ -968,7 +995,7 @@ export class Viewer {
         this.note ? this.empty(t, this.note, open.path) : this.full ? this.editor.render(t) : this.past ? this.commits(t) : this.rows ? this.lines(t) : div(),
       )
       .when(Boolean(this.full) && !this.locked, el => el.child(this.byline(open, repo.root, t)))
-      .when(open.mode === "diff" && this.cut && !this.note, el =>
+      .when(["diff", "branch"].includes(open.mode) && this.cut && !this.note, el =>
         el.child(div().flex_none().px(14).py(5).text_size(TEXT.small).text_color(t.dim).child(`Only the first ${MAX_ROWS} lines are shown`)),
       );
   }
