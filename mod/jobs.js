@@ -17,6 +17,7 @@ import {
   forgetColor,
   holding,
   job,
+  keepUnsent,
   openAgain,
   programName,
   report,
@@ -126,6 +127,7 @@ export class Jobs {
       if (moved && !over) this.say(step);
     }
     const made = await work;
+    if (!j.existing) keepUnsent("new", null); // what you wrote for it is used, also when its dialog is gone by now
     if (made.error) {
       await this.reread(cx);
       throw Object.assign(new Error(`The worktree is ready, but the branch isn't pushed yet: ${made.error}`), { made: made.path });

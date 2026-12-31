@@ -77,7 +77,7 @@ export function compare(from, to, around = 3) {
   const x = a.slice(start, a.length - end),
     y = b.slice(start, b.length - end),
     steps = a.slice(0, start).map(line => " " + line);
-  if (x.length * y.length > 4e6) steps.push(...x.map(l => "-" + l), ...y.map(l => "+" + l));
+  if (x.length * y.length > 1e6) steps.push(...x.map(l => "-" + l), ...y.map(l => "+" + l));
   else {
     // same[i][j]: how many lines x from i and y from j have in common, in order
     const wide = y.length + 1,

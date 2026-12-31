@@ -5,6 +5,7 @@ import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
 const { Pull } = await import("../mod/pr.js"),
   { New } = await import("../mod/new.js"),
+  { Jobs } = await import("../mod/jobs.js"),
   { Setup } = await import("../mod/setup.js"),
   { Source } = await import("../mod/source.js"),
   { Viewer } = await import("../mod/viewer.js"),
@@ -65,7 +66,7 @@ test("the text of a pull request is there again, whichever way the dialog went",
   await Promise.all(works);
   assert.equal(unsent(`pr ${ROOT}`), null, "it was used");
 });
-test("so is what you typed for a new worktree, until it is made", () => {
+test("so is what you typed for a new worktree", () => {
   begin({ repo: "/shop" });
   const dialog = () => {
     const n = new New();
@@ -76,10 +77,6 @@ test("so is what you typed for a new worktree, until it is made", () => {
   n.paste.set_value("Penguins want a disco");
   n.close();
   assert.equal(dialog().paste.value(), "Penguins want a disco");
-  Object.assign(n, { job: "1" });
-  n.follow(cx); // it is over
-  assert.equal(unsent("new"), null);
-  assert.equal(dialog().paste.value(), "");
 });
 test("a commit message waits in its own worktree, also for a restart", () => {
   begin();
@@ -157,4 +154,22 @@ test("taking a repository off the list asks first", () => {
   click(s, "drop-/shop");
   click(s, "drop-/shop-leave");
   assert.deepEqual(asked, [["repos", "drop", "/shop"]]);
+});
+
+test("a task whose worktree is being made isn't kept, also when its dialog is gone before that ends", async () => {
+  begin({ part: "new", repo: "/shop" });
+  const n = new New();
+  n.init(null, cx);
+  n.paste.set_value("Teach the owls");
+  n.name.set_value("owls");
+  n.reading = false;
+  n.keep();
+  assert.equal(unsent("new"), "Teach the owls");
+  n.create(cx);
+  const jobs = new Jobs(async () => {});
+  jobs.open = async () => {};
+  state.exec = async () => ({ code: 0, stdout: JSON.stringify({ path: "/shop/owls" }), stderr: "" });
+  await jobs.create(kept.job.get(), { sleep: later });
+  n.keep(); // its timer runs until it is closed
+  assert.equal(unsent("new"), null);
 });

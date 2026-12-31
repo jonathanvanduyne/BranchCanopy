@@ -130,9 +130,9 @@ export class New {
     return `You get a branch and a folder of its own${prefers("push_new") ? ", and the branch is pushed" : ". The branch stays on this computer until you publish it"}${chosen ? `. Its pull request goes to ${chosen}` : ""}. Then ${agentName()} reads ${tracker() === "none" ? "the code" : "the ticket"} and proposes a plan. No code changes before you agree.`;
   }
 
-  /** Remembers what you typed, for when you come back. */
+  /** Remembers what you typed, for when you come back. Once it is being made that is up to the job: it forgets it when that worked. */
   keep() {
-    if (!this.branch && !this.done) keepUnsent("new", this.paste.value().trim());
+    if (!this.branch && !this.done && !this.job && !this.made) keepUnsent("new", this.paste.value().trim());
   }
 
   /** Looks the pasted ticket up, and names the branch after it unless you already did. */
@@ -227,7 +227,6 @@ export class New {
     if (now?.id !== this.job) {
       this.job = null;
       this.done = true;
-      if (!this.branch) keepUnsent("new", null);
       this.close();
     } else if (now.state === "failed") {
       this.job = null;
