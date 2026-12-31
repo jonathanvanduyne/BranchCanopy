@@ -100,6 +100,34 @@ def end_group(process):
     return True
 
 
+class Stopped(Exception):
+    """You didn't want to wait for it any longer."""
+
+
+def run_until(args, stop, cwd, timeout):
+    """`run` for something slow: as soon as `stop()` is True it is ended, with everything that it started, and Stopped is raised."""
+    if stop():
+        raise Stopped
+    until, args = time.monotonic() + timeout, program(args)
+    p = subprocess.Popen(args, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace", **apart())
+    try:
+        while True:
+            try:
+                out, err = p.communicate(timeout=0.2)
+                return subprocess.CompletedProcess(args, p.returncode, out, err)
+            except subprocess.TimeoutExpired:
+                if stop():
+                    raise Stopped
+                if time.monotonic() > until:
+                    raise subprocess.TimeoutExpired(args, timeout)
+    except BaseException:
+        end_group(p) or end_tree(p)
+        p.wait()
+        p.stdout.close()
+        p.stderr.close()
+        raise
+
+
 def end_tree(process):
     """Ends a program on Windows and everything it started."""
     subprocess.run([os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe"), "/F", "/T", "/PID", str(process.pid)], stdin=subprocess.DEVNULL, capture_output=True)

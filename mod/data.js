@@ -287,6 +287,11 @@ export function openUrl(cx, url) {
  *  (jobs.js), so it survives its dialog. While it runs, nothing in BranchCanopy that goes through `press` reacts. */
 export const job = () => kept.job.get() ?? null;
 export const busy = () => ["asked", "running"].includes(job()?.state);
+/** Has the worktree that is being made taken back. It only asks: jobs.js does it, and the dialog shows it. */
+export function cancelJob() {
+  const j = job();
+  if (busy() && j.kind === "create" && !j.cancel) kept.job.set({ ...j, cancel: true });
+}
 export function startJob(spec) {
   if (busy()) return null;
   const id = `${Date.now()}-${Math.random()}`;
@@ -519,13 +524,14 @@ export function keepUnsent(what, words) {
 
 export const zoomed = size => ({ w: size.width / (settings().zoom || 1), h: size.height / (settings().zoom || 1) });
 
-/** A clickable that never starts a window drag or a text selection, and does nothing while a worktree is being opened or removed. */
-export const press = (el, fn) =>
+/** A clickable that never starts a window drag or a text selection, and does nothing while a worktree is being opened or removed. `always`: then
+ * too. */
+export const press = (el, fn, always = false) =>
   el
     .cursor_pointer()
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((e, cx) => {
-      if (busy()) return;
+      if (busy() && !always) return;
       fn(e, cx);
       cx.notify();
     });

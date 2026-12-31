@@ -1,8 +1,12 @@
+import contextlib
+import io
+import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -79,7 +83,7 @@ class Create(unittest.TestCase):
         first = worktree.create(self.repo, "AB-1-a", os.path.join(self.base, "wt"))
         self.assertIsNone(first["error"])
         self.assertIn("AB-1-a", self.git("branch", cwd=os.path.join(self.base, "origin.git")))
-        self.assertEqual(worktree.create(self.repo, "AB-1-a", os.path.join(self.base, "wt")), first)
+        self.assertEqual(worktree.create(self.repo, "AB-1-a", os.path.join(self.base, "wt")), {**first, "undo": {}})
 
     def test_a_new_branch_can_stay_here(self):
         told = []
@@ -186,6 +190,76 @@ class Create(unittest.TestCase):
         os.mkdir(self.base + "/x"); Path(self.base, "x", "f").touch()
         self.assertEqual(worktree.free_path(self.base + "/x", []), self.base + "/x-2")
         self.assertEqual(worktree.free_path(self.base + "/y", []), self.base + "/y")
+
+    def stopped(self, at, branch="AB-7-x", **more):
+        """A create that is cancelled once it says this step."""
+        said = []
+        return worktree.create(self.repo, branch, os.path.join(self.base, "wt"), said.append, stop=lambda: at in said, **more)
+
+    def as_before(self, branch="AB-7-x"):
+        self.assertEqual(len(worktree.status.trees_of(self.repo)), 1)
+        self.assertFalse(os.path.exists(os.path.join(self.base, "wt", "demo", branch)))
+        self.assertNotIn(branch, self.git("branch", "--format=%(refname:short)").split())
+        self.assertEqual(self.git("ls-remote", "--heads", "origin", branch), "")
+
+    def test_cancelled_at_any_step_leaves_nothing(self):
+        for step in ("Getting the latest", "Checking out the files", "Pushing the branch"):
+            with self.subTest(step):
+                self.assertEqual(self.stopped(step), {"cancelled": True, "left": []})
+                self.as_before()
+
+    def said(self, mode, *args):
+        """What the program itself prints, as the window reads it."""
+        config = Path(self.base, "app", "canopy.json")
+        config.parent.mkdir(exist_ok=True)
+        config.write_text(json.dumps({"repos": [self.repo], "tickets": "none"}), encoding="utf-8")
+        with mock.patch.object(sys, "argv", ["worktree.py", mode, str(config), *args]), mock.patch.object(worktree, "root", lambda: Path(self.base, "wt")), contextlib.redirect_stdout(io.StringIO()) as out:
+            worktree.main()
+        return json.loads(out.getvalue())
+
+    def test_only_the_one_that_was_cancelled_stops(self):
+        folder = Path(self.base, "app", "canopy-data")
+        folder.mkdir(parents=True)
+        (folder / "cancel").write_text("one", encoding="utf-8")
+        self.assertEqual(self.said("create", self.repo, "AB-7-x", "id:one"), {"cancelled": True, "left": []})
+        self.as_before()
+        self.assertIsNone(self.said("create", self.repo, "AB-7-x", "id:two")["error"])
+        self.assertEqual(self.said("mine", self.repo), {"tickets": [], "ask": False})
+
+    def test_cancelled_when_it_was_pushed_already(self):
+        made = worktree.create(self.repo, "AB-7-x", os.path.join(self.base, "wt"))
+        self.assertNotEqual(self.git("ls-remote", "--heads", "origin", "AB-7-x"), "")
+        self.assertEqual(worktree.undo(self.repo, "AB-7-x", made["undo"]), [])
+        self.as_before()
+
+    def test_a_slow_hook_ends_when_it_is_cancelled(self):
+        hook = Path(self.repo, ".git", "hooks", "post-checkout")
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_bytes(("#!/bin/sh\ntouch '" + self.base + "/began'\nsleep 60\n").encode())
+        hook.chmod(0o755)
+        since = time.monotonic()
+        got = worktree.create(self.repo, "AB-7-x", os.path.join(self.base, "wt"), stop=lambda: os.path.exists(self.base + "/began"))
+        self.assertEqual(got, {"cancelled": True, "left": []})
+        self.assertLess(time.monotonic() - since, 40)
+        self.as_before()
+
+    def test_cancelling_leaves_what_was_there_before(self):
+        got = self.stopped("Checking out the files", "theirs", existing=True)
+        self.assertEqual(got["left"], [])
+        self.assertNotEqual(self.git("ls-remote", "--heads", "origin", "theirs"), "", "it isn't ours to delete")
+        self.git("branch", "mine", "origin/main")
+        self.stopped("Checking out the files", "mine", local=True)
+        self.assertIn("mine", self.git("branch", "--format=%(refname:short)").split())
+        path = self.made()
+        again = worktree.create(self.repo, "AB-3-c", os.path.join(self.base, "wt"))
+        self.assertEqual((again["undo"], worktree.undo(self.repo, "AB-3-c", again["undo"])), ({}, []))
+        self.assertTrue(os.path.isdir(path))
+
+    def test_cancelling_keeps_commits(self):
+        made = worktree.create(self.repo, "AB-7-x", os.path.join(self.base, "wt"))
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "work", cwd=made["path"])
+        self.assertEqual(worktree.undo(self.repo, "AB-7-x", made["undo"]), ["The worktree has commits already, so it stays."])
+        self.assertTrue(os.path.isdir(made["path"]))
 
     def test_steps_are_told(self):
         said = []

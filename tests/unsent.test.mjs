@@ -142,18 +142,41 @@ test("a repository that was only just added isn't said to have no pull requests"
   state.shared.set("canopy.remote", { prs: [], repos: ["/other", "/shop"] });
   assert.ok(lookedAt("/shop"));
 });
-test("taking a repository off the list asks first", () => {
+test("repositories are taken off the list together, after one question, and nothing can be clicked twice meanwhile", async t => {
+  const works = [];
+  t.mock.method(cx, "spawn", fn => works.push(fn(cx)));
   begin();
   const s = new Setup(),
     asked = [];
   s.init(null, cx);
-  s.act = (_cx, ...what) => asked.push(what);
+  await Promise.all(works);
+  works.length = 0;
+  s.state = { repos: ["/shop", "/zoo", "/bar"].map(path => ({ path, name: path.slice(1), host: "github", slug: `x${path}` })) };
+  s.error = null;
+  let done;
+  s.look = () => {};
+  s.reread = async () => {};
+  s.tool = (...what) => {
+    asked.push(what);
+    return new Promise(yes => (done = yes));
+  };
   click(s, "drop-/shop");
+  click(s, "drop-/zoo");
+  click(s, "drop-/bar");
+  click(s, "keep-/bar");
   assert.deepEqual(asked, []);
-  click(s, "drop-/shop-keep");
-  click(s, "drop-/shop");
-  click(s, "drop-/shop-leave");
-  assert.deepEqual(asked, [["repos", "drop", "/shop"]]);
+  assert.match(s.render(cx).html(), /Take these 2 off the list\?/);
+  click(s, "drop-leave");
+  assert.deepEqual(asked, [["drop", "/shop", "/zoo"]]);
+  assert.match(s.render(cx).html(), /Taking it off/);
+  for (const id of ["drop-/shop", "drop-/bar", "repo-add", "repo-type"]) assert.throws(() => click(s, id), /Nothing to click/, id);
+  done(null);
+  await Promise.all(works);
+  assert.deepEqual(
+    s.state.repos.map(r => r.path),
+    ["/bar"],
+  );
+  click(s, "drop-/bar"); // and then it goes on
 });
 
 test("a task whose worktree is being made isn't kept, also when its dialog is gone before that ends", async () => {

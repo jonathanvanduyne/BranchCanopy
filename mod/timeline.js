@@ -11,6 +11,7 @@ const ABOUT = {
   "Closing its chats and terminals": "Their programs end first",
   "Cleaning up its data": "With the project's own command",
   "Deleting the folder": "The last step",
+  "Taking it back": "The folder, the branch, and what was pushed of it",
 };
 /** The steps that a job is known to take. It may skip one, and removing may have more. */
 export function planned({ kind, existing, local, plain, main, to }, agent) {
@@ -25,7 +26,7 @@ export function timeline(job, agent) {
     did = job.steps ?? [],
     times = job.times ?? [],
     at = plan.indexOf(did.filter(s => plan.includes(s)).at(-1));
-  const later = plan.slice(at + 1),
+  const later = job.cancel ? [] : plan.slice(at + 1),
     running = ["asked", "running"].includes(job.state);
   const all = [
     ...did.map((name, i) => ({

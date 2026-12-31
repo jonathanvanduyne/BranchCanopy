@@ -3,7 +3,7 @@
 import { div } from "gpui-kit";
 import { InputState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, notify, pickFiles, pickFolder, props, readTextFile } from "herdr";
-import { button, closeX, option, tab } from "./button.js";
+import { button, closeX, iconButton, option, tab } from "./button.js";
 import { INK, TINT } from "./colors.js";
 import {
   AGENTS,
@@ -86,6 +86,8 @@ export class Setup {
       });
       field.on("submit", (_e, cx) => save(cx));
     }
+    this.marked = new Set(); // the repositories that you want to take off the list, until you say so
+    this.dropping = []; // those that are being taken off
     if (checking()) return;
     this.custom = !AGENTS[programName(argv()[0])];
     if (this.custom) this.other.set_value(argv().join(" "));
@@ -189,6 +191,7 @@ export class Setup {
         const state = await this.tool(mode, ...args);
         if (mode === "prefer" && !this.queue.some(q => q[2] === args[0])) delete this.preferred[args[0]];
         await this.reread();
+        if (mode === "drop" && this.state) this.take({ ...this.state, repos: this.state.repos.filter(r => !args.includes(r.path)) });
         if (state) this.take(state);
         if (["leave", "add", "drop"].includes(mode)) lookAgain(); // Esc closes the dialog without `close`
         if (mode === "open")
@@ -200,11 +203,13 @@ export class Setup {
           this.text = null;
         } // the next look shows what the file still says
       } finally {
+        if (mode === "drop") this.dropping = [];
         const next = this.queue.shift();
         this.busy = null;
         if (next) this.work(cx, next);
         else if (this.closing && !this.error) this.close();
         else this.closing = false;
+        if (mode === "drop" && !next) this.look(cx); // what else depended on them
         cx.notify();
       }
     });
@@ -465,13 +470,12 @@ export class Setup {
       .child(
         button(
           `${id}-leave`,
-          out.yes ?? "Sign out",
+          "Sign out",
           "danger",
           t,
           (_e, cx) => {
             this.leaving = null;
-            if (out.go) out.go(cx);
-            else this.act(cx, `leave ${out.what}`, "leave", out.what);
+            this.act(cx, `leave ${out.what}`, "leave", out.what);
           },
           { size: "compact" },
         ),
@@ -567,7 +571,8 @@ export class Setup {
   }
 
   repos(s, t) {
-    const list = s?.repos ?? (kept.config.get()?.repos ?? []).map(path => ({ path, name: path.split("/").pop() })); // until the first answer: the names, so that nothing jumps
+    const busy = this.busy === "repos" || this.dropping.length > 0,
+      list = s?.repos ?? (kept.config.get()?.repos ?? []).map(path => ({ path, name: path.split("/").pop() })); // until the first answer: the names, so that nothing jumps
     return this.step(
       1,
       this.done.repos,
@@ -578,75 +583,106 @@ export class Setup {
           .gap(4)
           .children(
             list.map(r =>
-              this.leaving === `repo ${r.path}`
-                ? this.confirm(
-                    `drop-${r.path}`,
-                    {
-                      note: `Take ${r.name} off the list? Its cards go away. Nothing on disk changes, and what is on hold comes back when you add it again.`,
-                      yes: "Take it off",
-                      go: cx => this.act(cx, "repos", "drop", r.path),
-                    },
-                    t,
-                  )
-                : h_flex()
-                    .id(`repo-${r.path}`)
-                    .h(32)
-                    .pl(10)
-                    .pr(4)
-                    .gap(8)
-                    .items_center()
-                    .rounded(ROUND.control)
-                    .bg(t.background)
-                    .text_size(TEXT.control)
-                    .child(icon("folder", 14, r.error ? t.negative : setupColor(t)))
-                    .child(div().flex_none().font_medium().child(r.name))
+              h_flex()
+                .id(`repo-${r.path}`)
+                .h(32)
+                .pl(10)
+                .pr(4)
+                .gap(8)
+                .items_center()
+                .rounded(ROUND.control)
+                .bg(t.background)
+                .text_size(TEXT.control)
+                .opacity(this.marked.has(r.path) || this.dropping.includes(r.path) ? 0.5 : 1)
+                .child(icon("folder", 14, r.error ? t.negative : setupColor(t)))
+                .child(div().flex_none().font_medium().child(r.name))
+                .child(
+                  div()
+                    .flex_1()
+                    .min_w(0)
+                    .truncate()
+                    .text_size(TEXT.small)
+                    .text_color(r.error ? t.negative : t.dim)
                     .child(
-                      div()
-                        .flex_1()
-                        .min_w(0)
-                        .truncate()
-                        .text_size(TEXT.small)
-                        .text_color(r.error ? t.negative : t.dim)
-                        .child(
-                          r.error ??
-                            (r.host ? `${HOSTS[r.host]}  ${r.slug}` : !s ? "" : "Its remote isn't on GitHub or Azure DevOps, so no pull requests show"),
-                        ),
-                    )
-                    .child(
-                      closeX(`drop-${r.path}`, 22, "Take it off the list…", t, () => {
-                        this.leaving = `repo ${r.path}`;
-                      }),
+                      (this.dropping.includes(r.path) ? "Taking it off…" : this.marked.has(r.path) ? "To be taken off" : r.error) ??
+                        (r.host ? `${HOSTS[r.host]}  ${r.slug}` : !s ? "" : "Its remote isn't on GitHub or Azure DevOps, so no pull requests show"),
                     ),
+                )
+                .child(
+                  this.dropping.includes(r.path)
+                    ? h_flex()
+                        .w(22)
+                        .justify_center()
+                        .child(icon("spinner", 12, t.dim).spin(900))
+                    : this.marked.has(r.path)
+                      ? iconButton(`keep-${r.path}`, "mods/canopy/back.svg", "Keep it", t, () => this.marked.delete(r.path))
+                      : busy
+                        ? div().w(22)
+                        : closeX(`drop-${r.path}`, 22, "Take it off the list…", t, () => this.marked.add(r.path)),
+                ),
             ),
           ),
       this.found
         ? this.several(t)
-        : this.typing
-          ? h_flex()
-              .gap(8)
-              .items_center()
-              .child(field("repo-path", this.path, this.pathing, t).flex_1())
-              .child(button("repo-typed", "Add", "main", t, (_e, cx) => this.addTyped(cx), { busy: Boolean(this.finding) }))
-              .child(
-                button("repo-pick", "Cancel", "quiet", t, () => {
-                  this.typing = false;
-                  this.error = null;
-                }),
-              )
-          : h_flex()
-              .gap(10)
-              .items_center()
-              .child(
-                button("repo-add", list.length ? "Add another" : "Choose a folder", list.length || !s ? "quiet" : "main", t, (_e, cx) => this.choose(cx), {
-                  mark: "folder-plus",
-                  busy: this.busy === "repos" || Boolean(this.finding),
-                }),
-              )
-              .when(s && !list.length, el =>
-                el.child(div().flex_1().min_w(0).text_size(TEXT.body).text_color(t.dim).child("A repository, or a workspace that holds several")),
-              )
-              .child(button("repo-type", "Type a path", "quiet", t, (_e, cx) => this.type(cx))),
+        : this.marked.size > 0
+          ? this.takeOff(list, t)
+          : this.typing
+            ? h_flex()
+                .gap(8)
+                .items_center()
+                .child(field("repo-path", this.path, this.pathing, t).flex_1())
+                .child(
+                  button("repo-typed", "Add", "main", t, (_e, cx) => this.addTyped(cx), { on: !busy && !this.finding, busy: busy || Boolean(this.finding) }),
+                )
+                .child(
+                  button("repo-pick", "Cancel", "quiet", t, () => {
+                    this.typing = false;
+                    this.error = null;
+                  }),
+                )
+            : h_flex()
+                .gap(10)
+                .items_center()
+                .child(
+                  button("repo-add", list.length ? "Add another" : "Choose a folder", list.length || !s ? "quiet" : "main", t, (_e, cx) => this.choose(cx), {
+                    mark: "folder-plus",
+                    on: !busy && !this.finding,
+                    busy: busy || Boolean(this.finding),
+                  }),
+                )
+                .when(s && !list.length, el =>
+                  el.child(div().flex_1().min_w(0).text_size(TEXT.body).text_color(t.dim).child("A repository, or a workspace that holds several")),
+                )
+                .child(button("repo-type", "Type a path", "quiet", t, (_e, cx) => this.type(cx), { on: !busy && !this.finding })),
     );
+  }
+
+  /** One question for all that are marked, however many. It takes the place of the buttons under the list, as high as they are: so no row moves away from
+   * under the pointer. */
+  takeOff(list, t) {
+    const some = list.filter(r => this.marked.has(r.path)),
+      one = some.length === 1;
+    return h_flex()
+      .id("drop")
+      .gap(8)
+      .items_center()
+      .tooltip("Their cards go away. What is on hold comes back when you add them again.")
+      .child(
+        div()
+          .flex_1()
+          .min_w(0)
+          .truncate()
+          .text_size(TEXT.control)
+          .child(`Take ${one ? some[0].name : `these ${some.length}`} off the list? Nothing on disk changes.`),
+      )
+      .child(button("drop-keep", "Cancel", "quiet", t, () => this.marked.clear()))
+      .child(
+        button("drop-leave", one ? "Take it off" : `Take ${some.length} off`, "danger", t, (_e, cx) => {
+          this.dropping = some.map(r => r.path);
+          this.marked.clear();
+          this.act(cx, "repos", "drop", ...this.dropping);
+        }),
+      );
   }
 
   agent(s, t) {

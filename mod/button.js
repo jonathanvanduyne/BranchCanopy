@@ -96,8 +96,8 @@ export const iconButton = (id, mark, tip, t, fn, { size = 22, color = t.dim, ove
     },
   );
 
-/** Every × looks the same: quiet, and red under the pointer. The icon has no color of its own, so it follows the button's. */
-export const closeX = (id, size, tip, t, fn) =>
+/** Every × looks the same: quiet, and red under the pointer. The icon has no color of its own, so it follows the button's. `always`: it works in a locked window. */
+export const closeX = (id, size, tip, t, fn, always = false) =>
   press(
     reach(
       h_flex()
@@ -123,6 +123,7 @@ export const closeX = (id, size, tip, t, fn) =>
       cx.stop_propagation();
       fn(e, cx);
     },
+    always,
   );
 
 /** A dialog's lesser actions, left of its main one: a single one is a button, more go into a menu. Each is { id, text, fn, danger? }. */

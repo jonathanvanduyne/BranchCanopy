@@ -28,7 +28,7 @@ import {
   worktrees,
 } from "./data.js";
 import { area, field, labeled } from "./field.js";
-import { ask, progress } from "./jobs.js";
+import { ask, cancelX, progress } from "./jobs.js";
 import { atRest } from "./keys.js";
 import { kept } from "./kept.js";
 import { Mine } from "./assigned.js";
@@ -263,6 +263,10 @@ export class New {
       this.job = null;
       this.done = true;
       this.close();
+    } else if (now.state === "cancelled") {
+      this.job = null; // everything is as it was before, with what you typed still here
+      this.handle.focus();
+      cx.notify();
     } else if (now.state === "failed") {
       this.job = null;
       this.error = now.error;
@@ -339,7 +343,7 @@ export class New {
                     .child((this.repo ?? "").split("/").pop()),
                 ],
           )
-          .when(!working, el => el.child(closeX("new-close", 24, "Close", t, () => this.close()))),
+          .children([working ? cancelX(24, t) : closeX("new-close", 24, "Close", t, () => this.close())].filter(Boolean)),
       )
       .when(working, el => el.child(progress(t)))
       .when(!this.branch && !working, el =>

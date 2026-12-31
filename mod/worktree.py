@@ -9,7 +9,10 @@ worktree.py create <config.json> <repo> <branch> {path, error, behind}: the bran
                                                  latest default branch, or at another one with `from:<branch>`, and is
                                                  pushed, unless `local` follows; one that exists gets
                                                  what is new on the remote. `behind` says so when that isn't possible,
-                                                 and `error` why a push failed.
+                                                 and `error` why a push failed. With `id:<id>` it stops when that id is in
+                                                 canopy-data/cancel: then it takes back what it did, and says {cancelled, left}.
+worktree.py undo <config.json> <repo> <branch> <undo>
+                                                 {left}: takes back what a create did, from its answer's `undo`. `left`: what couldn't be
 worktree.py inspect <config.json> <repo> <path>  what removing that worktree would take with it, and `seen`, which stands for that state
 worktree.py remove <config.json> <repo> <path> <seen> <discard 0|1> <drop branch 0|1>
                                                  {branch_deleted, stashed}. Does nothing if the state is no longer the one in `seen`.
@@ -184,8 +187,70 @@ def catch_up(git, path, branch):
     return f"This is your own copy of the branch: {count(theirs)} on the remote {'is' if theirs == 1 else 'are'} missing in it, and {count(mine)} {'is' if mine == 1 else 'are'} only here. Pull under Source Control to bring them together."
 
 
-def create(repo, branch, base_dir, say=lambda step: None, existing=False, local=False, base=None):
-    git = lambda *a, cwd=repo: sh(["git", *a], cwd, 600)
+def create(repo, branch, base_dir, say=lambda step: None, existing=False, local=False, base=None, stop=None):
+    """`stop`: says True once you cancelled it."""
+    did = {}
+    try:
+        made = make(repo, branch, base_dir, say, existing, local, base, stop, did)
+        if stop and stop():
+            raise system.Stopped
+        return {**made, "undo": did}
+    except system.Stopped:
+        return {"cancelled": True, "left": undo(repo, branch, did)}
+
+
+def undo(repo, branch, did):
+    """Takes back what `make` did, and nothing else: a worktree or a branch that was there before stays. Returns what is still there, in words."""
+    git, left = lambda *a, cwd=repo: sh(["git", *a], cwd, 120), []
+    at = lambda ref: git("rev-parse", "-q", "--verify", ref).strip()
+    path, start = did.get("path"), did.get("start")
+    same = lambda a, b: os.path.realpath(a) == os.path.realpath(b)
+    known = lambda: next((w["path"] for w in status.trees_of(repo) if same(w["path"], path)), None)
+    if path and known():
+        try:
+            moved = bool(start) and sh(["git", "rev-parse", "HEAD"], path, 60).strip() != start
+        except (RuntimeError, OSError):
+            moved = False  # it was stopped before it had one
+        if moved:
+            return ["The worktree has commits already, so it stays."]
+    if did.get("push"):
+        # Only the branch that was made here, and only while it is as it was made. No hooks: they may be what took so long.
+        try:
+            there = git("ls-remote", "--heads", "origin", f"refs/heads/{branch}").split("\t")[0].strip()
+            if there == did["push"]:
+                git("push", "--quiet", "--no-verify", f"--force-with-lease=refs/heads/{branch}:{there}", "origin", f":refs/heads/{branch}")
+            elif there:
+                left.append(f"{branch} on the remote has other commits by now, so it stays there.")
+        except (RuntimeError, subprocess.TimeoutExpired):
+            left.append(f"The remote couldn't be asked. {branch} may be there.")
+    if path:
+        try:
+            if known():
+                git("worktree", "remove", "--force", "--force", known())  # twice: one that was stopped halfway is locked
+        except RuntimeError:
+            pass  # what is left goes here
+        if os.path.lexists(path):
+            try:
+                system.delete_rest(path)
+            except OSError:
+                pass
+        if os.path.lexists(path):
+            left.append(f"A program still uses the folder {path}. Delete it once that is closed.")
+        git("worktree", "prune")
+    if did.get("branch") and has(repo, f"refs/heads/{branch}"):
+        try:
+            if at(f"refs/heads/{branch}") != start:
+                raise RuntimeError
+            git("branch", "--quiet", "-D", branch)
+        except RuntimeError:
+            left.append(f"The local branch {branch} is still there.")
+    return left
+
+
+def make(repo, branch, base_dir, say, existing, local, base, stop, did):
+    """`did` gets what this changes, before it does: see `undo`."""
+    git = lambda *a, cwd=repo: sh(["git", *a], cwd, 600, stop)
+    commit = lambda ref: sh(["git", "rev-parse", f"{ref}^{{commit}}"], repo, 60).strip()
     if system.run(["git", "check-ref-format", "--branch", branch]).returncode or branch.startswith("-"):
         raise RuntimeError(f"“{branch}” can't be a branch name")
     trees = status.trees_of(repo)
@@ -199,10 +264,12 @@ def create(repo, branch, base_dir, say=lambda step: None, existing=False, local=
     if there:
         pass
     elif has(repo, f"refs/heads/{branch}"):
+        did["path"] = path
         git("worktree", "add", path, branch)
         if has(repo, remote):
             behind = catch_up(git, path, branch)
     elif has(repo, remote):
+        did.update(path=path, branch=True, start=commit(remote))
         git("worktree", "add", "--track", "-b", branch, path, f"origin/{branch}")
     elif existing:  # a pull request's branch: never make up an empty one with its name
         raise RuntimeError(f"The remote has no branch “{branch}” in this repository. It may be merged, or in a fork.")
@@ -211,6 +278,7 @@ def create(repo, branch, base_dir, say=lambda step: None, existing=False, local=
         start = next((ref for ref in (f"refs/remotes/origin/{base}", f"refs/heads/{base}") if has(repo, ref)), None) if base else home
         if not start:
             raise RuntimeError(f"There is no branch “{base}” to start from anymore")
+        did.update(path=path, branch=True, start=commit(start))
         git("worktree", "add", "--no-track", "-b", branch, path, start)
         if base and f"origin/{base}" != home:
             git("config", f"branch.{branch}.{BASE}", base)
@@ -218,9 +286,11 @@ def create(repo, branch, base_dir, say=lambda step: None, existing=False, local=
     if has(repo, remote) or local:
         return {"path": path, "error": None, "behind": behind}
     say("Pushing the branch")
-    error = None
+    error, did["push"] = None, commit(f"refs/heads/{branch}")
     try:
         git("push", "--quiet", "-u", "origin", f"refs/heads/{branch}:refs/heads/{branch}", cwd=path)
+    except system.Stopped:
+        raise
     except Exception as e:
         error = str(e)
     return {"path": path, "error": error, "behind": None}
@@ -357,8 +427,17 @@ def main():
         elif mode == "create":
             steps = Path(config).parent / "canopy-data" / "step"  # what the window shows meanwhile
             steps.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            wanted, asked = next((a.partition(":")[2] for a in args[2:] if a.startswith("id:")), None), steps.parent / "cancel"
+
+            def stop():
+                try:
+                    return asked.read_text(encoding="utf-8").strip() == wanted
+                except (OSError, ValueError):
+                    return False
             out = create(args[0], args[1], root(), lambda step: steps.write_text(step, encoding="utf-8"), "existing" in args[2:], "local" in args[2:],
-                         next((a.partition(":")[2] for a in args[2:] if a.startswith("from:")), None))
+                         next((a.partition(":")[2] for a in args[2:] if a.startswith("from:")), None), stop if wanted else None)
+        elif mode == "undo":
+            out = {"left": undo(args[0], args[1], json.loads(args[2]))}
         elif mode == "bases":
             out = bases(args[0])
         elif mode == "inspect":

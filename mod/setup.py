@@ -587,17 +587,21 @@ def main():
     if mode == "prefer":  # nothing about the sign-ins changes, so it doesn't wait for them
         edit(path, lambda cfg: change(cfg, args[0], json.loads(args[1])))
         return print("null")
+    if mode == "drop":  # one or more of them. The window takes them off its list itself, so this doesn't look at the sign-ins either
+        gone = {os.path.realpath(p) for p in args}
+
+        def without(cfg):
+            for p in args:
+                cfg = without_site(cfg, p)
+            return {**cfg, "repos": [p for p in cfg.get("repos") or [] if os.path.realpath(os.path.expanduser(p)) not in gone]}
+        edit(path, without)
+        return print("null")
     if mode == "find":
         return print(json.dumps(find(settings.config(path), args[0])))
     if mode == "open":
         open_terminal(path, state_dir, args[0])
     elif mode == "add":
         edit(path, lambda cfg: add(cfg, args))
-    elif mode == "drop":
-        def without(cfg):
-            cfg = without_site(cfg, args[0])
-            return {**cfg, "repos": [p for p in cfg.get("repos") or [] if os.path.realpath(os.path.expanduser(p)) != os.path.realpath(args[0])]}
-        edit(path, without)
     elif mode == "set":
         def changed(cfg):
             new = change(json.loads(json.dumps(cfg)), args[0], json.loads(args[1]))  # a copy: the old site is still needed
