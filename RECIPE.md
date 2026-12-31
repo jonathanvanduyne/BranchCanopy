@@ -21,7 +21,7 @@ Top to bottom, in the theme BranchCanopy (background `#282C34`, chrome `#21252B`
    - `From main` with `+ New Worktree` in green (`#43D08A`). The cards made from that branch follow between two green brackets, like a block of code.
    - The cards, 32 px high, 210 to 440 px wide, corners of 10 px: the branch's name on a tint of the worktree's color, three dots for the menu, the ends of its sticky notes, and `±6` for uncommitted files. The selected one has an outline of 2 px in its color and a `×`. The others show the `×` only under the mouse, so that names get the room.
    - One label on a card says what is going on: `Your turn` in green, `3 new` in blue for commits since your review, `Merged` or `Closed`.
-   - The order never jumps: yours by age, then teammates', then merged ones. Cards that don't fit are behind a button, `2 more`, which is red while one of them needs you.
+   - The order never jumps: yours by ticket number, then teammates', then merged ones. Cards that don't fit are behind a button, `2 more`, which is red while one of them needs you.
    - A teammate's work is silver, with an eye and the author's name. An open pull request of yours without a worktree is a dashed card with a plus.
    - At the right: `Reviews`, `On hold` in yellow (`#F5D76E`) and a gear.
 2. **Three islands**, 10 px apart, corners of 10 px, framed in the selected worktree's color.
