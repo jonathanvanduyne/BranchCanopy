@@ -2,8 +2,8 @@
 // what is going on is shared as `kept.job`, and every dialog and card only shows that.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { closeOverlay, notify, panes, props, readTextFile, run, spaces, terminals } from "herdr";
-import { button } from "./button.js";
+import { closeOverlay, notify, panes, props, readTextFile, run, spaces, terminals, writeTextFile } from "herdr";
+import { button, closeX } from "./button.js";
 import { dot } from "./chip.js";
 import { endPrograms, terminalsOf } from "./close.js";
 import {
@@ -11,6 +11,7 @@ import {
   agentName,
   argv,
   busy,
+  cancelJob,
   chatToOpen,
   colorOf,
   forgetColor,
@@ -27,6 +28,7 @@ import {
   startOpening,
   tool,
   unsafe,
+  unsent,
   waitsForYou,
   warnUnsafe,
   worktrees,
@@ -43,6 +45,16 @@ export const ask = (...args) => tool("worktree.py", args, 600000, { config: true
 
 /** The spaces that were made in a worktree. One that only walked into it is somebody else's. */
 export const madeIn = (path, all = worktrees()) => spaces().filter(s => !s.machine && holding(s.folder, all)?.path === path);
+
+/** The × of a worktree that is being made. */
+export const cancelX = (size, t) =>
+  job()?.kind === "create" && !job().cancel ? closeX("job-cancel", size, "Cancel, and take back what was made so far", t, cancelJob, true) : null;
+
+const CANCELLED = Symbol("cancelled");
+/** Stops a job here if you cancelled it. */
+const goesOn = () => {
+  if (job()?.cancel) throw CANCELLED;
+};
 
 export class Jobs {
   constructor(reread) {
@@ -80,7 +92,7 @@ export class Jobs {
     cx.spawn(async cx => {
       try {
         await this[j.kind](j, cx);
-        kept.job.set(null);
+        if (job()?.state !== "cancelled") kept.job.set(null); // else its dialog goes back to how it was before
       } catch (e) {
         this.fail(job() ?? j, String(e.message ?? e), e.made, e.full);
       }
@@ -107,7 +119,9 @@ export class Jobs {
     const file = `${DATA()}/step`,
       before = await readTextFile(file).catch(() => null);
     let over = false,
-      moved = false;
+      moved = false,
+      told = false;
+    const was = { space: spaces().find(s => s.active)?.id, words: unsent("new") };
     this.say("Getting the latest");
     const work = ask(
       "create",
@@ -116,17 +130,36 @@ export class Jobs {
       ...(j.existing ? ["existing"] : []),
       ...(j.local ? ["local"] : []),
       ...(j.base ? [`from:${j.base}`] : []),
+      `id:${j.id}`,
     ).finally(() => {
       over = true;
     });
     work.catch(() => null);
     while (!over) {
       await cx.sleep(200);
+      if (job()?.cancel) {
+        if (!told && !over) await writeTextFile(`${DATA()}/cancel`, j.id); // worktree.py looks for it, and takes everything back itself
+        told = true;
+        this.say("Taking it back");
+        continue;
+      }
       const step = await readTextFile(file).catch(() => null);
       moved ||= step !== before || step === "Getting the latest"; // what the last run left there says nothing
       if (moved && !over) this.say(step);
     }
     const made = await work;
+    if (made.cancelled) return this.cancelled(j, made.left);
+    try {
+      goesOn();
+      await this.made(j, made, cx);
+      goesOn();
+    } catch (e) {
+      if (e !== CANCELLED) throw e;
+      await this.unmake(j, made, was, cx);
+    }
+  }
+  /** It is there: from here on it only has to be opened. */
+  async made(j, made, cx) {
     keepWords(made.path, j.words); // null for one with a ticket: another worktree may have had this folder before
     if (!j.existing) keepUnsent("new", null); // what you wrote for it is used, also when its dialog is gone by now
     if (made.error) {
@@ -135,6 +168,23 @@ export class Jobs {
     }
     if (made.behind) notify({ title: `${j.branch} isn't up to date`, body: made.behind, level: "warning", timeout: 20000 });
     await this.open({ ...j, path: made.path }, cx);
+  }
+
+  /** Takes back a worktree that was made and maybe opened already, when you cancel it at the end. */
+  async unmake(j, made, was, cx) {
+    this.say("Taking it back");
+    await this.closeSpaces(made.path, cx);
+    const { left } = await ask("undo", j.repo, j.branch, JSON.stringify(made.undo));
+    if (made.undo.path && !left.length) forgetColor(made.path);
+    if (!made.undo.path) left.push("The worktree was there before, so it stays.");
+    if (!j.existing) keepUnsent("new", was.words);
+    await this.reread(cx);
+    if (spaces().some(s => s.id === was.space)) run("space.select", { id: was.space });
+    this.cancelled(j, left);
+  }
+  cancelled({ argv: _prompt, ...j }, left) {
+    kept.job.set({ ...j, state: "cancelled" });
+    if (left.length) notify({ title: `${j.branch} is cancelled`, body: left.join(" "), level: "warning", timeout: 20000 });
   }
 
   /** Over when the files are listed. The AI tool may still be starting in its terminal then, but everything else can be used, so it isn't waited for. */
@@ -152,6 +202,7 @@ export class Jobs {
       warnUnsafe(w);
     } else run("space.new", { name: j.name, folder: j.path, ...(waits ? {} : { argv: j.argv }), focus: true });
     for (const until = Date.now() + 20000; Date.now() < until; await cx.sleep(150)) {
+      goesOn();
       const space = spaceOf(w),
         tabs = new Set(space?.tabs.map(t => t.id)),
         own = panes().filter(p => tabs.has(p.tab) && p.terminal);
@@ -187,18 +238,7 @@ export class Jobs {
       this.say("Stopping its app");
       left = (await stopStack({ path: j.path })) === false;
     }
-    const open = madeIn(j.path);
-    if (open.length) {
-      this.say("Closing its chats and terminals");
-      const tabs = open.flatMap(s => s.tabs),
-        theirs = new Set(terminalsOf(tabs).map(p => p.terminal));
-      await endPrograms(tabs);
-      for (const s of open) run("space.close", { id: s.id, confirmed: true });
-      for (const until = Date.now() + 8000; madeIn(j.path).length && Date.now() < until;) await cx.sleep(100);
-      if (madeIn(j.path).length) throw new Error("Its terminals didn't close, so nothing was removed");
-      // The space goes first, its programs a moment later. Windows deletes no folder that one of them is still in.
-      for (const until = Date.now() + 8000; terminals().some(x => x.state === "live" && theirs.has(x.address)) && Date.now() < until;) await cx.sleep(50);
-    }
+    await this.closeSpaces(j.path, cx, "Closing its chats and terminals");
     if (cleanup) {
       this.say("Cleaning up its data");
       await cleanStack({ path: j.path });
@@ -219,6 +259,21 @@ export class Jobs {
         .filter(Boolean)
         .join(" "),
     });
+  }
+  /** Ends what runs in a worktree, and closes its spaces. */
+  async closeSpaces(path, cx, step = null) {
+    const open = madeIn(path);
+    if (open.length) {
+      this.say(step);
+      const tabs = open.flatMap(s => s.tabs),
+        theirs = new Set(terminalsOf(tabs).map(p => p.terminal));
+      await endPrograms(tabs);
+      for (const s of open) run("space.close", { id: s.id, confirmed: true });
+      for (const until = Date.now() + 8000; madeIn(path).length && Date.now() < until;) await cx.sleep(100);
+      if (madeIn(path).length) throw new Error("Its terminals didn't close, so nothing was removed");
+      // The space goes first, its programs a moment later. Windows deletes no folder that one of them is still in.
+      for (const until = Date.now() + 8000; terminals().some(x => x.state === "live" && theirs.has(x.address)) && Date.now() < until;) await cx.sleep(50);
+    }
   }
 }
 
@@ -248,7 +303,7 @@ export class Progress {
     this.handle.focus();
     this.id = job()?.id;
     cx.timer.every(150, () => {
-      if (job()?.id !== this.id) this.close();
+      if (job()?.id !== this.id || job().state === "cancelled") this.close();
     });
   }
   close() {
@@ -280,10 +335,12 @@ export class Progress {
           .child(dot(w ? colorOf(w) : t.accent))
           .child(
             div()
+              .flex_1()
               .text_size(TEXT.title)
               .font_semibold()
               .child(failed ? "That didn't work" : ({ create: "New worktree", remove: "Removing worktree" }[j?.kind] ?? "Opening worktree")),
-          ),
+          )
+          .children([busy() && cancelX(24, t)].filter(Boolean)),
       )
       .child(failed ? wrong(j.error ?? "", t) : progress(t))
       .when(failed, el =>

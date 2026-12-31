@@ -64,7 +64,7 @@ Your repositories, worktrees and branches stay as they are, and so does Herdr. T
 
 BranchCanopy opens and asks for four things:
 
-1. **Repositories.** Choose the folder you cloned one into. If it holds several, tick the ones you want. `Type a path` takes it by hand. Each keeps its own card and its own remote. Submodules are left out.
+1. **Repositories.** Choose the folder you cloned one into. If it holds several, tick the ones you want. `Type a path` takes it by hand. The `×` beside one marks it to be taken off the list, so that several go at once. Each keeps its own card and its own remote. Submodules are left out.
 2. **AI tool.** Pick one. If it isn't installed or signed in, a button does that.
 3. **Code host.** Found from your repositories. `Sign in` opens your browser. `Not now` in the guide lets you begin without pull requests.
 4. **Tickets.** Pick where yours are, or go without. GitHub Issues uses the sign-in from step 3. Azure DevOps reads the work items of the repository's own project; if yours are in another one, paste that project's address.
@@ -221,6 +221,8 @@ Choose `Write a sticky note` in the menu on a card, and the drawer comes down. P
 ### Worktrees from tickets
 
 `+ New Worktree` takes a link, a key or number, or the ticket's text. Without a ticket, what you write shows where the ticket would be, and becomes the title of the pull request. A ticket that has a worktree already leads there. The branch starts from the latest default branch and is named like `ABC-123-three-telling-words`, or `123-three-telling-words` for an issue. Under *Starts from* you can choose another branch, for a release or for work that builds on work: its pull request goes there too, and *Update* merges that one in. Once that branch is merged and deleted, the default branch takes its place.
+
+Does it take too long? The `×` cancels it at any step. The folder, the branch and what was pushed of it are taken back, and what you typed is still there. A branch or a worktree that was there before stays.
 
 A ticket belongs to a worktree by its branch name: the key for Jira, the number at the start for GitHub Issues and Azure DevOps.
 

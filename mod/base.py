@@ -6,8 +6,9 @@ from pathlib import Path
 import system
 
 
-def sh(args, cwd=None, timeout=45, **more):
-    r = system.run(args, cwd=cwd, timeout=timeout, **more)
+def sh(args, cwd=None, timeout=45, stop=None, **more):
+    """What a command prints, or its error. `stop`: ends it, and raises Stopped, as soon as that says True."""
+    r = system.run_until(args, stop, cwd, timeout) if stop else system.run(args, cwd=cwd, timeout=timeout, **more)
     if r.returncode:
         said = (r.stderr or r.stdout).strip().split("\n")
         raise RuntimeError(next((l for l in said if l.startswith(("fatal:", "error:"))), said[0]) or f"{args[0]} failed")  # git may first say what it is doing
