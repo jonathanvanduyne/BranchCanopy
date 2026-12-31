@@ -170,6 +170,7 @@ test("what you wrote stays with the worktree when there is no ticket, until it i
     n = part({ part: "new", repo: "/shop" });
   n.name.set_value("otters");
   n.paste.set_value("Softer beds for the otters");
+  n.found = { key: null, title: "Softer beds for the otters", branch: "softer-beds" };
   click(n, "new-create");
   assert.equal(kept.job.get().words, "Softer beds for the otters");
   keepWords(A.path, kept.job.get().words);

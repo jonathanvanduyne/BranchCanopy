@@ -223,7 +223,7 @@ export class New {
       existing: Boolean(this.branch),
       local: !prefers("push_new"),
       base: this.based?.chosen ?? null,
-      words: this.found?.key ? null : this.paste.value().trim() || null,
+      words: this.found?.title && !this.found.key ? this.paste.value().trim() || null : null, // a link alone says nothing
       plain: this.theirs,
       repo: this.repo,
       branch,
