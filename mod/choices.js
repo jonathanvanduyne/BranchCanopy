@@ -12,7 +12,7 @@ const KEYS = { pull: 2, stack: 3, tests: 4, notes: 5, hold: 6, remove: 7 };
  * checkouts where something does, [{path, title, doing}]. A row with `other` shows the menu of that one.
  *  `notes`: the first line of each sticky note, or null when you don't use them.
  *  `ended`: its pull request that is over, `canOpen`: could it get one.
- *  `stack`: [words, tone] of its dev stack, or null when it can't have one. `stoppable`: does it run, and isn't it stopping already. `tickets`: [[key, ticket
+ *  `stack`: [words, tone] of its dev stack, or null when it can't have one. `stoppable`: does it run, and isn't it stopping already. `starting`: is it on its way. `tickets`: [[key, ticket
  * or null]]. */
 export function choices({
   home = false,
@@ -25,6 +25,7 @@ export function choices({
   canOpen = false,
   stack,
   stoppable = false,
+  starting = false,
   tests,
   stamp,
   notes = null,
@@ -42,7 +43,7 @@ export function choices({
         id: `ticket-${key}`,
         icon: "mods/canopy/external.svg",
         tone: null,
-        title: `Open ${ticketName(key)} in ${tracker}`,
+        title: `Open ${ticketName(key)} ${tracker === "GitHub" ? "on" : "in"} ${tracker}`,
         about: [k?.status, k?.summary].filter(Boolean).join("  ·  ") || "The ticket this branch is for",
         url: ticketUrl(key),
       });
@@ -71,10 +72,10 @@ export function choices({
       id: "stack",
       icon: "server",
       tone: stack[1] === "neutral" ? null : stack[1],
-      title: stack[1] === "positive" ? "Your app is running" : "Run the app here",
+      title: stack[1] === "positive" ? "Your app is running" : starting ? "Your app is starting" : "Run the app here",
       about: stack[1] === "positive" ? "Open it or start it again" : stack[0],
       stop: stoppable,
-      go: stack[1] !== "positive",
+      go: stack[1] !== "positive" && !starting,
     });
   if (has("tests")) {
     const [words, tone] = testState(tests, stamp);

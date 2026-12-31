@@ -509,7 +509,7 @@ export class Status {
   /** Has it no commit yet that its base doesn't have? Then there is nothing to open a pull request with. */
   bare(w) {
     const now = kept.git.get();
-    return now?.root === w.path && now.own === 0;
+    return now?.root !== w.path || now.own === 0; // while it isn't known yet, nothing is offered that may go away again
   }
   /** What you wrote that it is for, where a ticket would be. */
   words(words, t) {

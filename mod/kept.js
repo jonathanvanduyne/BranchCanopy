@@ -86,7 +86,7 @@ export const kept = {
   setup: part("setup", ["setup.js", "viewer.js"]),
   /** True when you didn't want to sign in to the code host */
   skipped: part("skipped", ["data.js"]),
-  /** { space, at }: where the AI tool was started, until it shows */
+  /** { space, tab, at }: where the AI tool was started, until it shows */
   starting: part("starting", ["jobs.js"]),
   /** Palettes that you gave a name */
   palettes: part("palettes", ["setup.js"]),

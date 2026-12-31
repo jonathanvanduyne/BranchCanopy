@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { TINT } from "./colors.js";
 import { button } from "./button.js";
-import { icon, openSetup } from "./data.js";
+import { icon, job, openSetup } from "./data.js";
 import { legible } from "./palette.js";
 import { ICON, ROUND, SPACE, TEXT } from "./sizes.js";
 
@@ -77,5 +77,10 @@ export const locked = t =>
             .text_color(legible(t.warning, t, t.warning + TINT.soft))
             .child("The window is locked"),
         )
-        .child(div().text_size(TEXT.body).text_color(t.foreground).child("It unlocks by itself as soon as this is done")),
+        .child(
+          div()
+            .text_size(TEXT.body)
+            .text_color(t.foreground)
+            .child(`It unlocks by itself as soon as this is done${job()?.kind === "create" && !job().cancel ? ". The × at the top cancels it" : ""}`),
+        ),
     );
