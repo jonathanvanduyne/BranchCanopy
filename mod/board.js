@@ -53,6 +53,8 @@ export function placed(tables, links) {
   return { at, lines, left: links.length ? links.length * DIAGRAM.lane + 14 : 0, height: Math.max(0, y - DIAGRAM.apart) };
 }
 
+const FEW = 4; // of what changed without being planned, before the rest folds
+
 export class Board {
   init(_props, cx) {
     this.folded = new Set();
@@ -84,6 +86,25 @@ export class Board {
     ];
   }
 
+  /** How far it is, at a glance: a piece for each step. */
+  progress(steps, t) {
+    return h_flex()
+      .id("board-progress")
+      .flex_none()
+      .px(SPACE.button)
+      .pt(SPACE.roomy)
+      .gap(3)
+      .tooltip(`${steps.filter(s => s.state === "done").length} of ${many(steps.length, "step")} done`)
+      .children(
+        steps.map(s =>
+          div()
+            .flex_1()
+            .h(4)
+            .rounded(circle(4))
+            .bg(s.state === "done" ? t.positive : s.state === "doing" ? t.accent : t.input),
+        ),
+      );
+  }
   step(s, i, t) {
     const done = s.state === "done",
       doing = s.state === "doing",
@@ -117,35 +138,33 @@ export class Board {
   /** `f`: a file of the plan, with `done`. */
   file(f, w, t) {
     const color = legible(t[ROLE[f.change]], t),
-      name = f.path.split("/").pop();
+      name = f.path.split("/").pop(),
+      about = [f.from && `was ${f.from.split("/").pop()}`, f.why].filter(Boolean).join(", "),
+      whole = `${WORD[f.change]}: ${f.path}${f.from ? `\nIt was ${f.from}` : ""}${f.why ? `\n${f.why}` : ""}`;
     const row = h_flex()
       .id(`board-file-${f.path}`)
       .px(SPACE.close)
       .py(SPACE.hair)
       .gap(SPACE.normal)
-      .items_start()
+      .items_center()
       .rounded(ROUND.item)
       .child(div().flex_none().w(10).font_family(mono()).text_size(TEXT.control).text_color(color).child(signOf(f.change)))
       .child(
-        v_flex()
-          .flex_1()
-          .min_w(0)
-          .child(
-            div()
-              .truncate()
-              .text_size(TEXT.control)
-              .text_color(color)
-              .when(f.change === "remove", el => el.line_through())
-              .child(name),
-          )
-          .children(f.from ? [line(`was ${f.from}`, t, t.dim).text_size(TEXT.small)] : [])
-          .children(f.why ? [line(f.why, t, t.dim).text_size(TEXT.small)] : []),
+        div()
+          .flex_none()
+          .max_w("60%")
+          .truncate()
+          .text_size(TEXT.control)
+          .text_color(color)
+          .when(f.change === "remove", el => el.line_through())
+          .child(name),
       )
+      .child(div().flex_1().min_w(0).truncate().text_size(TEXT.small).text_color(t.dim).child(about))
       .children(f.done ? [icon("check", ICON.small, t.positive)] : []);
     const gone = f.change === "remove" ? f.done : (f.change === "add" || f.change === "rename") && !f.done;
     return gone
-      ? row.tooltip(`${WORD[f.change]}: ${f.path}\n${f.change === "remove" ? "Deleted" : "Not there yet"}`)
-      : press(row.hover(s => s.bg(t.hover)).tooltip(`${WORD[f.change]}: ${f.path}\n${f.done ? "Done. Click to see it" : "Click to open it"}`), () =>
+      ? row.tooltip(`${whole}\n${f.change === "remove" ? "Deleted" : "Not there yet"}`)
+      : press(row.hover(s => s.bg(t.hover)).tooltip(`${whole}\n${f.done ? "Done. Click to see it" : "Click to open it"}`), () =>
           openFile(w.path, f.path, f.done ? "branch" : "file"),
         );
   }
@@ -160,8 +179,10 @@ export class Board {
 
   /** What changed without being in the plan. */
   extra(files, w, t) {
-    return [
-      ...files.slice(0, 20).map(f =>
+    const shown = files.slice(0, this.allExtra ? 200 : FEW),
+      more = files.length - shown.length;
+    const rows = [
+      ...shown.map(f =>
         press(
           h_flex()
             .id(`board-extra-${f.path}`)
@@ -173,11 +194,28 @@ export class Board {
             .hover(s => s.bg(t.hover))
             .tooltip(`${STATUS[f.status] ?? "Changed"}, and not in the plan\nClick to see it`)
             .child(div().flex_none().w(10).font_family(mono()).text_size(TEXT.control).text_color(t.warning).child("!"))
-            .child(div().flex_1().min_w(0).truncate().text_size(TEXT.control).text_color(t.foreground).child(f.path)),
+            .child(div().flex_none().max_w("60%").truncate().text_size(TEXT.control).text_color(t.foreground).child(f.path.split("/").pop()))
+            .child(div().flex_1().min_w(0).truncate().text_size(TEXT.small).text_color(t.dim).child(f.path.split("/").slice(0, -1).join("/"))),
           () => openFile(w.path, f.path, "branch"),
         ),
       ),
-      ...(files.length > 20 ? [line(`and ${many(files.length - 20, "more file")}`, t, t.dim)] : []),
+      ...(more > 0
+        ? [
+            press(
+              line(`And ${many(more, "more file")}`, t, t.dim)
+                .id("board-more")
+                .px(SPACE.close)
+                .hover(s => s.text_color(t.foreground)),
+              (_e, cx) => {
+                this.allExtra = true;
+                cx.notify();
+              },
+            ),
+          ]
+        : []),
+    ];
+    return [
+      v_flex().flex_none().children(rows),
       h_flex().child(
         button(
           "board-why",
@@ -366,6 +404,7 @@ export class Board {
               )
               .child(iconButton("board-close", "x", "Close the board", t, () => showBoard(false))),
           )
+          .children(plan?.steps.length ? [this.progress(plan.steps, t)] : [])
           .child(
             plan
               ? v_flex()
@@ -376,6 +415,7 @@ export class Board {
                   .p(SPACE.button)
                   .gap(SPACE.page)
                   .children(plan.guessed ? [line(`Read from the plan in the chat. ${agentName()} can write a better one here`, t, t.dim)] : [])
+                  .children(this.section("questions", "Still open", t, plan.questions.map(words => line(words, t)))) // first: it waits for you
                   .children(
                     this.section(
                       "steps",
@@ -387,7 +427,7 @@ export class Board {
                   .children(this.section("files", `Files${ready ? `, ${ready} of ${files.length} done` : ""}`, t, this.files(files, w, t)))
                   .children(extra.length && plan.files.length ? this.section("extra", "Changed, but not planned", t, this.extra(extra, w, t)) : [])
                   .children(plan.tables.length ? this.section("tables", "Tables", t, [this.diagram(plan, t)]) : [])
-                  .children(["questions", "decisions", "risks"].flatMap(key => this.section(key, { questions: "Still open", decisions: "Decided", risks: "What could go wrong" }[key], t, plan[key].map(words => line(words, t))))) // prettier-ignore
+                  .children(["decisions", "risks"].flatMap(key => this.section(key, { decisions: "Decided", risks: "What could go wrong" }[key], t, plan[key].map(words => line(words, t))))) // prettier-ignore
               : this.empty(w, t),
           ),
       );
