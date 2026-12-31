@@ -4,14 +4,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { state, themeFrom } from "../design/draw.mjs";
-import { endOf, newOf, ordered } from "../mod/order.js";
-const { endedOf, inOrder, nameOf, ownerOf, unsure, waitsForYou } = await import("../mod/data.js"),
-  { Strip } = await import("../mod/strip.js"),
-  { openIn } = await import("../mod/todo.js");
+import { endOf, newOf, ordered } from "../mods/canopy/order.js";
+const { endedOf, inOrder, nameOf, ownerOf, unsure, waitsForYou } = await import("../mods/canopy/data.js"),
+  { Strip } = await import("../mods/canopy/strip.js"),
+  { openIn } = await import("../mods/canopy/todo.js");
 
 const tree = (name, more = {}) => ({ path: `/w/${name}`, branch: name, head: name, tickets: [], dirty: 0, repo: "/shop", ...more });
 function set(trees, remote = {}) {
-  state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
+  state.theme = themeFrom(JSON.parse(readFileSync(new URL("../mods/canopy/theme.json", import.meta.url), "utf8")));
   state.shared = new Map(
     Object.entries({
       "canopy.config": { repos: ["/shop"] },

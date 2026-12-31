@@ -27,11 +27,11 @@ class Install(unittest.TestCase):
         (self.app / "canopy.json").write_text('{"repos": ["mine"]}')
         mod = install.install(self.app)
         first = {f.name: f.stat().st_mtime_ns for f in mod.iterdir()}
-        self.assertLessEqual({f.name for f in (HERE / "mod").iterdir() if f.is_file() and f.suffix != ".ts"}, set(first))
+        self.assertLessEqual({f.name for f in (HERE / "mods" / "canopy").iterdir() if f.is_file() and f.suffix != ".ts"}, set(first))
         (mod / "main.js").write_text("old")
         with mock.patch("sys.stdout", io.StringIO()):
             install.install(self.app)
-        self.assertEqual((mod / "main.js").read_bytes(), (HERE / "mod" / "main.js").read_bytes())
+        self.assertEqual((mod / "main.js").read_bytes(), (HERE / "mods" / "canopy" / "main.js").read_bytes())
         self.assertEqual([f.read_text() for f in mod.glob("main.js.changed-*")], ["old"])
         self.assertEqual({n for n, at in first.items() if (mod / n).stat().st_mtime_ns != at} - {"main.js", "__pycache__"}, set())
         self.assertEqual((self.app / "canopy.json").read_text(), '{"repos": ["mine"]}')
@@ -74,13 +74,22 @@ class Install(unittest.TestCase):
                 (mod / install.LIST).write_text(list_)
             install.install(self.app)
             self.assertTrue((mod / "old.js").is_file() and (self.app / "mods" / "canopy.json").is_file(), list_)
-            self.assertEqual(self.files(mod)["main.js"], (HERE / "mod" / "main.js").read_bytes())
+            self.assertEqual(self.files(mod)["main.js"], (HERE / "mods" / "canopy" / "main.js").read_bytes())
 
     def test_the_layout_has_its_name_and_picture_in_herdr(self):
         self.app.mkdir()
         install.install(self.app)
         layout = json.loads((self.app / "layouts" / "BranchCanopy.json").read_text(encoding="utf-8"))
-        self.assertEqual((self.app / layout["preview"]).read_bytes(), (HERE / "layout.svg").read_bytes())
+        self.assertEqual((self.app / layout["preview"]).read_bytes(), (HERE / "layouts" / "BranchCanopy.svg").read_bytes())
+
+    def test_the_repository_is_laid_out_as_herdrs_community_page_wants_it(self):
+        """There only layouts/ and mods/ are copied, by hand: herdr.dev/layouts. So whatever the mod needs is in them."""
+        for file in ("RECIPE.md", "preview.png", "layouts/BranchCanopy.json", "layouts/BranchCanopy.svg", "mods/canopy/mod.json", "mods/canopy/runtime.js", "mods/canopy/config.default.json"):
+            self.assertTrue((HERE / file).is_file(), file)
+        self.assertEqual((HERE / "preview.png").read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertIn("](preview.png)", (HERE / "RECIPE.md").read_text(encoding="utf-8"))
+        for file in re.findall(r'file: "(.+?)"', (HERE / "mods" / "canopy" / "colors.js").read_text(encoding="utf-8")):
+            self.assertTrue((HERE / "mods" / "canopy" / file).is_file(), file)
 
     def test_a_theme_of_somebody_elses_stays_as_it_is(self):
         theirs = self.app / "themes" / "proton.json"
@@ -92,15 +101,15 @@ class Install(unittest.TestCase):
     def test_the_layout_the_installer_and_the_window_mean_the_same_theme_file(self):
         self.app.mkdir()
         install.install(self.app)
-        file = f"themes/{json.loads((HERE / 'layout.json').read_text(encoding='utf-8'))['theme']}.json"
-        self.assertEqual((self.app / file).read_bytes(), (HERE / "theme.json").read_bytes())
-        self.assertIn(f"${{appHome()}}/{file}`", (HERE / "mod" / "data.js").read_text(encoding="utf-8"))
+        file = f"themes/{json.loads((HERE / 'layouts' / 'BranchCanopy.json').read_text(encoding='utf-8'))['theme']}.json"
+        self.assertEqual((self.app / file).read_bytes(), (HERE / "mods" / "canopy" / "theme.json").read_bytes())
+        self.assertIn(f"${{appHome()}}/{file}`", (HERE / "mods" / "canopy" / "data.js").read_text(encoding="utf-8"))
 
     def test_an_update_keeps_the_order_and_the_sizes_of_the_islands(self):
         file, ids = self.app / "layouts" / "BranchCanopy.json", lambda node: [c["id"] for c in node["children"]]
         self.assertEqual(install.as_arranged(b"{}", file), b"{}")  # the first time
         file.parent.mkdir(parents=True, exist_ok=True)
-        layout = json.loads((HERE / "layout.json").read_text(encoding="utf-8"))
+        layout = json.loads((HERE / "layouts" / "BranchCanopy.json").read_text(encoding="utf-8"))
         islands = next(c for c in layout["children"] if c["id"] == "islands")
         islands["children"].reverse()
         for side in islands["children"]:
@@ -108,15 +117,15 @@ class Install(unittest.TestCase):
                 side["children"].reverse()
         islands["children"][-1]["size"] = {"weight": 1.5}
         file.write_text(json.dumps(layout), encoding="utf-8")
-        got = json.loads(install.as_arranged((HERE / "layout.json").read_bytes(), file))
+        got = json.loads(install.as_arranged((HERE / "layouts" / "BranchCanopy.json").read_bytes(), file))
         self.assertEqual(got, layout)
         islands["children"] = [c for c in islands["children"] if c["id"] != "seam-columns"]  # as it was before there were these lines
         file.write_text(json.dumps(layout), encoding="utf-8")
-        got = next(c for c in json.loads(install.as_arranged((HERE / "layout.json").read_bytes(), file))["children"] if c["id"] == "islands")
+        got = next(c for c in json.loads(install.as_arranged((HERE / "layouts" / "BranchCanopy.json").read_bytes(), file))["children"] if c["id"] == "islands")
         self.assertEqual(ids(got), ["right-side", "seam-columns", "left-side"])
         for broken in ("[]", "{", '{"id": "root", "children": [3]}', '{"id": "islands", "children": "x"}'):
             file.write_text(broken)
-            self.assertEqual(install.as_arranged((HERE / "layout.json").read_bytes(), file), (HERE / "layout.json").read_bytes(), broken)
+            self.assertEqual(install.as_arranged((HERE / "layouts" / "BranchCanopy.json").read_bytes(), file), (HERE / "layouts" / "BranchCanopy.json").read_bytes(), broken)
 
     def test_a_layout_with_the_old_name_is_renamed_with_your_sizes(self):
         layouts = self.app / "layouts"

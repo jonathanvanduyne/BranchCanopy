@@ -260,7 +260,7 @@ def is_palette(value):
 
 
 def fits(key, value):
-    """Whether a preference (mod/defaults.js) can have this value."""
+    """Whether a preference (mods/canopy/defaults.js) can have this value."""
     if key in SWITCHES:
         return isinstance(value, bool)
     if key == "theme":

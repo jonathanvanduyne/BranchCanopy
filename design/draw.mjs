@@ -3,9 +3,9 @@
 // It is a likeness, not the app: hovering, dragging and typing are Herdr's.
 import { existsSync, readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
-import { over } from "../mod/palette.js";
+import { over } from "../mods/canopy/palette.js";
 
-const mod = new URL("../mod/", import.meta.url),
+const mod = new URL("../mods/canopy/", import.meta.url),
   HERDRS = JSON.parse(readFileSync(new URL("herdr-icons.json", import.meta.url), "utf8")).icons;
 const text = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"),
   px = v => (typeof v === "number" ? `${v}px` : v);
@@ -22,7 +22,7 @@ export const state = (globalThis.__canopy = {
   overlays: [],
   panes: [],
   files: {},
-  layout: JSON.parse(readFileSync(new URL("../layout.json", import.meta.url), "utf8")),
+  layout: JSON.parse(readFileSync(new URL("../layouts/BranchCanopy.json", import.meta.url), "utf8")),
   ran: [],
   told: [],
   clicks: new Map(),

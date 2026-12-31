@@ -1,8 +1,8 @@
 // Run: node --test tests/*.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { choices, hint } from "../mod/choices.js";
-import { CARD_ICONS } from "../mod/defaults.js";
+import { choices, hint } from "../mods/canopy/choices.js";
+import { CARD_ICONS } from "../mods/canopy/defaults.js";
 
 const pr = { number: 7, title: "Sort the list", url: "https://x/7", needs: [], unresolved: [], checks: {}, reviewers: [], threads: {} },
   all = { on: CARD_ICONS, tracker: "Jira", host: "GitHub" };

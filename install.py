@@ -11,7 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 if sys.version_info < (3, 9):
     raise SystemExit("BranchCanopy needs Python 3.9 or later")
-sys.path.insert(0, str(HERE / "mod"))
+sys.path.insert(0, str(HERE / "mods" / "canopy"))
 sys.dont_write_bytecode = True
 import system
 from base import load
@@ -46,7 +46,7 @@ def rename_layout(layouts):
 
 
 def as_arranged(new, file):
-    """The new layout with the islands in the order and of the sizes that you gave them: in the window their order is changed in Herdr's file of the layout (mod/seam.js), and an update would undo it."""
+    """The new layout with the islands in the order and of the sizes that you gave them: in the window their order is changed in Herdr's file of the layout (mods/canopy/seam.js), and an update would undo it."""
     try:
         old = json.loads(file.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -106,16 +106,14 @@ def install(app):
     except RuntimeError as e:
         raise SystemExit(str(e))
     mod = app / "mods" / "canopy"
-    files = {f.name: f.read_bytes() for f in sorted((HERE / "mod").iterdir()) if f.suffix in (".py", ".js", ".json", ".svg")}
+    files = {f.name: f.read_bytes() for f in sorted((HERE / "mods" / "canopy").iterdir()) if f.suffix in (".py", ".js", ".json", ".svg")}
     files["runtime.js"] = f"// Written by install.py: the Python and the shell that run BranchCanopy's helpers.\nexport const PYTHON = {json.dumps(python)}, SH = {json.dumps(sh)};\n".encode()
-    for file in ("theme.json", "theme.light.json", "theme.dark.json"):  # the ones to choose from in the settings
-        files[file] = (HERE / file).read_bytes()
     put_all(mod, files)
-    put(app / "themes" / "branchcanopy.json", (HERE / "theme.json").read_bytes())  # the one that is on: mod/data.js keeps your choice in it
+    put(app / "themes" / "branchcanopy.json", (HERE / "mods" / "canopy" / "theme.json").read_bytes())  # the one that is on: mods/canopy/data.js keeps your choice in it
     rename_layout(app / "layouts")
     shown = app / "layouts" / f"{LAYOUT}.json"
-    put(shown.with_suffix(".svg"), (HERE / "layout.svg").read_bytes())  # the picture first: the layout names it
-    put(shown, as_arranged((HERE / "layout.json").read_bytes(), shown))
+    put(shown.with_suffix(".svg"), (HERE / "layouts" / f"{LAYOUT}.svg").read_bytes())  # the picture first: the layout names it
+    put(shown, as_arranged((HERE / "layouts" / f"{LAYOUT}.json").read_bytes(), shown))
     subprocess.run([python, "-m", "compileall", "-q", str(mod)], stdout=subprocess.DEVNULL)  # else Python would do that anew at every look at your worktrees
     return mod
 

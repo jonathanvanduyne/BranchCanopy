@@ -4,7 +4,7 @@ import test from "node:test";
 import "../design/draw.mjs";
 import { code } from "./code.mjs";
 
-const { kept } = await import("../mod/kept.js"),
+const { kept } = await import("../mods/canopy/kept.js"),
   files = code("kept.js");
 
 test("only kept.js knows the keys of what the parts share", () => {

@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { state } from "../design/draw.mjs";
 
-const { Background } = await import("../mod/background.js"),
-  { kept } = await import("../mod/kept.js");
+const { Background } = await import("../mods/canopy/background.js"),
+  { kept } = await import("../mods/canopy/kept.js");
 const real = Date.now,
   tree = (branch, more) => ({ path: `/w/${branch}`, branch, tickets: [], dirty: 0, stamp: "1", ...more });
 let now, answers, asked;

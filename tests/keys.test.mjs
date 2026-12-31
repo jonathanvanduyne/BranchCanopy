@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 
-const MOD = new URL("../mod/", import.meta.url);
+const MOD = new URL("../mods/canopy/", import.meta.url);
 const files = readdirSync(MOD)
   .filter(f => f.endsWith(".js"))
   .map(f => [f, readFileSync(new URL(f, MOD), "utf8")]);

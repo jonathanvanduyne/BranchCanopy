@@ -2,6 +2,8 @@
 
 **Many branches under one roof.**
 
+![Six worktrees of a made-up zoo on the moon, with the ticket, the chat, the changes and the code of one of them](preview.png)
+
 Software never stops needing things, but one person can only wait on one thing at a time. A review comes back while you are deep in something else, a check fails while you are at lunch, and a finished ticket sits for a day because nobody noticed.
 
 BranchCanopy is for **continuous development**: keep several tickets moving at once, each in a space of its own, and hear about it the moment one of them needs you. No ticket or pull request waits because its author was busy elsewhere.
@@ -367,8 +369,8 @@ How it speaks, what its colors mean and where new code goes is in the [brand gui
 
 Two rules that the tests check:
 
-- **Colors and sizes have names.** The themes' colors are in `theme.json`, `theme.light.json` and `theme.dark.json`, every other one in `mod/colors.js`, and the sizes in `mod/sizes.js`.
-- **What differs between systems is in one place**, `mod/system.py`. Only a few `.js` files may ask which system it is: see `tests/test_guard.py`.
+- **Colors and sizes have names.** The themes' colors are in `mods/canopy/theme.json`, `mods/canopy/theme.light.json` and `mods/canopy/theme.dark.json`, every other one in `mods/canopy/colors.js`, and the sizes in `mods/canopy/sizes.js`.
+- **What differs between systems is in one place**, `mods/canopy/system.py`. Only a few `.js` files may ask which system it is: see `tests/test_guard.py`.
 
 ## License
 

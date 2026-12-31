@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "mod"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "mods" / "canopy"))
 import worktree
 
 CFG = {"ticket": r"\b[A-Z][A-Z0-9]+-\d+", "jira": {"site": "https://x.atlassian.net"}}

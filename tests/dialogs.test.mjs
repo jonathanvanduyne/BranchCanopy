@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
-const { Remove } = await import("../mod/remove.js"),
-  { Menu } = await import("../mod/menu.js"),
-  { Stack, UNCLEAN, stopForSure, stopOf } = await import("../mod/stack.js");
+const { Remove } = await import("../mods/canopy/remove.js"),
+  { Menu } = await import("../mods/canopy/menu.js"),
+  { Stack, UNCLEAN, stopForSure, stopOf } = await import("../mods/canopy/stack.js");
 
 const PATH = "/w/a",
   w = { path: PATH, branch: "a", tickets: [], dirty: 0 };
 function set(more = {}) {
-  state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
+  state.theme = themeFrom(JSON.parse(readFileSync(new URL("../mods/canopy/theme.json", import.meta.url), "utf8")));
   state.shared = new Map(
     Object.entries({
       "canopy.config": { repos: ["/shop"] },

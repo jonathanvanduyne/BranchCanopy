@@ -4,12 +4,12 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
 
-const { Allow, startIn, what } = await import("../mod/allow.js"),
-  { Chat } = await import("../mod/chat.js");
+const { Allow, startIn, what } = await import("../mods/canopy/allow.js"),
+  { Chat } = await import("../mods/canopy/chat.js");
 const theirs = { path: "/w/theirs", repo: "/r", branch: "theirs", tickets: [] },
   own = { ...theirs, path: "/w/own", branch: "own" },
   spec = { space: "s1", folder: theirs.path, name: "Claude", argv: ["claude"] };
-state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
+state.theme = themeFrom(JSON.parse(readFileSync(new URL("../mods/canopy/theme.json", import.meta.url), "utf8")));
 /** The window with a teammate's worktree in it, whose branch brings `files` along. */
 function given(files, mark = "m1") {
   state.shared = new Map(

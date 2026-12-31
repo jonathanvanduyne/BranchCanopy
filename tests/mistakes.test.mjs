@@ -1,7 +1,7 @@
 // Run: node --test tests/*.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { errorPrompt, errorText, gist, withError } from "../mod/mistakes.js";
+import { errorPrompt, errorText, gist, withError } from "../mods/canopy/mistakes.js";
 
 test("the newest error comes first, and the same one again only counts up", () => {
   let list = withError([], { title: "Couldn't push", text: "rejected", path: "/a", branch: "a" }, 1);

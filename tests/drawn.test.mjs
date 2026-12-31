@@ -5,9 +5,9 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { cx, state, themeFrom } from "../design/draw.mjs";
 
-const { default: BranchCanopy } = await import("../mod/main.js"),
-  { THEMES } = await import("../mod/colors.js"),
-  { kept } = await import("../mod/kept.js");
+const { default: BranchCanopy } = await import("../mods/canopy/main.js"),
+  { THEMES } = await import("../mods/canopy/colors.js"),
+  { kept } = await import("../mods/canopy/kept.js");
 const NOW = Date.now(),
   DAY = 86400000,
   MENU = "/w/AB-12-menu",
@@ -69,7 +69,7 @@ function full(theme) {
   state.unfolded = true;
   state.files = {};
   state.exec = null;
-  state.theme = themeFrom(JSON.parse(readFileSync(new URL(`../${THEMES[theme].file}`, import.meta.url), "utf8")));
+  state.theme = themeFrom(JSON.parse(readFileSync(new URL(`../mods/canopy/${THEMES[theme].file}`, import.meta.url), "utf8")));
   kept.config.set({ repos: ["/r"], tickets: "jira", theme, jira: { site: "https://example.atlassian.net" }, editor: "other" });
   kept.local.set({
     repos: [

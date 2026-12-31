@@ -125,7 +125,7 @@ Something moves because you did something, for 90 to 400 ms, and ends where it b
 
 ### Icons
 
-[Lucide](https://lucide.dev), 24 × 24, lines of 2, in one color. Herdr has many already: `icon("plus", …)`. Others are in `mod/` as `.svg`, with `currentColor` and a line that says where they are from; [THIRD-PARTY.md](../THIRD-PARTY.md) has the license. Draw one by hand only where Lucide's would be blurred at its size or has no such shape, like the brackets and the arrows between the islands, and say so in its first line. Use no emoji.
+[Lucide](https://lucide.dev), 24 × 24, lines of 2, in one color. Herdr has many already: `icon("plus", …)`. Others are in `mods/canopy/` as `.svg`, with `currentColor` and a line that says where they are from; [THIRD-PARTY.md](../THIRD-PARTY.md) has the license. Draw one by hand only where Lucide's would be blurred at its size or has no such shape, like the brackets and the arrows between the islands, and say so in its first line. Use no emoji.
 
 ## Before you open a pull request
 

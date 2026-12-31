@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { cx, state, themeFrom } from "../design/draw.mjs";
-const { Viewer } = await import("../mod/viewer.js"),
-  { drafts, openFile, opened } = await import("../mod/data.js");
+const { Viewer } = await import("../mods/canopy/viewer.js"),
+  { drafts, openFile, opened } = await import("../mods/canopy/data.js");
 
 const ROOT = "/shop/a";
 function viewer(mode = "file") {
-  state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
+  state.theme = themeFrom(JSON.parse(readFileSync(new URL("../mods/canopy/theme.json", import.meta.url), "utf8")));
   state.shared = new Map(
     Object.entries({
       "canopy.config": { repos: ["/shop"] },
@@ -48,7 +48,7 @@ test("the × is there for every way to look at a file, and the key closes it too
   for (const mode of ["file", "diff", "history"]) assert.match(viewer(mode).render().html(), /title="Close this file \(Ctrl\+W\)/);
 });
 test("the logo keeps clear of the Mac's window buttons, which aren't there in full screen, and drops its name when it is narrow", async () => {
-  const { Strip } = await import("../mod/strip.js"),
+  const { Strip } = await import("../mods/canopy/strip.js"),
     at = (width, more) => {
       viewer();
       Object.assign(state, { platform: "macos", fullscreen: false }, more);
@@ -75,7 +75,7 @@ test("the logo keeps clear of the Mac's window buttons, which aren't there in fu
   Object.assign(state, { platform: "macos", fullscreen: false });
 });
 test("the dots on a card are an arrow while their menu is open, and dots again however it is closed", async () => {
-  const { Strip } = await import("../mod/strip.js");
+  const { Strip } = await import("../mods/canopy/strip.js");
   viewer();
   const s = new Strip(),
     color = "#44E1F9",
@@ -113,7 +113,7 @@ test("the dots on a card are an arrow while their menu is open, and dots again h
   assert.equal(arrow(), false);
 });
 test("a card shows its sticky notes, and nothing where there are none, also when it is selected", async () => {
-  const { noteTabs, noteRoom } = await import("../mod/notes.js"),
+  const { noteTabs, noteRoom } = await import("../mods/canopy/notes.js"),
     w = { path: ROOT, repo: "/shop", branch: "a" };
   viewer();
   assert.equal(noteTabs(w), null);
@@ -129,7 +129,7 @@ test("a card shows its sticky notes, and nothing where there are none, also when
   assert.equal(noteTabs(w), null);
 });
 test("the menu on a card opens the notes, by its number too", async () => {
-  const { Menu } = await import("../mod/menu.js");
+  const { Menu } = await import("../mods/canopy/menu.js");
   viewer();
   state.shared.set("canopy.local", { repos: [{ path: "/shop", name: "shop", host: "github", worktrees: [{ path: ROOT, branch: "a", tickets: [] }] }] });
   state.props = { path: ROOT, overlay: "1" };

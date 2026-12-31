@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
-import { CODE, THEMES } from "../mod/colors.js";
-import { FILES, LANGUAGES, NAMES, PROGRAMS } from "../mod/languages.js";
-import { colors, editorSyntax, firstLineOf, highlightJob, highlightStep, langOf, lineSpans, renderLine } from "../mod/syntax.js";
+import { CODE, THEMES } from "../mods/canopy/colors.js";
+import { FILES, LANGUAGES, NAMES, PROGRAMS } from "../mods/canopy/languages.js";
+import { colors, editorSyntax, firstLineOf, highlightJob, highlightStep, langOf, lineSpans, renderLine } from "../mods/canopy/syntax.js";
 
 /** What has a kind in a text, as "kind:text", without the signs. */
 const read = (text, lang) => {
@@ -172,9 +172,9 @@ test("a diff keeps what is open in the old file and in the new one apart", () =>
   );
 });
 test("spans are in order, inside their line, and of a kind that has a color, for every language and any text", () => {
-  const texts = readdirSync(new URL("../mod/", import.meta.url))
+  const texts = readdirSync(new URL("../mods/canopy/", import.meta.url))
     .filter(f => /^(status|system)\.py$|^(strip|languages|palette)\.js$|css|json$/.test(f))
-    .map(f => readFileSync(new URL(`../mod/${f}`, import.meta.url), "utf8"));
+    .map(f => readFileSync(new URL(`../mods/canopy/${f}`, import.meta.url), "utf8"));
   const odd = "\"'`/*<<A${#{<script><style>\\\n</script</style>-->\\\"'''\"\"\" ]] `\n{{}}}}}\n\\\n\u00e9\u{1f600}'\t\n";
   for (const lang of Object.keys(LANGUAGES))
     for (const text of [...texts, odd.repeat(3)]) {
@@ -191,7 +191,7 @@ test("spans are in order, inside their line, and of a kind that has a color, for
     }
 });
 test("long files and endless lines stay quick, and the work can be paused", () => {
-  const text = readFileSync(new URL("../mod/strip.js", import.meta.url), "utf8").split("\n"),
+  const text = readFileSync(new URL("../mods/canopy/strip.js", import.meta.url), "utf8").split("\n"),
     rows = Array.from({ length: 6000 }, (_, i) => ({ kind: "+", text: text[i % text.length] }));
   const job = highlightJob(rows, "js");
   assert.equal(highlightStep(job, 0), null);

@@ -3,15 +3,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
-const { Strip, fitting, shares } = await import("../mod/strip.js"),
-  { More } = await import("../mod/more.js"),
-  { theme } = await import("../mod/theme.js"),
-  { nextPage } = await import("../mod/next.js"),
-  { kept } = await import("../mod/kept.js");
+const { Strip, fitting, shares } = await import("../mods/canopy/strip.js"),
+  { More } = await import("../mods/canopy/more.js"),
+  { theme } = await import("../mods/canopy/theme.js"),
+  { nextPage } = await import("../mods/canopy/next.js"),
+  { kept } = await import("../mods/canopy/kept.js");
 
 const names = "abcdefghij".split("");
 function set(more = {}, active = "a") {
-  state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
+  state.theme = themeFrom(JSON.parse(readFileSync(new URL("../mods/canopy/theme.json", import.meta.url), "utf8")));
   state.shared = new Map(
     Object.entries({
       "canopy.config": { repos: ["/shop"] },

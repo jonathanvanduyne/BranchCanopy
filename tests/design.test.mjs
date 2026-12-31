@@ -2,13 +2,13 @@
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
-import { LOGO, ROLES } from "../mod/colors.js";
-import * as sizes from "../mod/sizes.js";
+import { LOGO, ROLES } from "../mods/canopy/colors.js";
+import * as sizes from "../mods/canopy/sizes.js";
 import { contrasts, everything, looks, page } from "../design/components.mjs";
-import { contrast, themeWith } from "../mod/palette.js";
+import { contrast, themeWith } from "../mods/canopy/palette.js";
 import { code, linesOf } from "./code.mjs";
 
-const mod = new URL("../mod/", import.meta.url),
+const mod = new URL("../mods/canopy/", import.meta.url),
   read = file => readFileSync(new URL(file, mod), "utf8").replace(/\r\n/g, "\n");
 const files = code("sizes.js");
 const SHARED = ["button.js", "chip.js", "field.js", "toggle.js", "row.js", "notice.js", "steps.js", "dialog.js"];
@@ -73,7 +73,7 @@ test("every text in the header and in the components can be read where it is", (
   assert.ok(texts > 300);
 });
 test("a colored background of your own leaves everything readable", () => {
-  const file = JSON.parse(read("../theme.json"));
+  const file = JSON.parse(read("theme.json"));
   for (const ground of ["#0B2E13", "#1A1A40", "#40101A", "#3B2F00", "#003B46", null])
     for (const accent of ["#0033CC", "#FFD400", "#E4572E", "#00FF88", "#222222"]) {
       const { colors } = themeWith(file, { accent, ground }),

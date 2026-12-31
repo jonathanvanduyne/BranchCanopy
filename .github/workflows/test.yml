@@ -57,7 +57,7 @@ jobs:
       - name: How the JavaScript is written
         if: runner.os == 'Linux'
         run: |
-          npx --yes prettier@3.10.3 --check "mod/*.js" "tests/*.mjs" "design/*.mjs"
+          npx --yes prettier@3.10.3 --check "mods/canopy/*.js" "tests/*.mjs" "design/*.mjs"
           npx --yes eslint@10.17.0 .
       - name: JavaScript
         run: node --test tests/*.mjs

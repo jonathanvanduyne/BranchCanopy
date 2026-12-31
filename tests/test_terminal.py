@@ -12,7 +12,7 @@ import unittest
 import uuid
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "mod"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "mods" / "canopy"))
 sys.dont_write_bytecode = True
 import stack
 import system

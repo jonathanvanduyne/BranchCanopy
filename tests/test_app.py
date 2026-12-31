@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "mod"))
+sys.path.insert(0, str(Path(__file__).parent.parent / "mods" / "canopy"))
 sys.dont_write_bytecode = True
 import app
 import skills

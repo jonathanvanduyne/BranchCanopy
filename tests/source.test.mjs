@@ -9,12 +9,12 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { cx, state, themeFrom } from "../design/draw.mjs";
 
-const { Repo } = await import("../mod/git.js"),
-  { Source } = await import("../mod/source.js"),
-  { kept } = await import("../mod/kept.js"),
-  { theme } = await import("../mod/theme.js"),
+const { Repo } = await import("../mods/canopy/git.js"),
+  { Source } = await import("../mods/canopy/source.js"),
+  { kept } = await import("../mods/canopy/kept.js"),
+  { theme } = await import("../mods/canopy/theme.js"),
   { InputState } = await import("../design/draw.mjs").then(() => state.base);
-const MOD = fileURLToPath(new URL("../mod/", import.meta.url));
+const MOD = fileURLToPath(new URL("../mods/canopy/", import.meta.url));
 
 const GIT = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: join(tmpdir(), "canopy-no-git-settings"), GIT_TERMINAL_PROMPT: "0" };
 const run = (folder, ...args) =>
@@ -57,7 +57,7 @@ async function open(t, before = () => {}) {
   put("new.txt", "new\n");
   before({ here, there, put });
   Object.assign(state, {
-    theme: themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8"))),
+    theme: themeFrom(JSON.parse(readFileSync(new URL("../mods/canopy/theme.json", import.meta.url), "utf8"))),
     exec: real,
     spaces: [{ id: "s", name: "work", folder: here, active: true, tabs: [] }],
     panes: [],

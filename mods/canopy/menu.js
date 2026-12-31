@@ -39,7 +39,7 @@ import { ROUND, TEXT } from "./sizes.js";
 import { askStop, stackState, stackTab } from "./stack.js";
 import { theme } from "./theme.js";
 
-const HEADER = 49 /* layout.json's strip */,
+const HEADER = 49 /* layouts/BranchCanopy.json's strip */,
   WIDTH = 336,
   ROW = 54,
   SPARE = 24; /* of the menu, always behind the header: its spring may swing past */
