@@ -54,7 +54,7 @@ This also opens it, if Herdr is running. With `--no-switch` your window stays as
 | `canopy.json` | **your settings**. Keep it if you may come back |
 | `canopy-data/` | what it remembers: which pull requests you have seen, the apps it started, **what *Looking back* can restore** |
 
-Also delete the skill `worktree-app`, in `~/.claude/skills` or `~/.agents/skills`: it tells your AI tool about a command that is gone by then.
+Also delete the skills `worktree-app` and `feature-plan`, in `~/.claude/skills` or `~/.agents/skills`: they tell your AI tool about commands that are gone by then.
 
 Your **sticky notes** are in Herdr's own `shared.json` there, under `canopy.notes`. Copy what you still need. Other mods keep their things in that file too, so don't delete it: quit Herdr first if you want to take out the entries that begin with `canopy.`.
 
@@ -306,7 +306,13 @@ To give one of BranchCanopy's commands a key of its own, add it to `keys.json` i
 }
 ```
 
-The commands are `canopy.new`, `next` (the next worktree that needs you), `reviews`, `hold`, `files`, `search`, `changes`, `app`, `tests`, `focus` and `settings`.
+The commands are `canopy.new`, `next` (the next worktree that needs you), `reviews`, `hold`, `files`, `search`, `changes`, `app`, `tests`, `focus`, `plan` and `settings`.
+
+## The plan board
+
+`Plan` beside the chat's tabs opens a board with what is going to be built: the files that are added, changed, renamed or removed, the steps, and the tables with how they belong together. Your AI tool writes it while you plan. Once it builds, the board compares the plan with git: a file that is done gets a tick, and one that changed without being planned stands apart.
+
+When Claude Code shows a plan without writing it on the board, the files and steps are read from its text. The plans are in `canopy-data/plans.json`, never in your repository. The switch is in Settings › Look. When it is off, the skill `feature-plan` that tells your AI tool about the board is taken away.
 
 ## Settings
 
@@ -335,6 +341,7 @@ Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` 
 | `logo` | the logo in the top left corner (true) |
 | `colored_frames` | frames in the worktree's color (true) |
 | `notes`, `note_font` | sticky notes (true), and their font: `handwritten` (default), `app`, `comic`, `arial`, `verdana`, `georgia`, `times` or `courier` |
+| `plan_board` | your AI tool keeps its plan on the board (true) |
 | `code_size`, `indent_rainbow` | text size (11) and colored indentation (true) in the editor |
 | `editor` | where `Open in …` opens a file: `"vscode"`, `"cursor"`, `"zed"`, `"sublime"`, `"idea"`, `"pycharm"`, `"webstorm"`, `"xcode"` or `"other"` |
 | `editor_command` | for `"other"`: your editor's command, like `myeditor --line $LINE $FILE`. `$FOLDER` is the worktree |

@@ -59,6 +59,7 @@ export const DEFAULTS = {
   colored_frames: true,
   card_icons: CARD_ICONS,
   notes: true,
+  plan_board: true,
   note_font: "handwritten",
   code_size: 11,
   indent_rainbow: true,

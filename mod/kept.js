@@ -93,6 +93,8 @@ export const kept = {
   asked: part("asked", ["past.js"]),
   /** When undo.py last noted or changed something */
   undone: part("undone", ["past.js"]),
+  /** { worktree's path: the plan on its board }, as plan.py keeps them */
+  plans: part("plans", ["plans.js"]),
   /** What git says about the selected worktree: see git.js */
   git: part("git", ["git.js"]),
   /** { worktree's path: { path, mode, line, at } }, the file that the viewer shows */
