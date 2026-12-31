@@ -17,6 +17,7 @@ import {
   dropTurn,
   endedOf,
   goTo,
+  headerHeight,
   icon,
   inOrder,
   isHome,
@@ -40,6 +41,7 @@ import {
   press,
   recolor,
   removeWorktree,
+  repoHeader,
   reviews,
   sinceOf,
   spaceOf,
@@ -52,15 +54,17 @@ import {
 } from "./data.js";
 import { COMMANDS, listen } from "./commands.js";
 import { dots } from "./dots.js";
+import { SLIM, alone, folded, oneByOne, planned, showing, tabs } from "./fold.js";
+import { busyHomes } from "./home.js";
 import { kept } from "./kept.js";
 import { logo, logoWidth } from "./logo.js";
 import { about } from "./menu.js";
-import { anyCalls, nameFor } from "./more.js";
+import { nameFor } from "./more.js";
 import { noteRoom, noteTabs } from "./notes.js";
 import { endOf, newOf } from "./order.js";
 import { BRACE, brace, origin, originOf } from "./origin.js";
 import { legible, over } from "./palette.js";
-import { HEIGHT, ROUND, TEXT, circle } from "./sizes.js";
+import { HEIGHT, ICON, ROUND, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
 import { many } from "./words.js";
 
@@ -69,6 +73,8 @@ const LIGHTS = 78,
   GAP = 8,
   SIDE = BRACE + GAP /* what a bracket takes in the row */,
   CARD = 32,
+  EDGE = 10 /* what the second row keeps free at the window's edges */,
+  ADD = 128 /* + New Worktree there */,
   TOP = 8,
   ASKED = 104,
   STUCK = 92,
@@ -76,8 +82,11 @@ const LIGHTS = 78,
   LOGO = 28.8 /* so that its stripes are whole pixels apart */,
   WORDS = 900 /* the narrowest header with its name in it */,
   AMPLE = 1200 /* and the narrowest one with words around the branch at its start */,
-  LEAST = 210 /* room for a name that can be read */,
+  NAMED = 210 /* room for a name that can be read */,
   MORE = 78 /* the button for the cards that don't fit */,
+  FEW = 48 /* the same with several repositories, whose names need room, too */,
+  ROOMY = 1500 /* and the narrowest header with its name in it then */,
+  TIGHT = 200 /* a card narrower than this keeps its room for the name */,
   TURN = 60 /* the words "Your turn" on a card */,
   MOST = 440; // LIGHTS clears the Mac's window buttons, which are as large at every zoom
 const COMING = "coming"; // in place of a path, for the worktree being made
@@ -92,23 +101,22 @@ export function fitting(cards, room, all, show) {
   return [cards.filter(c => seen.has(c)), cards.filter(c => !seen.has(c))];
 }
 
-/** How wide the cards get in `room`: as they would like to be, or else each less by the same share, but none under LEAST. The one at `mine`, the card you are in, takes
- * what it wants first. */
-export function shares(wants, room, mine = -1) {
+/** How wide the cards get in `room`: as they would like to be, or else each less by the same share, but none under its `least`. The one at `mine`, the card you
+ * are in, takes what it wants first. */
+export function shares(wants, room, mine = -1, least = () => NAMED) {
+  const floor = some => some.reduce((sum, w) => sum + least(w), 0);
   if (mine >= 0) {
-    const own = Math.max(LEAST, Math.min(wants[mine], room - (wants.length - 1) * LEAST));
-    const others = shares(
-      wants.filter((_, i) => i !== mine),
-      room - own,
-    );
+    const rest = wants.filter((_, i) => i !== mine),
+      own = Math.max(least(wants[mine]), Math.min(wants[mine], room - floor(rest))),
+      others = shares(rest, room - own, -1, least);
     return [...others.slice(0, mine), own, ...others.slice(mine)];
   }
   const small = new Set();
   for (;;) {
     const rest = wants.filter((_, i) => !small.has(i)),
-      share = Math.min(1, (room - small.size * LEAST) / rest.reduce((all, w) => all + w, 0)),
-      more = wants.flatMap((w, i) => (!small.has(i) && w * share < LEAST ? [i] : []));
-    if (!more.length) return wants.map((w, i) => (small.has(i) ? LEAST : w * share));
+      share = Math.min(1, (room - floor(wants.filter((_, i) => small.has(i)))) / rest.reduce((all, w) => all + w, 0)),
+      more = wants.flatMap((w, i) => (!small.has(i) && w * share < least(w) ? [i] : []));
+    if (!more.length) return wants.map((w, i) => (small.has(i) ? least(w) : w * share));
     for (const i of more) small.add(i);
   }
 }
@@ -117,12 +125,24 @@ export class Strip {
   init(_props, cx) {
     this.width = 1200;
     this.offset = 0;
+    this.top = TOP;
     if (checking()) return;
     this.background = new Background();
     this.background.start(cx);
     cx.timer.every(60, cx => this.menus(cx));
     cx.timer.every(1000, () => lineUp());
+    cx.timer.every(250, () => this.fit());
     listen(cx, COMMANDS);
+  }
+
+  /** Gives the header the height that its rows need: see `headerHeight`. */
+  fit() {
+    const px = headerHeight();
+    if (this.high === undefined || Math.abs(this.high - px) < 1) this.asked = null;
+    else if (this.asked !== px) {
+      this.asked = px;
+      run("layout.resize", { id: "strip", px });
+    }
   }
 
   /** A small badge that opens something of its own: the card under it must not get the click. */
@@ -177,7 +197,7 @@ export class Strip {
     return div()
       .absolute()
       .left(x)
-      .top(TOP)
+      .top(this.top)
       .w(width)
       .h(CARD)
       .opacity(faded ? 0.4 : 1)
@@ -235,9 +255,9 @@ export class Strip {
     }
   }
 
-  /** How wide a card would like to be: its branch name in full, next to what else it shows. */
-  want(branch, pr, rest) {
-    return Math.max(LEAST, Math.min(MOST, 46 + (branch?.length ?? 13) * 6.7 + (pr ? 48 + stateOf(pr)[0].length * 6 + String(pr.number).length * 6 : 0) + rest));
+  /** How wide a card would like to be: its branch name in full, next to what else it shows, but never less than `least`. */
+  want(branch, pr, rest, least = NAMED) {
+    return Math.max(least, Math.min(MOST, 46 + (branch?.length ?? 13) * 6.7 + (pr ? 48 + stateOf(pr)[0].length * 6 + String(pr.number).length * 6 : 0) + rest));
   }
 
   /** One row: the branch name as a badge in the worktree's color, with the dots that open its menu, then its uncommitted files. */
@@ -362,7 +382,11 @@ export class Strip {
                     .id(`turn-${w.path}`)
                     .flex_none()
                     .tooltip(`${agentName()} is finished: your turn\nThis goes away when you reply, or with a click`)
-                    .child(chip("Your turn", t.positive, t, ground)),
+                    .child(
+                      width < TIGHT
+                        ? icon("circle-check", ICON.normal, legible(t.positive, t, null, { ground, least: 3 }))
+                        : chip("Your turn", t.positive, t, ground),
+                    ),
                   (_e, cx) => {
                     cx.stop_propagation();
                     dropTurn(w.path);
@@ -373,7 +397,7 @@ export class Strip {
         )
         .children(notes ? [notes] : [])
         .child(div().flex_1())
-        .when(w.dirty > 0 && (selected || width >= this.want(titleOf(w), null, 23 + (turnOf(w) ? TURN : 0))), el =>
+        .when(w.dirty > 0 && ((selected && width >= TIGHT) || width >= this.want(titleOf(w), null, 23 + (turnOf(w) ? TURN : 0))), el =>
           el.child(
             div()
               .flex_none()
@@ -421,23 +445,73 @@ export class Strip {
     );
   }
 
+  /** The same worktree while its repository is folded: see fold.js. */
+  asDot(w, sel, t) {
+    const status = spaceOf(w)?.status,
+      has = openOn(prOf(w), w.tickets ?? [], t),
+      said = [
+        status === "blocked" && `${agentName()} is asking you something`,
+        has.words,
+        turnOf(w) && `${agentName()} is finished: your turn`,
+        newOf(sinceOf(w))?.[1],
+        status === "working" && `${agentName()} is working`,
+        ownerOf(w) && `${ownerOf(w)}'s work, here for your review`,
+      ];
+    return {
+      name: titleOf(w),
+      color: colorOf(w),
+      count: has.count,
+      here: w.path === sel?.path,
+      working: status === "working",
+      blocked: status === "blocked",
+      tip: [titleOf(w), ...said].filter(Boolean).join("\n"),
+      go: () => goTo(w),
+    };
+  }
+  asGhostDot(p, t) {
+    const has = openOn(p, p.tickets ?? [], t);
+    return {
+      name: p.branch,
+      color: t.muted,
+      count: has.count,
+      loose: true,
+      tip: [p.branch, "Yours, without a worktree", has.words].filter(Boolean).join("\n"),
+      go: () => newWorktree(p.repo, p.branch),
+    };
+  }
+
+  /** + New Worktree at the end of the second row. */
+  add(r, x, t) {
+    return this.place(
+      x,
+      ADD,
+      { count: 0 },
+      false,
+      busy(),
+      t,
+      button("wt-new", "New Worktree", "soft", t, () => newWorktree(r.path), {
+        size: "header",
+        color: t.positive,
+        ground: INK.header,
+        mark: "plus",
+        tip: `In ${r.name}\nBranches off ${r.from}`,
+      }).size_full(),
+    );
+  }
+
   /** The way to the cards that don't fit. Red when one of them waits for you. */
-  more(names, x, t) {
-    const calls = anyCalls(names),
-      color = calls ? t.negative : t.muted,
-      fill = color + (calls ? TINT.medium : TINT.soft);
-    return press(
+  more(hidden, x, t, short = false) {
+    const n = hidden.filter(c => c.calls).length,
+      color = n ? t.negative : t.muted,
+      fill = color + (n ? TINT.medium : TINT.soft),
+      names = this.names(hidden);
+    const el = press(
       h_flex()
         .id("strip-more")
-        .absolute()
-        .left(x)
-        .top(TOP)
-        .w(MORE)
-        .h(CARD)
+        .size_full()
         .items_center()
         .justify_center()
         .rounded(ROUND.card)
-        .opacity(busy() ? 0.4 : 1)
         .bg(fill)
         .border_1()
         .border_color(color + TINT.line)
@@ -445,12 +519,17 @@ export class Strip {
         .font_semibold()
         .text_color(legible(color, t, fill, { ground: INK.header }))
         .hover(s => s.bg(color + TINT.strong))
-        .tooltip(`${many(names.length, "more card")}${calls ? ", and one waits for you" : ""}`)
+        .tooltip(`${many(names.length, "more card")}${n ? `, and ${n === 1 ? "one waits" : `${n} wait`} for you` : ""}`)
         .gap(4)
-        .child(`${names.length} more`)
+        .child(short ? `+${names.length}` : `${names.length} more`)
         .child(icon("chevron-down", 11, legible(color, t, fill, { ground: INK.header }))),
       () => openMore(names, x + this.left),
     );
+    return this.place(x, short ? FEW : MORE, { count: n, color: t.negative }, n > 0, busy(), t, el);
+  }
+  /** What the list of hidden cards is given: those that need you first. */
+  names(hidden) {
+    return [...hidden].sort((a, b) => Boolean(b.calls) - Boolean(a.calls)).map(nameFor);
   }
 
   /** The worktree being made: it has no card of its own yet. The dialog tells the steps. */
@@ -458,7 +537,7 @@ export class Strip {
     return h_flex()
       .absolute()
       .left(x)
-      .top(TOP)
+      .top(this.top)
       .w(width)
       .h(CARD)
       .px(10)
@@ -509,7 +588,10 @@ export class Strip {
     const buttons = Boolean(window()?.buttons),
       AT = onMac() && !window()?.fullscreen ? LIGHTS / (settings().zoom || 1) : 10 /* like the islands below */,
       branded = prefers("logo"),
-      words = this.width >= WORDS,
+      known = kept.local.get()?.repos ?? [],
+      style = repoHeader(),
+      several = Boolean(style),
+      words = this.width >= (several ? ROOMY : WORDS),
       START = Math.ceil(AT) + (branded ? logoWidth(LOGO, words) + 14 : 0),
       side = buttons ? 3 * BUTTON : 0;
     const t = theme(),
@@ -526,8 +608,8 @@ export class Strip {
       calling = aside.filter(w => needsYou(w)).length,
       asked = reviews().length,
       yours = reviews().filter(r => r.yours).length,
-      repo = sel?.repo ?? kept.local.get()?.repos?.[0]?.path,
-      from = repo ? originOf(repo, homes, isHome(sel), this.width < AMPLE) : null,
+      repo = sel?.repo ?? known[0]?.path,
+      from = repo && !several ? originOf(repo, homes, isHome(sel), this.width < AMPLE) : null,
       LEFT = START + (from ? from.width + GAP : 0);
     const now = busy() ? job() : null,
       coming = now?.kind === "create" && !every.some(w => w.repo === now.repo && w.branch === now.branch) ? now : null;
@@ -539,6 +621,7 @@ export class Strip {
         repo: w.repo,
         path: w.path,
         calls: needsYou(w) || openOn(prOf(w), w.tickets ?? [], t).count > 0, // whatever puts a number on its corner
+        ...(several ? this.asDot(w, sel, t) : {}),
         want: this.want(
           titleOf(w),
           null,
@@ -548,10 +631,12 @@ export class Strip {
             noteRoom(w) +
             (w.dirty > 0 ? 28 : 0) +
             (ownerOf(w) ? Math.min(110, ownerOf(w).length * 6.2) + 6 : 0),
+          several ? 0 : NAMED,
         ),
         draw: (x, width) => this.card(w, x, width, w.path === sel?.path, t),
       })),
       ...loose.map(p => ({
+        ...(several ? { repo: p.repo, ...this.asGhostDot(p, t) } : {}),
         url: p.url,
         calls: openOn(p, p.tickets ?? [], t).count > 0,
         want: Math.min(300, this.want(p.branch, p, 0)),
@@ -559,32 +644,75 @@ export class Strip {
       })),
       ...(coming ? [{ repo: coming.repo, path: COMING, want: this.want(coming.branch, null, 0), draw: (x, width) => this.coming(coming, x, width, t) }] : []),
     ];
-    this.left = LEFT;
-    const show = coming ? COMING : sel?.path,
-      [cards, hidden] = fitting(candidates, Math.floor((room - 2 * SIDE - MORE) / (LEAST + GAP)), Math.floor((room - 2 * SIDE + GAP) / (LEAST + GAP)), show);
+    const second = style === "rows"; // the cards are in a row of their own
+    this.left = second ? EDGE : LEFT;
+    this.top = second ? 6 : TOP;
+    const show = coming ? COMING : sel?.path;
+    // With several repositories you may have a look in one that you are not in, until you go to another worktree.
+    if (this.lookedFrom !== show) this.look = null;
+    const groups = several
+        ? known.map(r => ({
+            path: r.path,
+            name: r.name,
+            from: r.default ?? "its default branch",
+            homes: busyHomes(every).filter(w => w.repo === r.path),
+            cards: candidates.filter(c => c.repo === r.path),
+          }))
+        : [],
+      open = groups.find(r => r.path === (coming?.repo ?? this.look ?? repo)) ?? groups[0],
+      plan = !several
+        ? null
+        : second
+          ? { room: this.width - 2 * EDGE - ADD - GAP }
+          : style === "next"
+            ? alone(open, room, FEW)
+            : planned(groups, open, room, FEW),
+      [cards, hidden] = several
+        ? showing(open.cards, plan.room, FEW, (all, n) => fitting(all, n, n, show))
+        : fitting(candidates, Math.floor((room - 2 * SIDE - MORE) / (NAMED + GAP)), Math.floor((room - 2 * SIDE + GAP) / (NAMED + GAP)), show);
     // The brackets are around the worktrees of the repository that the header starts with: not another one's, nor a pull request that has no worktree yet.
     const first = cards.findIndex(c => c.repo && c.repo === repo),
       inside = cards.filter(c => c.repo && c.repo === repo),
       others = cards.filter(c => !inside.includes(c)),
       bracket = which => ({ fixed: BRACE, draw: x => brace(which, x, t) }),
-      rest = hidden.length ? [{ fixed: MORE, draw: x => this.more(hidden.map(nameFor), x, t) }] : [],
-      row = inside.length ? [...others.slice(0, first), bracket("open"), ...inside, bracket("close"), ...others.slice(first), ...rest] : [...others, ...rest];
+      rest = hidden.length ? [{ fixed: several ? FEW : MORE, draw: x => this.more(hidden, x, t, several) }] : [],
+      act = {
+        show: path => {
+          this.look = path;
+          this.lookedFrom = show;
+        },
+        list: (some, x) => openMore(this.names(some), x + LEFT),
+        make: r => newWorktree(r.path),
+        menu: (w, x) => this.menu(w, x + LEFT),
+        menuOpen: this.menuOf,
+      },
+      row = second
+        ? [...cards, ...rest, { fixed: ADD, draw: x => this.add(open, x, t) }]
+        : several
+          ? style === "next"
+            ? oneByOne({ repos: groups, open, inside: [...cards, ...rest], cards, slim: plan.slim }, act, t)
+            : folded({ repos: groups, open, mine: repo, how: plan.how, inside: [...cards, ...rest] }, act, t)
+          : inside.length
+            ? [...others.slice(0, first), bracket("open"), ...inside, bracket("close"), ...others.slice(first), ...rest]
+            : [...others, ...rest];
     const sum = (some, size) => some.reduce((all, c) => all + size(c), 0),
       widths = shares(
         cards.map(c => c.want),
-        room - sum(row, c => (c.fixed ?? 0) + GAP) + GAP,
+        several ? plan.room - rest.length * (FEW + GAP) - cards.length * GAP : room - sum(row, c => (c.fixed ?? 0) + GAP) + GAP,
         cards.findIndex(c => c.path && c.path === show),
+        several ? w => Math.min(w, SLIM) : undefined,
       ),
       wide = c => c.fixed ?? widths[cards.indexOf(c)],
-      at = n => sum(row.slice(0, n), c => wide(c) + GAP),
+      at = n => sum(row.slice(0, n), c => wide(c) + (c.gap ?? GAP)),
       total = at(row.length);
+    const view = second ? this.width - 2 * EDGE : room;
     // Brings a newly selected card into view, or the one being made, with the bracket that may be beside it.
     const i = row.findIndex(c => c.path && c.path === show);
     if (i >= 0 && this.shown !== show) {
       this.shown = show;
-      this.offset = Math.max(Math.min(this.offset, at(i) - SIDE), at(i + 1) + SIDE - room);
+      this.offset = Math.max(Math.min(this.offset, at(i) - SIDE), at(i + 1) + SIDE - view);
     }
-    this.offset = Math.max(0, Math.min(this.offset, total - room));
+    this.offset = Math.max(0, Math.min(this.offset, total - view));
     const asks = legible(INK.review, t, INK.review + TINT.medium, { ground: INK.header }),
       empty = kept.config.get()?.repos?.length === 0,
       note =
@@ -608,6 +736,7 @@ export class Strip {
       .border_color(t.input)
       .on_size_change((size, cx) => {
         this.width = zoomed(size).w;
+        this.high = zoomed(size).h;
         cx.notify();
       })
       .on_scroll_wheel((e, cx) => {
@@ -633,13 +762,28 @@ export class Strip {
             ]
           : [],
       )
+      .when(second, el => {
+        const head = tabs({ repos: groups, open, mine: repo, room }, act, t);
+        return el
+          .child(
+            div()
+              .absolute()
+              .left(LEFT)
+              .top(0)
+              .w(room)
+              .h(HEIGHT.header)
+              .overflow_hidden()
+              .children(head.map((c, n) => c.draw(sum(head.slice(0, n), c => c.fixed + c.gap)))),
+          )
+          .child(div().absolute().left(0).right(0).top(HEIGHT.header).h(1).bg(t.input));
+      })
       .child(
         div()
           .absolute()
-          .left(LEFT)
-          .top(0)
-          .w(room)
-          .h(HEIGHT.header)
+          .left(this.left)
+          .top(second ? HEIGHT.header + 1 : 0)
+          .w(view)
+          .h(second ? HEIGHT.second : HEIGHT.header)
           .overflow_hidden()
           .children(row.map((c, n) => c.draw(at(n) - this.offset, wide(c))))
           .when(Boolean(note), el =>
@@ -649,7 +793,7 @@ export class Strip {
                   .id("strip-note")
                   .absolute()
                   .left(total)
-                  .top(TOP)
+                  .top(this.top)
                   .h(CARD)
                   .items_center()
                   .text_size(TEXT.body)

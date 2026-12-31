@@ -1,10 +1,13 @@
 // What BranchCanopy tells you by itself: a chat that is finished or asks something, checks that fail, new comments.
 import { agents, notify, playSound, window } from "herdr";
 import * as herdr from "herdr";
-import { agentName, dropTurn, nameOf, onWindows, prefers, spaceOf, tool, turnOf, worktrees } from "./data.js";
+import { agentName, dropTurn, fullName, onWindows, prefers, repoOf, spaceOf, tool, turnOf, worktrees } from "./data.js";
 import { kept } from "./kept.js";
 
 const short = text => (text.length > 160 ? text.slice(0, 160).replace(/\s+\S*$/, "") + "…" : text);
+
+/** A pull request's branch, and its repository when there are several. */
+const placed = pr => (repoOf(pr) ? `${pr.branch} in ${repoOf(pr)}` : pr.branch);
 
 export class Bell {
   constructor() {
@@ -43,7 +46,7 @@ export class Bell {
       const w = worktrees().find(w => spaceOf(w)?.id === a.space);
       this.banner(
         state === "blocked" ? `${agentName()} needs your answer` : `${agentName()} is finished`,
-        `${w ? nameOf(w) : a.space_name}${a.title ? `\n${short(a.title)}` : ""}`,
+        `${w ? fullName(w) : a.space_name}${a.title ? `\n${short(a.title)}` : ""}`,
       );
     }
     for (const [address, { space }] of this.was)
@@ -61,9 +64,10 @@ export class Bell {
       if (!old || pr.mine === false || !pr.checks?.bad || old.checks?.bad) continue;
       const w = worktrees().find(w => w.repo === pr.repo && w.branch === pr.branch),
         space = w && spaceOf(w),
-        title = `Checks fail on #${pr.number}`;
-      notify({ title, body: pr.branch, level: "error", timeout: 15000, ...(space ? { action: { name: "space.select", args: { id: space.id } } } : {}) });
-      this.banner(title, pr.branch, true);
+        title = `Checks fail on #${pr.number}`,
+        body = placed(pr);
+      notify({ title, body, level: "error", timeout: 15000, ...(space ? { action: { name: "space.select", args: { id: space.id } } } : {}) });
+      this.banner(title, body, true);
     }
   }
 
@@ -89,7 +93,7 @@ export class Bell {
         space = w && spaceOf(w, all);
       const did = e.kind !== "review" ? "commented" : e.state === "APPROVED" ? "approved" : e.state === "CHANGES_REQUESTED" ? "asked for changes" : "reviewed";
       const title = events.length > 1 ? `${events.length} new comments on #${e.pr}` : `${e.author} ${did} on #${e.pr}`;
-      const body = `${e.branch}\n${events.length > 1 ? `${e.author}: ` : ""}${short(e.text || e.path || "")}`;
+      const body = `${placed(e)}\n${events.length > 1 ? `${e.author}: ` : ""}${short(e.text || e.path || "")}`;
       notify({
         title,
         body,

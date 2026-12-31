@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { INK, PALETTE, THEMES, wear } from "../mod/colors.js";
-import { DEFAULTS, EDITORS, NOTE_FONTS, OPEN_CHAT, editorsFound } from "../mod/defaults.js";
+import { DEFAULTS, EDITORS, NOTE_FONTS, OPEN_CHAT, REPO_HEADERS, editorsFound } from "../mod/defaults.js";
 import { worktreeColors } from "../mod/palette.js";
 
 test("config.default.json and the code agree on every preference", () => {
@@ -16,6 +16,7 @@ test("setup.py saves every font and every editor the settings offer", () => {
     ["note_font", NOTE_FONTS],
     ["editor", EDITORS],
     ["open_chat", OPEN_CHAT],
+    ["repo_header", REPO_HEADERS],
   ]) {
     const allowed = code.match(new RegExp(`key == "${key}":\\s+return value in \\(([^)]*)\\)`))[1];
     assert.deepEqual(

@@ -113,7 +113,15 @@ Every frame has the color of the worktree you are in. The green, red, amber, yel
 
 ### The cards
 
-The header starts with the branch that every worktree is made from, usually `main`, together with `+ New Worktree`. The worktrees made from it follow in brackets, like a block of code: `main { … }`. With several repositories it is the one you are in, and the brackets are around its worktrees only. `main` is only there to read, because nobody works in it. If something goes on in its folder anyway, like uncommitted files or a running app, three dots show up beside its name. A click on them opens a menu that says what it is: go to that folder, open the app, or stop it. The menu also leads to your other repositories where something goes on.
+The header starts with the branch that every worktree is made from, usually `main`, together with `+ New Worktree`. The worktrees made from it follow in brackets, like a block of code: `main { … }`. `main` is only there to read, because nobody works in it. If something goes on in its folder anyway, like uncommitted files or a running app, three dots show up beside its name. A click on them opens a menu that says what it is: go to that folder, open the app, or stop it. The menu also leads to your other repositories where something goes on.
+
+With **several repositories** each has its name in the header, always in the same order. Settings › Look has three ways to show them:
+
+- **Folded**: every repository has its own brackets. The one you are in is open, the others are folded to a dot for each worktree, in its color. A dot that needs you is larger and has a number. In a narrow window a folded one is its name, and how many of its worktrees need you.
+- **Two rows**: the repositories are on top with their dots, and the worktrees of one of them are below, across the whole window.
+- **Next up**: only the repository you are in, and at the end of the row a button that takes you to the next worktree that needs you, wherever it is.
+
+A click on a name shows that repository's worktrees, a click on a dot goes to that worktree.
 
 Each worktree has a card. Click one to go there.
 
@@ -332,6 +340,7 @@ Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` 
 | `review_bots` | also list pull requests by bots under Reviews (false) |
 | `push_new` | push a new worktree's branch right away (true). When off, no checks run on an empty branch: `Publish` in Source Control pushes it, and so does opening a pull request |
 | `open_chat` | a worktree with an earlier chat: `"ask"`, `"last"` (go on with it) or `"new"` |
+| `repo_header` | how the header shows several repositories: `"fold"`, `"rows"` or `"next"` |
 | `stuck_labels` | labels that hold a pull request up (`"do not merge"`, `"dnm"`, `"blocked"`, `"on hold"`). Capitals and dashes don't matter |
 | `stale_days` | days without any change that the On hold list tells you about (14; 0 turns it off) |
 | `skills_hidden`, `skill_groups_hidden` | what the Skills list leaves out: skills by what runs them, like `"/release"`, and groups (`"repo"`, `"own"`, `"other"`, `"more"`) |

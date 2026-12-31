@@ -4,15 +4,14 @@ import { div } from "gpui-kit";
 import { Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props } from "herdr";
 import { INK, PAPER, TINT } from "./colors.js";
-import { agentName, colorOf, icon, inNoteFont, nameOf, openNotes, prefers, press, worktrees } from "./data.js";
+import { agentName, colorOf, icon, inNoteFont, fullName, headerHeight, openNotes, prefers, press, worktrees } from "./data.js";
 import { kept } from "./kept.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
 import { many } from "./words.js";
 import { askAgent } from "./work.js";
 
-const HEADER = 49 /* layout.json's strip */,
-  HEIGHT = 300,
+const HEIGHT = 300,
   SPARE = 20 /* of the drawer, always behind the header */,
   WIDTH = 196,
   SHOWN = 4 /* papers on a card */,
@@ -274,7 +273,7 @@ export class Notes {
           .absolute()
           .left(0)
           .right(0)
-          .top(HEADER + HEIGHT)
+          .top(headerHeight() + HEIGHT)
           .bottom(0)
           .on_click((_e, cx) => this.close(cx)),
       )
@@ -285,7 +284,7 @@ export class Notes {
           .left(0)
           .right(0)
           .top(0)
-          .h(HEADER)
+          .h(headerHeight())
           .on_click((_e, cx) => this.close(cx)),
       )
       .child(
@@ -293,7 +292,7 @@ export class Notes {
           .absolute()
           .left(0)
           .right(0)
-          .top(HEADER)
+          .top(headerHeight())
           .h(HEIGHT)
           .overflow_hidden()
           .child(
@@ -325,7 +324,7 @@ export class Notes {
                       .truncate()
                       .text_size(TEXT.body)
                       .text_color(t.dim)
-                      .child(w ? nameOf(w) : ""),
+                      .child(w ? fullName(w) : ""),
                   )
                   .child(div().flex_1())
                   .when(Boolean(this.gone), el =>

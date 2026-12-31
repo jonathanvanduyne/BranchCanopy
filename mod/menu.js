@@ -5,17 +5,18 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, notify, props } from "herdr";
 import { button } from "./button.js";
-import { dot } from "./chip.js";
+import { dot, repoNote } from "./chip.js";
 import { choices } from "./choices.js";
 import { INK, TINT } from "./colors.js";
 import {
   colorOf,
   endedOf,
+  fullName,
   hold,
   hostName,
+  headerHeight,
   isDefault,
   isHome,
-  nameOf,
   openNotes,
   openStack,
   openTests,
@@ -24,6 +25,7 @@ import {
   prOf,
   prefers,
   removeWorktree,
+  repoOf,
   press,
   stackOf,
   testsOf,
@@ -44,8 +46,7 @@ import { askStop, stackState, stackTab } from "./stack.js";
 import { theme } from "./theme.js";
 import { openPr } from "./work.js";
 
-const HEADER = 49 /* layout.json's strip */,
-  WIDTH = 336,
+const WIDTH = 336,
   ROW = 54,
   SPARE = 24; /* of the menu, always behind the header: its spring may swing past */
 const OUT = 160; // how long it takes to go
@@ -149,7 +150,7 @@ export class Menu {
     if (row.url) openUrl(cx, row.url);
     if (row.id === "hold") {
       hold(w);
-      notify({ title: `${nameOf(w)} is on hold`, body: "Find it under On hold, at the top right.", level: "info", timeout: 5000 });
+      notify({ title: `${fullName(w)} is on hold`, body: "Find it under On hold, at the top right.", level: "info", timeout: 5000 });
     }
     this.close(cx);
   }
@@ -273,7 +274,7 @@ export class Menu {
           .absolute()
           .left(0)
           .right(0)
-          .top(HEADER)
+          .top(headerHeight())
           .bottom(0)
           .overflow_hidden()
           .child(
@@ -310,14 +311,14 @@ export class Menu {
                   .child(dot(color))
                   .child(
                     div()
-                      .flex_1()
                       .min_w(0)
                       .truncate()
                       .text_size(TEXT.body)
                       .font_semibold()
                       .text_color(color)
                       .child(w ? titleOf(w) : "This worktree is gone"),
-                  ),
+                  )
+                  .children(repoNote(w && !w.main ? repoOf(w) : null, t)),
               )
               .children(rows.map((r, i) => this.row(r, i, color, t))),
           ),

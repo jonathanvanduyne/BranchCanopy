@@ -164,10 +164,6 @@ test("the brackets are around the worktrees that come from the branch at the sta
   assert.deepEqual(row(), []);
   set([main, a, b], [a]);
   assert.deepEqual(row(), ["bracket", "card", "card", "bracket"]);
-  const api = { path: "/api", name: "api", default: "main", worktrees: [{ ...tree("c"), path: "/api/c" }] },
-    shop = { path: "/shop", name: "shop", default: "develop", worktrees: [main, a] };
-  set([main, a], [a], { "canopy.config": { repos: ["/shop", "/api"] }, "canopy.local": { repos: [shop, api] } });
-  assert.deepEqual(row(), ["bracket", "card", "bracket", "card"]);
   const loose = { "canopy.remote": { prs: [{ repo: "/shop", branch: "loose", number: 7, title: "Loose", state: "OPEN", needs: [] }], reviews: [] } };
   set([main, a], [a], loose);
   assert.deepEqual(row(), ["bracket", "card", "bracket", "card"]);

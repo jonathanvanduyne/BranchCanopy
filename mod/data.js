@@ -3,7 +3,7 @@ import { svg } from "gpui-kit";
 import { appHome, exec, notify, openOverlay, panes, readTextFile, run, settings, spaces, window, writeTextFile } from "herdr";
 import { INK, themeOf } from "./colors.js";
 import { DEFAULTS, NOTE_FONTS } from "./defaults.js";
-import { kept } from "./kept.js";
+import { kept, once } from "./kept.js";
 import { trouble, withError } from "./mistakes.js";
 import { ordered } from "./order.js";
 import { themeWith, worktreeColors } from "./palette.js";
@@ -11,6 +11,7 @@ import { ago, checksOf, forGitSh, holding, prPage, programName, reviewOf, script
 import { PYTHON, SH } from "./runtime.js";
 import { trackerOf } from "./start.js";
 import { decide, isAside, pruned, signs } from "./stuck.js";
+import { HEIGHT } from "./sizes.js";
 import { openIn } from "./todo.js";
 
 export { ago, checksOf, holding, prPage, programName, reviewOf, stateOf, ticketName };
@@ -56,7 +57,7 @@ export function script(lines, args, options) {
 }
 
 /** Every worktree of every configured repo, with its repo's path. */
-export const worktrees = () => (kept.local.get()?.repos ?? []).flatMap(r => r.worktrees.map(w => ({ ...w, repo: r.path })));
+export const worktrees = () => once("worktrees", () => (kept.local.get()?.repos ?? []).flatMap(r => r.worktrees.map(w => ({ ...w, repo: r.path }))));
 
 /** The folders of the repositories in the settings. */
 export const repositories = () => kept.config.get()?.repos ?? [];
@@ -70,12 +71,22 @@ export function worktreeOf(space, all, live = panes()) {
   const tabs = new Set(space.tabs.map(t => t.id));
   return holding(space.folder, all) ?? holding(live.find(p => tabs.has(p.tab) && p.cwd)?.cwd, all);
 }
-export const spaceOf = (w, all = worktrees(), live = panes()) => spaces().find(s => worktreeOf(s, all, live)?.path === w.path);
-export const current = (all = worktrees()) =>
+/** The first space of every worktree that has one, by its path. */
+const spacesOf = (all, live) => {
+  const found = new Map();
+  for (const s of spaces()) {
+    const path = worktreeOf(s, all, live)?.path;
+    if (path && !found.has(path)) found.set(path, s);
+  }
+  return found;
+};
+export const spaceOf = (w, all = null) => (all ? spacesOf(all, panes()) : once("spaces", () => spacesOf(worktrees(), panes()))).get(w.path);
+const currentIn = all =>
   worktreeOf(
     spaces().find(s => s.active),
     all,
   );
+export const current = (all = null) => (all ? currentIn(all) : once("current", () => currentIn(worktrees())));
 
 export const reviews = () => kept.remote.get()?.reviews ?? [];
 const branchKey = w => `${w.repo}\n${w.branch}`;
@@ -145,14 +156,19 @@ export function keepWords(path, words) {
   const { [path]: before, ...rest } = kept.words.get() ?? {};
   if (words || before) kept.words.set(words ? { ...rest, [path]: words } : rest);
 }
-/** Gives every new worktree the least used color, and keeps it. */
+/** Gives every new worktree a color, and keeps it: one that no other worktree of its repository has, then one that none of the open ones has, then the least
+ * used one. */
 export function assignColors(all) {
   const colors = { ...(kept.colors.get() ?? {}) };
   let changed = false;
   for (const w of all)
     if (colors[w.path] === undefined && !isHome(w)) {
-      const used = palette().map((_, i, all) => Object.values(colors).filter(c => c % all.length === i).length);
-      colors[w.path] = used.indexOf(Math.min(...used));
+      const n = palette().length,
+        near = all.filter(o => colors[o.path] !== undefined).map(o => ({ at: colors[o.path] % n, cost: o.repo === w.repo ? 1e6 : spaceOf(o, all) ? 1e3 : 0 })),
+        costs = palette().map(
+          (_, i) => Object.values(colors).filter(c => c % n === i).length + near.filter(o => o.at === i).reduce((sum, o) => sum + o.cost, 0),
+        );
+      colors[w.path] = costs.indexOf(Math.min(...costs));
       changed = true;
     }
   if (changed) kept.colors.set(colors);
@@ -214,8 +230,19 @@ export function nameOf(w) {
   const at = headOf(w);
   return w.branch ?? (at ? `#${at.number} ${at.branch}` : w.path.split(/[\\/]/).pop());
 }
-/** The same, in a main checkout with its repository when there are several. */
-export const titleOf = w => (w.main && (kept.local.get()?.repos ?? []).length > 1 ? `${w.repo.split("/").pop()} ${w.branch ?? ""}` : nameOf(w));
+/** The name of a worktree's repository, or a pull request's, while there are several: with only one it says nothing. Otherwise null. */
+export function repoOf(w) {
+  const all = kept.local.get()?.repos ?? [];
+  return w?.repo && all.length > 1 ? (all.find(r => r.path === w.repo)?.name ?? w.repo.split("/").pop()) : null;
+}
+/** How the header shows several repositories (REPO_HEADERS in defaults.js), or null with only one. */
+export const repoHeader = () => ((kept.local.get()?.repos ?? []).length > 1 ? prefers("repo_header") : null);
+/** How high the header is, with the line under it. layout.json has it for one row. */
+export const headerHeight = () => HEIGHT.header + 1 + (repoHeader() === "rows" ? HEIGHT.second : 0);
+/** What it is called where nothing around it says of which repository it is. */
+export const fullName = w => (repoOf(w) ? `${nameOf(w)} in ${repoOf(w)}` : nameOf(w));
+/** `nameOf`, in a main checkout with its repository when there are several. */
+export const titleOf = w => (w.main && repoOf(w) ? `${repoOf(w)} ${w.branch ?? ""}` : nameOf(w));
 /** These worktrees, all of one repository, in the order of their cards: see order.js. */
 export const inOrder = all =>
   ordered(all.map(w => ({ w, tickets: w.tickets, owner: ownerOf(w), ended: endedOf(w), number: headOf(w)?.number, title: nameOf(w) }))).map(c => c.w);
@@ -470,7 +497,7 @@ export const newWorktree = (repo, branch) =>
     kind: "dialog",
     modal: true,
     width: 540,
-    height: branch ? 388 : tracker() === "none" ? 392 : 540,
+    height: branch ? 388 : (tracker() === "none" ? 392 : 540) + (repoOf({ repo }) ? 62 : 0),
     props: { part: "new", repo, ...(branch ? { branch } : {}) },
   });
 

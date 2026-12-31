@@ -4,9 +4,9 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { closeOverlay, props, run } from "herdr";
 import { button } from "./button.js";
-import { chip, dot } from "./chip.js";
+import { chip, dot, repoNote } from "./chip.js";
 import { INK, TINT } from "./colors.js";
-import { asideOf, colorOf, icon, nameOf, needsYou, openUrl, openWorktree, ownerOf, press, setAside, signsOf, spaceOf, worktrees } from "./data.js";
+import { asideOf, colorOf, icon, nameOf, needsYou, openUrl, openWorktree, ownerOf, press, repoOf, setAside, signsOf, spaceOf, worktrees } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
 import { holdKeys } from "./keys.js";
 import { ROUND, SPACE, TEXT } from "./sizes.js";
@@ -98,6 +98,7 @@ export class Stuck {
               .gap(8)
               .items_center()
               .child(div().min_w(0).truncate().text_size(TEXT.lead).font_semibold().child(nameOf(w)))
+              .children(repoNote(repoOf(w), t))
               .when(Boolean(owner), el => el.child(div().flex_none().text_size(TEXT.small).text_color(t.dim).child(String(owner))))
               .when(needsYou(w), el => el.child(chip("Waits for you", t.negative, t))),
           )

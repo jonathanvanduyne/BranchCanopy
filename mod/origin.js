@@ -35,7 +35,7 @@ export function originOf(repo, homes, here, compact) {
 
 /** The dots behind the branch's name, the only part of it that can be pressed. They are there while something goes on in a main checkout, which has no card
  * to show it, and open the menu that a card has behind its dots. Their color says what goes on, the menu says it in words, and leads to the other ones. */
-function more({ repo, busy }, { open, menu }, ground, t) {
+export function homeDots({ repo, busy }, { open, menu }, ground, t) {
   const w = busy.find(w => w.repo === repo) ?? busy[0],
     what = about(w),
     color = asks(w) ? t.negative : t[hint(what)?.[0] ?? "warning"],
@@ -95,7 +95,7 @@ export function origin(from, { faded, open, menu }, t) {
               ],
         )
         .child(div().flex_1().min_w(0).truncate().text_size(TEXT.control).font_semibold().text_color(t.foreground).child(from.name))
-        .children(from.busy.length ? [more(from, { open, menu }, ground, t)] : []),
+        .children(from.busy.length ? [homeDots(from, { open, menu }, ground, t)] : []),
     )
     .child(
       button("wt-new", from.compact ? null : "New Worktree", "soft", t, () => newWorktree(from.repo), {

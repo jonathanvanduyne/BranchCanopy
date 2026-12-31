@@ -16,8 +16,8 @@ import {
   keepUnsent,
   nameOf,
   prefers,
-  press,
   prs,
+  repoOf,
   reviews,
   startJob,
   ticketName,
@@ -28,12 +28,12 @@ import {
   worktrees,
 } from "./data.js";
 import { area, field, labeled } from "./field.js";
+import { Into } from "./into.js";
 import { ask, cancelX, progress } from "./jobs.js";
 import { atRest } from "./keys.js";
-import { kept } from "./kept.js";
 import { Mine } from "./assigned.js";
 import { wrong } from "./notice.js";
-import { ROUND, SPACE, TEXT } from "./sizes.js";
+import { SPACE, TEXT } from "./sizes.js";
 import { steps } from "./steps.js";
 import { theme } from "./theme.js";
 
@@ -73,6 +73,7 @@ export class New {
   init(_props, cx) {
     this.branch = props()?.branch ?? null;
     this.repo = props()?.repo;
+    this.into = new Into(); // which repository, when there are several
     this.based = this.branch ? null : new Based();
     this.mine = this.branch || tracker() === "none" ? null : new Mine(); // your open tickets
     this.found = null;
@@ -144,6 +145,16 @@ export class New {
     this.picked = { text: ticketUrl(ticket.key), found: ticket };
     this.edited = false;
     this.paste.set_value(this.picked.text);
+    this.read(cx);
+  }
+
+  /** Takes another repository, with what you typed. */
+  move(path, cx) {
+    if (path === this.repo) return;
+    this.repo = path;
+    this.based?.load(this.repo, cx);
+    this.picked = null;
+    this.mine?.load(this.repo, cx);
     this.read(cx);
   }
 
@@ -310,7 +321,7 @@ export class New {
   render() {
     const t = theme(),
       working = busy(),
-      repos = kept.local.get()?.repos ?? [],
+      several = Boolean(repoOf(this)),
       { pr, theirs } = this,
       f = this.found;
     return v_flex()
@@ -342,42 +353,21 @@ export class New {
                 this.branch ? (theirs ? `Review ${pr.author}'s pull request` : "Check out a pull request") : working ? "Planting your branch" : "New worktree",
               ),
           )
-          .children(
-            repos.length > 1 && !this.branch && !working
-              ? repos.map(r =>
-                  press(
-                    div()
-                      .id(`repo-${r.path}`)
-                      .flex_none()
-                      .px(8)
-                      .py(3)
-                      .rounded(ROUND.item)
-                      .text_size(TEXT.small)
-                      .bg(this.repo === r.path ? t.selected : t.popover)
-                      .text_color(this.repo === r.path ? t.foreground : t.dim)
-                      .child(r.name),
-                    (_e, cx) => {
-                      this.repo = r.path;
-                      this.based?.load(this.repo, cx);
-                      this.picked = null;
-                      this.mine?.load(this.repo, cx);
-                      this.read(cx);
-                    },
-                  ),
-                )
-              : [
-                  div()
-                    .flex_none()
-                    .text_size(TEXT.small)
-                    .text_color(t.dim)
-                    .child((this.repo ?? "").split("/").pop()),
-                ],
+          .when(Boolean(this.branch) || working || !several, el =>
+            el.child(
+              div()
+                .flex_none()
+                .text_size(TEXT.small)
+                .text_color(t.dim)
+                .child((this.repo ?? "").split("/").pop()),
+            ),
           )
           .children([working ? cancelX(24, t) : closeX("new-close", 24, "Close", t, () => this.close())].filter(Boolean)),
       )
       .when(working, el => el.child(progress(t)))
       .when(!this.branch && !working, el =>
         el
+          .children([this.into.view(this.repo, (path, cx) => this.move(path, cx), t)].filter(Boolean))
           .when(Boolean(this.mine), el =>
             el.child(
               this.mine.view(

@@ -65,10 +65,10 @@ test("the button has the number of cards that are hidden, at every width", () =>
 });
 test("it is red while a hidden card waits for you, and opens the list of them", () => {
   set();
-  assert.doesNotMatch(strip(1000).render().html(), /one waits for you/);
+  assert.doesNotMatch(strip(1000).render().html(), /, and (one waits|\d+ wait) for you/);
   for (const space of state.spaces.slice(5)) space.status = "blocked";
   const s = strip(1000);
-  assert.match(s.render().html(), /one waits for you/);
+  assert.match(s.render().html(), /, and (one waits|\d+ wait) for you/);
   click(s, "strip-more");
   const { part, names: hidden } = state.overlays.at(-1).props;
   assert.equal(part, "more");
@@ -131,7 +131,7 @@ test("one rule says what needs you, for the button and for the first screen", ()
     },
   ]) {
     set(more);
-    assert.match(strip(1000).render().html(), /one waits for you/);
+    assert.match(strip(1000).render().html(), /, and (one waits|\d+ wait) for you/);
     assert.match(nextPage(theme()).html(), /5 worktrees need you/);
   }
 });

@@ -10,7 +10,7 @@ export const ROUND = { hair: 3, mark: 4, chip: 5, item: 6, control: 8, card: 10,
 /** The corners that make something of this size, or of this height, round. */
 export const circle = size => Math.ceil(size / 2);
 /** How tall things are that stand next to each other. */
-export const HEIGHT = { chip: 18, small: 24, compact: 28, control: 30, field: 32, header: 48 };
+export const HEIGHT = { chip: 18, small: 24, compact: 28, control: 30, field: 32, header: 48, second: 44 };
 export const ICON = { mini: 11, small: 13, normal: 15, large: 17 };
 /** Between things, and around what is in them. */
 export const SPACE = { hair: 2, tight: 4, close: 6, normal: 8, roomy: 10, wide: 12, button: 14, page: 16 };
