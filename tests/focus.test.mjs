@@ -37,6 +37,15 @@ test("focus leaves only the chat, and once more brings everything back as it was
     for (const id of ["right-side", "updates-island"]) assert.deepEqual(find(state.layout, id).size, find(tree, id).size, `${id} is as large as before`);
   }
 });
+test("with one island put away, the bar goes along when the columns swap", () => {
+  state.layout = own();
+  fold({ summary: true });
+  herdr();
+  state.layout = turned(state.layout, "columns");
+  assert.deepEqual([railOf(state.layout), away()], ["left", ["left"]]);
+  state.layout = turned(state.layout, "columns");
+  assert.deepEqual([railOf(state.layout), away()], ["right", ["right"]]);
+});
 test("one island comes back by itself, and nothing is asked for twice", () => {
   state.layout = own();
   focus();

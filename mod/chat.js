@@ -3,7 +3,7 @@ import { div, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, checking, layout, panes, run, spaces } from "herdr";
 import { startIn } from "./allow.js";
-import { closeX } from "./button.js";
+import { closeX, iconButton } from "./button.js";
 import { closeTab } from "./close.js";
 import { INK, TINT } from "./colors.js";
 import {
@@ -33,7 +33,7 @@ import { anyFolded, focus } from "./focus.js";
 import { kept } from "./kept.js";
 import { legible } from "./palette.js";
 import { homeSpace } from "./home.js";
-import { ROUND, TEXT, circle } from "./sizes.js";
+import { HEIGHT, ROUND, TEXT, circle } from "./sizes.js";
 import { CORNER, Drag, corner, cornerNow } from "./seam.js";
 import { theme } from "./theme.js";
 
@@ -325,17 +325,18 @@ export class Chat {
               }),
             )
             .child(
-              press(
-                h_flex()
-                  .id("chat-focus")
-                  .size(28)
-                  .justify_center()
-                  .items_center()
-                  .rounded(ROUND.control)
-                  .hover(s => s.bg(t.hover))
-                  .tooltip(alone ? "Bring the other islands back" : "Focus: only the chat"),
+              iconButton(
+                "chat-focus",
+                alone ? "mods/canopy/unfocus.svg" : "mods/canopy/focus.svg",
+                alone ? "Bring the other islands back" : "Focus: only the chat",
+                t,
                 focus,
-              ).child(icon(alone ? "mods/canopy/unfocus.svg" : "mods/canopy/focus.svg", 14, alone ? t.accent : t.muted)),
+                {
+                  size: HEIGHT.compact,
+                  color: alone ? t.accent : t.muted,
+                  over: t.hover,
+                },
+              ),
             ),
         ),
       )

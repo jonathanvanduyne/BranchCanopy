@@ -18,12 +18,11 @@ const REVERSED = { columns: ["islands", "left-side", "right-side"], rows: ["left
 export function turned(tree, which) {
   const copy = JSON.parse(JSON.stringify(tree));
   for (const id of REVERSED[which]) find(copy, id)?.children?.reverse();
+  for (const [how, id] of folding(copy, foldsOf(copy))) find(copy, id).hidden = how === "hide"; // the bar goes along to the other side
   return copy;
 }
 
-/** The bar at the edge of the window, with what is put away: see focus.js. */
-export const RAIL = 44;
-/** Which islands are put away: { files, summary }. */
+/** Which islands are put away, for the bar at the edge of the window (focus.js): { files, summary }. */
 export const foldsOf = tree => ({ files: Boolean(find(tree, "right-side")?.hidden), summary: Boolean(find(tree, "updates-island")?.hidden) });
 /** On which side of the window the bar is: where the files are, or null while everything shows. */
 export function railOf(tree) {
@@ -55,7 +54,11 @@ export function measured(tree, wide, high) {
     find(tree, id),
   );
   if (!chat || !files || !summary || !talk || !(wide > 0 && high > 0)) return null; // not this layout, or not measured yet
-  const room = { wide: wide - (across?.size?.px ?? 0) - (railOf(tree) ? RAIL : 0), high: high - (down?.size?.px ?? 0) },
+  const px = id => {
+    const node = find(tree, id);
+    return node && !node.hidden ? (node.size?.px ?? 0) : 0;
+  };
+  const room = { wide: wide - (across?.size?.px ?? 0) - px("rail-left") - px("rail-right"), high: high - (down?.size?.px ?? 0) },
     share = weight(chat) + weight(files);
   const limit = { wide: [chat.min ?? 0, room.wide - (files.min ?? 0)], high: [talk.min ?? 0, room.high - (summary.min ?? 0)] };
   return {
