@@ -2,19 +2,19 @@
 // out of the header. What may hold them up is told with it: see stuck.js.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, props, run } from "herdr";
+import { closeOverlay, props, run } from "herdr";
 import { button } from "./button.js";
 import { chip, dot } from "./chip.js";
 import { INK, TINT } from "./colors.js";
-import { asideOf, calls, colorOf, icon, openUrl, openWorktree, ownerOf, press, setAside, signsOf, spaceOf, worktrees } from "./data.js";
+import { asideOf, colorOf, icon, nameOf, needsYou, openUrl, openWorktree, ownerOf, press, setAside, signsOf, spaceOf, worktrees } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
+import { holdKeys } from "./keys.js";
 import { ROUND, SPACE, TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
 
 export class Stuck {
   init(_props, cx) {
-    this.handle = cx.focus_handle();
-    if (!checking()) this.handle.focus();
+    holdKeys(this, cx);
   }
   close() {
     closeOverlay(props().overlay);
@@ -97,16 +97,9 @@ export class Stuck {
               .h(18)
               .gap(8)
               .items_center()
-              .child(
-                div()
-                  .min_w(0)
-                  .truncate()
-                  .text_size(TEXT.lead)
-                  .font_semibold()
-                  .child(w.branch ?? "detached HEAD"),
-              )
+              .child(div().min_w(0).truncate().text_size(TEXT.lead).font_semibold().child(nameOf(w)))
               .when(Boolean(owner), el => el.child(div().flex_none().text_size(TEXT.small).text_color(t.dim).child(String(owner))))
-              .when(calls(w), el => el.child(chip("Waits for your answer", t.negative, t))),
+              .when(needsYou(w), el => el.child(chip("Waits for you", t.negative, t))),
           )
           .children(found.map(s => this.sign(w, s, t))),
       )

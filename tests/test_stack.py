@@ -157,6 +157,62 @@ class Stack(unittest.TestCase):
             stack.run(self.cfg(setup="exit 3"), self.dir, self.tree)
         self.assertTrue(stack.state(self.cfg(setup="exit 3"), self.dir)["stacks"][self.tree]["setup"])
 
+    def test_cleanup_runs_only_where_the_app_was_and_never_in_the_main_checkout(self):
+        cfg = self.cfg(setup="echo x >> data", cleanup='rm data; echo "$CANOPY_NAME" > "$CANOPY_MAIN/cleaned"')
+        of = lambda path: stack.state(cfg, self.dir)["stacks"][path]
+        self.assertIsNone(of(self.tree)["cleanup"], "its app never ran, so there is nothing to clean up")
+        for path in (self.tree, self.repo):
+            with redirect_stdout(io.StringIO()):
+                stack.run(cfg, self.dir, path)
+        self.assertIn("rm data", of(self.tree)["cleanup"])
+        self.assertIsNone(of(self.repo)["cleanup"])
+        with self.assertRaisesRegex(SystemExit, "main checkout"):
+            stack.cleanup(cfg, self.dir, self.repo)
+        self.assertEqual(stack.cleanup(cfg, self.dir, self.tree), {"cleaned": True})
+        self.assertFalse(os.path.exists(self.tree + "/data"))
+        self.assertEqual(Path(self.repo, "cleaned").read_text().strip(), stack.name_of(self.tree))
+        self.assertTrue(of(self.tree)["setup"], "the next start sets it up again")
+        self.assertIsNone(of(self.tree)["cleanup"])
+
+    def test_a_cleanup_that_fails_is_told_and_tried_again(self):
+        cfg = self.cfg(cleanup="echo no such database >&2; false")
+        with redirect_stdout(io.StringIO()):
+            stack.run(cfg, self.dir, self.tree)
+        with self.assertRaisesRegex(SystemExit, "no such database"):
+            stack.cleanup(cfg, self.dir, self.tree)
+        self.assertTrue(stack.state(cfg, self.dir)["stacks"][self.tree]["cleanup"])
+        with mock.patch.object(stack, "ended", return_value=False), self.assertRaisesRegex(SystemExit, "still runs"):
+            stack.cleanup(cfg, self.dir, self.tree)
+
+    def test_sign_in_as_a_role_and_only_on_this_computer(self):
+        cfg = self.cfg(login='echo Done; echo "http://localhost:$CANOPY_PORT/in?as=$CANOPY_ROLE"', roles="admin, viewer")
+        self.assertEqual(stack.state(cfg, self.dir)["stacks"][self.tree]["roles"], ["admin", "viewer"])
+        port = stack.ports(self.dir, [self.tree])[self.tree]
+        for role in ("admin", "viewer"):
+            self.assertEqual(stack.login(cfg, self.dir, self.tree, role), {"url": f"http://localhost:{port}/in?as={role}"})
+        for role in ("", "root"):
+            with self.assertRaisesRegex(SystemExit, "one of: admin, viewer"):
+                stack.login(cfg, self.dir, self.tree, role)
+        for said, words in (("https://shop.example.com/?t=1", "isn't on this computer"), ("http://localhost.example.com/", "isn't on this computer"), ("http://localhost@example.com/", "isn't on this computer"), ("nothing", "has to print")):
+            with self.assertRaisesRegex(SystemExit, words):
+                stack.login(self.cfg(login=f"echo '{said}'"), self.dir, self.tree)
+        with self.assertRaises(SystemExit) as failed:
+            stack.login(self.cfg(login="echo 'no http://localhost/?token=s3cret' >&2; false"), self.dir, self.tree)
+        self.assertNotIn("s3cret", str(failed.exception))
+        with self.assertRaises(SystemExit) as failed:  # not only an address may be a secret
+            stack.login(self.cfg(login="echo 'refused: password hunter2' >&2; exit 3"), self.dir, self.tree)
+        self.assertRegex(str(failed.exception), "ended with code 3")
+        self.assertNotIn("hunter2", str(failed.exception))
+        with self.assertRaisesRegex(SystemExit, "no login command"):
+            stack.login(self.cfg(), self.dir, self.tree)
+
+    def test_apps_that_start_together_are_all_remembered(self):
+        code = f"import sys; sys.path.insert(0, {str(Path(stack.__file__).parent)!r}); import stack; stack.note(sys.argv[1], 'used', sys.argv[2])"
+        paths = [f"/w/{n}" for n in range(8)]
+        for p in [subprocess.Popen([sys.executable, "-c", code, str(self.dir), path]) for path in paths]:
+            self.assertEqual(p.wait(60), 0)
+        self.assertEqual(sorted(stack.load(stack.memory(self.dir), {})["used"]), paths)
+
     def test_stop_only_works_in_a_worktree_of_yours(self):
         stack.stop(self.cfg(stop="echo > stopped"), self.dir, self.tree)
         self.assertTrue(os.path.exists(self.tree + "/stopped"))

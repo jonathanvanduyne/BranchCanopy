@@ -39,6 +39,9 @@ COMMENTS = [
 def answer(_auth, path, body=None):
     if "connectionData" in path:
         return {"authenticatedUser": {"id": ME["id"], "providerDisplayName": "Me"}}
+    if "/wiql" in path:
+        assert body["query"].count("@me") == 1, body
+        return {"workItems": [{"id": 7}, {"id": 3}, {"id": 99}]}
     if "/states" in path:
         return {"value": [{"name": "New", "category": "Proposed"}, {"name": "Active", "category": "InProgress"}, {"name": "Closed", "category": "Completed"}]}
     if "/comments" in path:
@@ -54,6 +57,11 @@ class Boards(unittest.TestCase):
         for what in (mock.patch.object(boards.azure, "call", side_effect=answer), mock.patch.object(boards.azure, "token", return_value="Basic x")):
             what.start()
             self.addCleanup(what.stop)
+
+    def test_your_open_work_items(self):
+        found, ask = boards.mine(CFG, ON_AZURE, None)
+        self.assertEqual((found, ask), ([{"key": "acme/My Shop#7", "title": "Fix the cart", "status": "Active"}], False), "one that is done isn't open, whatever its state is called")
+        self.assertEqual(boards.mine({"tickets": "azure"}, ON_GITHUB, None), ([], False))
 
     def test_a_work_item_as_a_ticket(self):
         got = boards.tickets(["acme/My Shop#7", "acme/My Shop#8", "acme/My Shop#99"])

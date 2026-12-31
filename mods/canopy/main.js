@@ -1,6 +1,7 @@
 // BranchCanopy: one mod, drawn in several places of layouts/BranchCanopy.json by its `part` prop.
 import { View } from "gpui-kit";
 import { props } from "herdr";
+import { Again } from "./again.js";
 import { Allow } from "./allow.js";
 import { Chat } from "./chat.js";
 import { wear } from "./colors.js";
@@ -13,6 +14,7 @@ import { Menu } from "./menu.js";
 import { New } from "./new.js";
 import { Notes } from "./notes.js";
 import { Progress } from "./jobs.js";
+import { More } from "./more.js";
 import { Past } from "./past.js";
 import { Pull } from "./pr.js";
 import { Remove } from "./remove.js";
@@ -40,6 +42,8 @@ const PARTS = {
   pr: Pull,
   stack: Stack,
   tests: Tests,
+  again: Again,
+  more: More,
   past: Past,
   skills: Skills,
   notes: Notes,

@@ -5,6 +5,7 @@ import { INK, themeOf } from "./colors.js";
 import { DEFAULTS, NOTE_FONTS } from "./defaults.js";
 import { kept } from "./kept.js";
 import { withError } from "./mistakes.js";
+import { ordered } from "./order.js";
 import { themeWith, worktreeColors } from "./palette.js";
 import { ago, checksOf, forGitSh, holding, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "./pulls.js";
 import { PYTHON, SH } from "./runtime.js";
@@ -35,7 +36,14 @@ export async function tool(file, args, timeout, { config = false, data = config 
   const [mode, ...rest] = args,
     [program, ...all] = python(file, [mode, ...(config ? [CONFIG()] : []), ...(data ? [DATA()] : []), ...rest]);
   const r = await exec(program, all, { timeout });
-  if (r.code !== 0) throw new Error(r.stderr.trim().split("\n").pop() || "That didn't work");
+  if (r.code !== 0)
+    throw new Error(
+      r.stderr
+        .trim()
+        .split("\n")
+        .pop()
+        .replace(/^[\w.]*(Error|Exception): /, "") || "That didn't work",
+    );
   return JSON.parse(r.stdout);
 }
 /** Runs a few lines of shell in a folder; they find `args` as $1, $2… */
@@ -48,7 +56,8 @@ export function script(lines, args, options) {
 export const worktrees = () => (kept.local.get()?.repos ?? []).flatMap(r => r.worktrees.map(w => ({ ...w, repo: r.path })));
 
 /** What a part of the window says while there is nothing it could show. The viewer has the steps to change that. */
-export const nothingYet = () => (kept.config.get()?.repos?.length ? "No worktree selected" : "No repositories yet");
+export const nothingYet = (words = "Files and changes show here once you open a worktree") =>
+  kept.config.get()?.repos?.length ? words : "No repositories yet";
 
 /** A space belongs to the worktree it was made in, else to where its first terminal is now. */
 export function worktreeOf(space, all, live = panes()) {
@@ -67,15 +76,32 @@ export const reviews = () => kept.remote.get()?.reviews ?? [];
 const branchKey = w => `${w.repo}\n${w.branch}`;
 /** Whose work a worktree holds, when it isn't yours: the pull request's author, also after it is merged. Null for your own. */
 export function ownerOf(w) {
-  if (!w?.branch) return null;
+  if (!w) return null;
+  if (!w.branch) {
+    const at = headOf(w);
+    return at && !at.mine ? at.author : null;
+  }
   const pr = prOf(w),
     review = reviews().find(r => r.repo === w.repo && r.branch === w.branch);
-  return pr ? (pr.mine === false ? pr.author : null) : (review?.author ?? kept.owners.get()?.[branchKey(w)] ?? null);
+  return pr
+    ? pr.mine === false
+      ? pr.author
+      : null
+    : (review?.author ?? (endedOf(w)?.mine === false ? endedOf(w).author : null) ?? kept.owners.get()?.[branchKey(w)] ?? null);
 }
+/** Is it on no branch, and nobody knows whose commit it is? It is treated as yours, but the AI tool doesn't start there by itself. */
+export const unsure = w => Boolean(w && !w.branch && !headOf(w) && kept.local.get()?.repos?.find(r => r.path === w.repo)?.slug);
+/** Does the AI tool wait there for you to say so? */
+export const waitsForYou = w => Boolean(ownerOf(w)) || unsure(w);
 /** Remembers the owners, since a merged pull request is no longer in the answer. */
 export function keepOwners(all) {
   const before = kept.owners.get() ?? {},
-    now = Object.fromEntries(all.map(w => [branchKey(w), ownerOf(w)]).filter(([, who]) => who));
+    now = Object.fromEntries(
+      all
+        .filter(w => w.branch)
+        .map(w => [branchKey(w), ownerOf(w)])
+        .filter(([, who]) => who),
+    );
   if (JSON.stringify(before) !== JSON.stringify(now)) kept.owners.set(now);
 }
 /** Work of a teammate is silver everywhere: no worktree of yours ever gets that color. */
@@ -122,7 +148,7 @@ export function assignColors(all) {
 /** Writes the theme from the settings, in the colors of your palette if you chose one. Herdr takes it over by itself. An update brings BranchCanopy's own
  * back, so this runs at every start. */
 export async function keepTheme(settings) {
-  const file = `${appHome()}/themes/proton.json`,
+  const file = `${appHome()}/themes/branchcanopy.json`,
     [base, now] = await Promise.all([readTextFile(`${HERE()}/${themeOf(settings).file}`), readTextFile(file)]);
   if (base === null) return;
   const accent = settings?.palette?.accent,
@@ -131,7 +157,13 @@ export async function keepTheme(settings) {
 }
 
 export const prs = () => kept.remote.get()?.prs ?? [];
-export const prOf = w => (w?.branch && prs().find(p => p.repo === w.repo && p.branch === w.branch)) || null;
+/** The pull request that a worktree's commit is of, while it is on no branch: { number, title, url, branch, author, mine, state }. */
+export const headOf = w => (w && !w.branch && kept.remote.get()?.heads?.find(h => h.repo === w.repo && h.commit === w.head)) || null;
+export const prOf = w => (w && prs().find(p => p.repo === w.repo && (w.branch ? p.branch === w.branch : p.number === headOf(w)?.number))) || null;
+/** Its pull request that is merged or closed, as long as there is no open one: { number, state, later, … }. `later`: how many commits came after that. */
+export const endedOf = w => (w?.branch && !prOf(w) && kept.remote.get()?.ended?.find(e => e.repo === w.repo && e.branch === w.branch)) || null;
+/** What is new in a teammate's pull request since you reviewed it, or null. */
+export const sinceOf = w => prOf(w)?.since ?? (w?.branch && reviews().find(r => r.repo === w.repo && r.branch === w.branch)?.since) ?? null;
 export const ticketOf = key => kept.tickets.get()?.[key] ?? null;
 export const needsOf = (pr, tickets) => (pr?.needs.length ?? 0) + tickets.reduce((n, k) => n + (ticketOf(k)?.needs?.length ?? 0), 0);
 /** Where tickets live. The key of a GitHub issue is "owner/repo#123", of an Azure DevOps work item "organization/project#123". */
@@ -159,6 +191,16 @@ export function isDefault(w) {
 /** A repository's main checkout while it is on the default branch: worktrees are made from it, and nobody works in it. So it has no card. On another branch it
  * is work like any other. */
 export const isHome = w => Boolean(w?.main) && isDefault(w);
+/** What a worktree is called: its branch. On no branch it is the pull request that it shows, or else its folder. */
+export function nameOf(w) {
+  const at = headOf(w);
+  return w.branch ?? (at ? `#${at.number} ${at.branch}` : w.path.split(/[\\/]/).pop());
+}
+/** The same, in a main checkout with its repository when there are several. */
+export const titleOf = w => (w.main && (kept.local.get()?.repos ?? []).length > 1 ? `${w.repo.split("/").pop()} ${w.branch ?? ""}` : nameOf(w));
+/** These worktrees, all of one repository, in the order of their cards: see order.js. */
+export const inOrder = all =>
+  ordered(all.map(w => ({ w, tickets: w.tickets, owner: ownerOf(w), ended: endedOf(w), number: headOf(w)?.number, title: nameOf(w) }))).map(c => c.w);
 /** What is open on a branch with these tickets, and with the ones of its pull request: see `openIn`. */
 export const openOn = (pr, own, t) =>
   openIn(
@@ -199,8 +241,21 @@ export function tidyAside() {
   const left = pruned(all, worktrees());
   if (Object.keys(left).length !== Object.keys(all).length) kept.aside.set(left);
 }
-/** Does somebody wait for you in it: a comment to answer, or a question of the AI tool? */
-export const calls = w => needsOf(prOf(w), w.tickets ?? []) > 0 || spaceOf(w)?.status === "blocked";
+/** Since when its chat is finished and waits for your next message, or null. */
+export const turnOf = w => kept.turns.get()?.[w?.path] ?? null;
+/** Does it need you? The one rule for that: for the first screen, the button for the hidden cards, and On hold. A comment to answer or something else to do, a
+ * question of the AI tool, a chat that is finished, or a pull request that changed since your review. */
+export const needsYou = (w, has = needsOf(prOf(w), w.tickets ?? [])) => has > 0 || spaceOf(w)?.status === "blocked" || Boolean(turnOf(w) || sinceOf(w));
+/** Your open pull requests that aren't checked out here. */
+export const loosePrs = (all = worktrees()) => prs().filter(p => p.mine !== false && !all.some(w => w.repo === p.repo && w.branch === p.branch));
+/** Teammates' pull requests that wait for your review and aren't checked out here. */
+export const unreadReviews = (all = worktrees()) =>
+  reviews().filter(r => !all.some(w => w.repo === r.repo && (w.branch ? w.branch === r.branch : headOf(w)?.number === r.number)));
+/** Takes that mark off, when you have seen it and nothing is left to say. */
+export function dropTurn(path) {
+  const { [path]: was, ...rest } = kept.turns.get() ?? {};
+  if (was) kept.turns.set(rest);
+}
 
 /** Opens a web page in the default browser. Nothing but http(s) gets through: links come from pull requests and tickets. */
 export function openUrl(cx, url) {
@@ -216,12 +271,42 @@ export function startJob(spec) {
   kept.job.set({ ...spec, id, state: "asked", steps: [], at: Date.now() });
   return id;
 }
+/** The command that goes on with a chat, as sessions.py lists them. For the AI tool in use it keeps the options you gave it. */
+export function resume({ agent, id }) {
+  const own = programName(argv()[0]) === agent ? argv() : [agent];
+  return agent === "codex" ? [...own, "resume", id] : [...own, "--resume", id];
+}
+/** What a worktree starts with: an earlier chat to go on with, or null. `open_chat` in the settings says whether you are asked: then `asked` gets that chat. */
+export async function chatToOpen(w, asked) {
+  const how = prefers("open_chat");
+  if (how === "new" || waitsForYou(w)) return null;
+  const last = (await tool("sessions.py", ["list", w.path], 15000).catch(() => null))?.[0] ?? null;
+  if (last && how === "ask") {
+    asked(last);
+    return undefined;
+  }
+  return last;
+}
+export const openAgain = (w, chat, space = null) =>
+  openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 520, height: 400, props: { part: "again", path: w.path, chat, space } });
 /** Opens a worktree in a new space, behind a small dialog that shows how far it is. */
-export function openWorktree(w) {
-  const name = w.branch ?? w.path.split("/").pop();
-  if (startJob({ kind: "open", path: w.path, name, argv: argv(), plain: Boolean(ownerOf(w)) }))
+export function startOpening(w, command = argv()) {
+  if (startJob({ kind: "open", path: w.path, name: nameOf(w), argv: command, plain: waitsForYou(w) }))
     openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 440, height: 248, props: { part: "progress" } });
 }
+/** The same, with the chat you had there before if you like. The strip does it, see jobs.js: a dialog that asks for it is closed by then, and with it
+ *  goes whatever it still waits for. */
+export function openWorktree(w) {
+  if (!busy()) kept.openAsk.set({ path: w.path, at: Date.now() });
+}
+/** Goes to a worktree, and opens it first if it has no space yet. */
+export function goTo(w) {
+  const space = spaceOf(w);
+  if (space) run("space.select", { id: space.id });
+  else openWorktree(w);
+}
+/** The cards that don't fit in the header: see more.js. `x`: where their button is. */
+export const openMore = (names, x) => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 1, height: 1, props: { part: "more", names, x } });
 export const openNotes = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 1, height: 1, props: { part: "notes", path: w.path } });
 export const removeWorktree = w =>
   openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 560, height: 720, props: { part: "remove", repo: w.repo, path: w.path } });
@@ -231,7 +316,7 @@ export function stackOf(w) {
   const s = kept.stacks.get()?.stacks?.[w?.path];
   return s ? { ...s, stopping: Boolean(kept.stops.get()?.[w.path]?.busy) } : null;
 }
-export const openStack = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 520, height: 640, props: { part: "stack", path: w.path } });
+export const openStack = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 520, height: 720, props: { part: "stack", path: w.path } });
 
 /** What the last run of a worktree's tests came to, or null: see testing.py. */
 export const testsOf = w => kept.tests.get()?.[w?.path] ?? null;
@@ -327,7 +412,7 @@ export const newWorktree = (repo, branch) =>
     kind: "dialog",
     modal: true,
     width: 540,
-    height: branch ? 388 : 452,
+    height: branch ? 388 : tracker() === "none" ? 392 : 540,
     props: { part: "new", repo, ...(branch ? { branch } : {}) },
   });
 

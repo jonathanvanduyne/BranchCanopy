@@ -44,8 +44,12 @@ def git(path, *args):
 
 
 def base_of(path):
-    """Where the branch left the default branch; its own last commit when that can't be told. Nothing is asked over the network."""
-    for name in [f"origin/{default_of(path)}", "origin/main", "origin/master", "main", "master"]:
+    """Where the branch left the one it was started from; its own last commit when that can't be told. Nothing is asked over the network."""
+    try:
+        own = [f"origin/{git(path, 'config', 'branch.' + git(path, 'symbolic-ref', '--short', 'HEAD').strip() + '.canopybase').strip()}"]
+    except RuntimeError:
+        own = []
+    for name in own + [f"origin/{default_of(path)}", "origin/main", "origin/master", "main", "master"]:
         try:
             return git(path, "merge-base", "HEAD", name).strip()
         except RuntimeError:

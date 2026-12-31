@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props } from "herdr";
 import { INK, PAPER, TINT } from "./colors.js";
-import { agentName, colorOf, icon, inNoteFont, openNotes, prefers, press, worktrees } from "./data.js";
+import { agentName, colorOf, icon, inNoteFont, nameOf, openNotes, prefers, press, worktrees } from "./data.js";
 import { kept } from "./kept.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
@@ -325,7 +325,7 @@ export class Notes {
                       .truncate()
                       .text_size(TEXT.body)
                       .text_color(t.dim)
-                      .child(w?.branch ?? ""),
+                      .child(w ? nameOf(w) : ""),
                   )
                   .child(div().flex_1())
                   .when(Boolean(this.gone), el =>

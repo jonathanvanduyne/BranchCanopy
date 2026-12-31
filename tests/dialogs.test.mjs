@@ -5,7 +5,7 @@ import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
 const { Remove } = await import("../mods/canopy/remove.js"),
   { Menu } = await import("../mods/canopy/menu.js"),
-  { Stack, stopForSure, stopOf } = await import("../mods/canopy/stack.js");
+  { Stack, UNCLEAN, stopForSure, stopOf } = await import("../mods/canopy/stack.js");
 
 const PATH = "/w/a",
   w = { path: PATH, branch: "a", tickets: [], dirty: 0 };
@@ -74,6 +74,14 @@ test("what would be lost is decided there too", () => {
   click(r, "remove-discard");
   click(r, "remove-go");
   assert.equal(job().discard, true);
+});
+test("a program of another app in the folder is named before it goes", () => {
+  assert.doesNotMatch(removing().render().html(), /still in this folder/);
+  const html = removing({ using: ["Terminal (zsh)"] })
+    .render()
+    .html();
+  assert.match(html, /Another program is still in this folder/);
+  assert.match(html, /Terminal \(zsh\)/);
 });
 test("a pick is kept when the dialog has to look again", () => {
   const r = removing();
@@ -153,4 +161,62 @@ test("what can't be stopped is told, not called a success", async () => {
   } finally {
     Date.now = now;
   }
+});
+test("the app's data goes with the worktree, and a cleanup that fails is yours to decide about", () => {
+  const r = removing();
+  state.shared.set("canopy.stacks", { stacks: { [PATH]: { set: true, cleanup: "docker compose down -v" } } });
+  assert.match(r.render().html(), /Runs docker compose down -v/);
+  click(r, "branch-keep");
+  click(r, "remove-go");
+  assert.equal(job().unclean, false);
+  state.shared.set("canopy.job", { ...job(), state: "failed", error: `${UNCLEAN}: no such database.` });
+  r.follow(cx);
+  r.state = { ...INSPECTED };
+  assert.match(r.render().html(), /Remove it without cleaning up/);
+  click(r, "remove-unclean");
+  click(r, "remove-go");
+  assert.equal(job().unclean, true);
+});
+test("fresh data is asked about first, and signing in is one click per role", async () => {
+  set(stack({ cleanup: "dropdb x", login: true, roles: ["admin", "viewer"] }));
+  const ran = [];
+  state.exec = async (_program, args) => {
+    const at = args.findIndex(a => /stack\.py$/.test(a));
+    ran.push([args[at + 1], ...args.slice(at + 4)]);
+    return { code: 0, stderr: "", stdout: JSON.stringify({ url: "http://localhost:4100/in", stacks: { [PATH]: { set: true, running: false, roles: [] } } }) };
+  };
+  const s = new Stack();
+  s.init(null, cx);
+  click(s, "stack-fresh");
+  assert.match(s.render().html(), /It runs dropdb x/);
+  assert.ok(!ran.some(([mode]) => mode === "cleanup"));
+  click(s, "stack-fresh-no");
+  assert.doesNotMatch(s.render().html(), /It runs dropdb x/);
+  const spawn = cx.spawn;
+  let done;
+  cx.spawn = fn => {
+    done = fn({ ...cx, open_url() {} });
+  };
+  try {
+    click(s, "stack-login-viewer");
+    await done;
+  } finally {
+    cx.spawn = spawn;
+  }
+  assert.deepEqual(ran.at(-1), ["login", PATH, "viewer"]);
+});
+test("a command is shown as it runs here, and the extras of the form are folded away until there are some", () => {
+  set(stack({ cleanup: "docker compose -p $CANOPY_NAME down ${CANOPY_PORT} $HOME", env: { CANOPY_NAME: "shop-a", CANOPY_PORT: "4100" } }));
+  const s = new Stack();
+  s.init(null, cx);
+  click(s, "stack-fresh");
+  assert.match(s.render().html(), /docker compose -p shop-a down 4100 \$HOME/);
+  s.fresh = false;
+  s.editing = true;
+  s.options = [];
+  set(stack({ running: false }));
+  s.fill({ start: "npm start" });
+  assert.doesNotMatch(s.render().html(), /Delete its data/);
+  s.fill({ start: "npm start", cleanup: "dropdb x" });
+  assert.match(s.render().html(), /Delete its data/);
 });

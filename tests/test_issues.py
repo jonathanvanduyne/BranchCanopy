@@ -26,6 +26,15 @@ class Issues(unittest.TestCase):
         self.assertEqual(issues.pasted("fix #7 now"), (None, "7"))
         self.assertEqual(issues.pasted("make 3 menus"), (None, None))
 
+    def test_your_open_issues(self):
+        said = {"data": {"search": {"nodes": [{"number": 5, "title": "Slow menu", "labels": {"nodes": []}}, {"number": 3, "title": "Sort", "labels": {"nodes": [{"name": "blocked"}]}}, None]}}}
+        with mock.patch.object(issues, "sh", return_value=issues.json.dumps(said)) as sh:
+            found, ask = issues.mine({}, {"host": "github", "slug": "a/b"}, None)
+        self.assertEqual([(k["key"], k["status"]) for k in found], [("a/b#5", "Open"), ("a/b#3", "Blocked")])
+        self.assertFalse(ask)
+        self.assertIn("assignee:@me", sh.call_args[0][0][-1])
+        self.assertEqual(issues.mine({}, {"host": "azure", "slug": "a/b/c"}, None), ([], False))
+
     def test_ticket(self):
         said = {"id": "1", "url": "u", "createdAt": "2026-01-02", "bodyText": "@me why?", "author": {"login": "ann", "__typename": "User"}}
         got = issues.ticket(issue(labels={"nodes": [{"name": "blocked"}]}, comments={"nodes": [said]}), "me")

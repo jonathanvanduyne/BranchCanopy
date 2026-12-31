@@ -40,6 +40,9 @@ export const SKILL_GROUPS = {
   more: "Plugins and built in",
 };
 
+/** What a worktree starts with that has an earlier chat. */
+export const OPEN_CHAT = { ask: "Ask me", last: "Continue the last chat", new: "Start a new chat" };
+
 /** The smallest and the largest text for code. */
 export const CODE_SIZES = [9, 18];
 
@@ -62,4 +65,6 @@ export const DEFAULTS = {
   notify_checks: true,
   notify_bots: false,
   review_bots: false,
+  push_new: true,
+  open_chat: "ask",
 };

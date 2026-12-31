@@ -88,7 +88,9 @@ Take one of these before you draw something. Clicks go through `press`, which ev
 | **`locked`** | the whole window waits | only while a worktree is made, opened or removed |
 | **`steps`**, `steps.js` | something with stages | the stages are in `timeline.js` |
 | **`backdrop`**, **`sheet`**, `dialog.js` | every dialog | see below |
+| **`holdKeys`**, `reach`, `keys.js` | the keyboard | `holdKeys` in the `init` of a dialog keeps it there. `reach` puts something you can press on the way of Tab, and tells a screen reader that it is a button: `button.js` and `toggle.js` do that already |
 | **`logo`**, `logo.js` | the header | see the brand guide |
+| Origin, `origin.js` | the start of the header | the default branch, `+ New Worktree` and the brackets around the cards. A dashed green outline is around both. The branch can't be pressed, only the dots beside it, which are there while something goes on in its folder: they open the menu that a card has behind its dots, `dots.js`. The brackets, `brace-open.svg` and `brace-close.svg`, are as high as the cards and scroll with them. They hold the worktrees of the repository that the origin names, which is why a repository's cards stay together, and are left out when it has none |
 | Card, `strip.js` · Menu, `menu.js` | a worktree in the header, and what can be done with it | each is there once |
 
 ### Buttons
@@ -104,7 +106,7 @@ Take one of these before you draw something. Clicks go through `press`, which ev
 
 - The main one is last, at the right. The way out is left of it.
 - **Off** (`on: false`) is grey and has a `tip` that says why. **Busy** (`busy: true`) turns, and its words say what it does.
-- `size: "compact"` is for one inside a list or a form, `"header"` for the row at the top.
+- `size: "compact"` is for one inside a list or a form, `"header"` for the row at the top, `"inset"` for one inside something in that row.
 
 ### Dialogs
 
@@ -123,7 +125,7 @@ Something moves because you did something, for 90 to 400 ms, and ends where it b
 
 ### Icons
 
-[Lucide](https://lucide.dev), 24 × 24, lines of 2, in one color. Herdr has many already: `icon("plus", …)`. Others are in `mods/canopy/` as `.svg`, with `currentColor` and a line that says where they are from; [THIRD-PARTY.md](../THIRD-PARTY.md) has the license. Don't draw one by hand, and use no emoji.
+[Lucide](https://lucide.dev), 24 × 24, lines of 2, in one color. Herdr has many already: `icon("plus", …)`. Others are in `mods/canopy/` as `.svg`, with `currentColor` and a line that says where they are from; [THIRD-PARTY.md](../THIRD-PARTY.md) has the license. Draw one by hand only where Lucide's would be blurred at its size or has no such shape, like the brackets and the arrows between the islands, and say so in its first line. Use no emoji.
 
 ## Before you open a pull request
 

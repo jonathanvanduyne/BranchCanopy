@@ -25,10 +25,12 @@ import {
   tracker,
 } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
+import { holdKeys } from "./keys.js";
 import { field } from "./field.js";
 import { kept } from "./kept.js";
 import { legible, colorsIn, paletteOf } from "./palette.js";
 import { lookTab, noticesTab, ownPalettes } from "./preferences.js";
+import { wrong } from "./notice.js";
 import { ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { chosen as trackerChosen, claudeReads, progress, ticketMinutes, trackersFor } from "./start.js";
 import { theme } from "./theme.js";
@@ -43,7 +45,7 @@ const TRACKERS = { jira: "Jira", github: "GitHub Issues", azure: "Azure DevOps",
 
 export class Setup {
   init(_props, cx) {
-    this.handle = cx.focus_handle();
+    holdKeys(this, cx);
     this.tab = "connect";
     this.state = null;
     this.error = null;
@@ -75,7 +77,6 @@ export class Setup {
       field.on("submit", (_e, cx) => save(cx));
     }
     if (checking()) return;
-    this.handle.focus();
     this.custom = !AGENTS[programName(argv()[0])];
     if (this.custom) this.other.set_value(argv().join(" "));
     this.opener.set_value(prefers("editor_command"));
@@ -692,32 +693,33 @@ export class Setup {
         what,
         note: `Sign out of ${name}? The token in ${s.store} is deleted.`,
       });
-    if (!s.by_agent) return this.line(what, false, `${name} needs an API token to show your tickets`, "Sign in", t, what);
-    const add = this.go(what, "Add a token", false, t, what),
-      reads = this.claudeReads();
-    if (what !== "jira")
-      return h_flex()
-        .h(30)
-        .gap(8)
-        .items_center()
-        .text_size(TEXT.control)
-        .child(icon(AGENTS.claude.icon, 14, INK.claude))
-        .child(div().flex_1().min_w(0).child("Through Claude"))
-        .child(add);
-    const [mark, note, color] = {
-      works: [icon("circle-check", 14, t.positive), `Works. Looks every ${ticketMinutes(kept.config.get())} minutes.`, t.dim],
-      reading: [icon("spinner", 13, t.dim).spin(900), "Reading your tickets…", t.dim],
-      failed: [icon("clock", 14, t.warning), "Couldn't read Jira. Check Claude's Atlassian connector.", t.warning],
-      unknown: [icon(AGENTS.claude.icon, 14, INK.claude), "Needs Claude's Atlassian connector", t.dim],
-    }[reads];
+    const add = this.way(
+      icon("plus", 14, t.dim),
+      s.by_agent ? "With an Atlassian API token (recommended)" : "Add an Atlassian API token to see your tickets",
+      "For Jira and the Confluence pages linked to tickets. Quicker updates, and no AI usage.",
+      t.dim,
+      t,
+      this.go(what, "Add token", !s.by_agent, t, what),
+    );
     return v_flex()
       .rounded(ROUND.control)
       .border_1()
       .border_color(t.input)
       .bg(t.background)
-      .child(this.way(mark, "Through Claude", note, color, t))
-      .child(div().h(1).bg(t.input))
-      .child(this.way(icon("plus", 14, t.dim), "With your own token", "Faster, and saves Claude usage", t.dim, t, add));
+      .when(Boolean(s.refused?.[what]), el => el.child(div().p(6).child(wrong(s.refused[what], t))))
+      .child(add)
+      .when(Boolean(s.by_agent), el => el.child(div().h(1).bg(t.input)).child(this.throughClaude(t)));
+  }
+  /** Claude Code is the only AI tool that can read tickets without a token. */
+  throughClaude(t) {
+    const cost = `Uses some Claude usage every ${ticketMinutes(kept.config.get())} minutes, even when you don't chat`;
+    const [mark, note, color] = {
+      works: [icon("circle-check", 14, t.positive), `Works. ${cost}.`, t.dim],
+      reading: [icon("spinner", 13, t.dim).spin(900), "Reading your tickets…", t.dim],
+      failed: [icon("clock", 14, t.warning), kept.jira.get()?.error ?? "Couldn't read Jira", t.warning],
+      unknown: [icon(AGENTS.claude.icon, 14, INK.claude), `Needs Claude's Atlassian connector. ${cost}.`, t.dim],
+    }[this.claudeReads()];
+    return this.way(mark, "Through Claude", note, color, t);
   }
   /** The repositories with a Jira site of their own, for who works for more than one company. */
   ownSites(s, t) {

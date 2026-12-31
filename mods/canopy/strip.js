@@ -4,7 +4,7 @@ import { h_flex } from "gpui-base";
 import { checking, run, settings, window } from "herdr";
 import { Background } from "./background.js";
 import { button, closeX } from "./button.js";
-import { badge, dot } from "./chip.js";
+import { badge, chip } from "./chip.js";
 import { hint } from "./choices.js";
 import { INK, TINT } from "./colors.js";
 import {
@@ -12,74 +12,105 @@ import {
   agentName,
   asideOf,
   busy,
-  calls,
   colorOf,
   current,
+  dropTurn,
+  endedOf,
+  goTo,
   icon,
+  inOrder,
   isHome,
   job,
+  loosePrs,
   needsOf,
+  needsYou,
   newWorktree,
   onMac,
   openMenu,
+  openMore,
   openOn,
   openReviews,
   openSetup,
   openStuck,
   openUrl,
-  openWorktree,
   ownerOf,
   prOf,
   prefers,
   press,
-  prs,
   recolor,
   removeWorktree,
   reviews,
+  sinceOf,
   spaceOf,
   stateOf,
   ticketOf,
-  tracker,
+  titleOf,
+  turnOf,
   worktrees,
   zoomed,
 } from "./data.js";
-import { goHome, stirring } from "./home.js";
+import { dots } from "./dots.js";
 import { kept } from "./kept.js";
 import { logo, logoWidth } from "./logo.js";
 import { about } from "./menu.js";
+import { anyCalls, nameFor } from "./more.js";
 import { noteRoom, noteTabs } from "./notes.js";
+import { endOf, newOf } from "./order.js";
+import { BRACE, brace, origin, originOf } from "./origin.js";
 import { legible } from "./palette.js";
-import { ROUND, TEXT, circle } from "./sizes.js";
+import { HEIGHT, ROUND, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
 import { many } from "./words.js";
 
 const LIGHTS = 78,
   BUTTON = 34,
   GAP = 8,
+  SIDE = BRACE + GAP /* what a bracket takes in the row */,
   CARD = 32,
   TOP = 8,
-  PLUS = 132,
   ASKED = 104,
   STUCK = 92,
   GEAR = 30,
-  HOME = 30,
   LOGO = 28.8 /* so that its stripes are whole pixels apart */,
   WORDS = 900 /* the narrowest header with its name in it */,
-  LEAST = 190,
+  AMPLE = 1200 /* and the narrowest one with words around the branch at its start */,
+  LEAST = 210 /* room for a name that can be read */,
+  MORE = 78 /* the button for the cards that don't fit */,
+  TURN = 60 /* the words "Your turn" on a card */,
   MOST = 440; // LIGHTS clears the Mac's window buttons, which are as large at every zoom
-const DOT = 3.5,
-  REACH = 6,
-  RISE = 5,
-  ARM = 5; // the dots on a card: how large, how far the outer ones are from the middle, how high the arrow is, and how many pieces each of its arms has
-/** [left, top] of each piece that the dots are made of. Nothing can be tilted in Herdr, so an arm of the arrow is a row of round pieces. As dots they lie
- * behind the left and the right one; as an arrow the middle one is up, and they reach from the outer two to it. */
-const pieces = open =>
-  Array.from({ length: 2 * ARM + 1 }, (_, i) => {
-    const side = Math.sign(i - ARM),
-      far = Math.abs(i - ARM) / ARM; // -1 left, 1 right, and how far from the middle, from 0 to 1
-    return [(26 - DOT) / 2 + side * REACH * (open ? far : 1), (17 - DOT) / 2 + (open ? RISE * (far - 0.5) : 0)];
-  });
+const COMING = "coming"; // in place of a path, for the worktree being made
 const STATUS = { working: "working", blocked: "blocked", done: "done", idle: "idle" };
+
+/** [the cards that show, the others]. `room`: how many fit beside the button for the others, `all`: how many without it. The one that is called `show` is
+ * always there, in the last place if it would be hidden. */
+export function fitting(cards, room, all, show) {
+  if (cards.length <= Math.max(1, all)) return [cards, []];
+  const n = Math.max(1, room),
+    at = cards.findIndex(c => c.path && c.path === show),
+    seen = at < n ? cards.slice(0, n) : [...cards.slice(0, n - 1), cards[at]];
+  return [seen, cards.filter(c => !seen.includes(c))];
+}
+
+/** How wide the cards get in `room`: as they would like to be, or else each less by the same share, but none under LEAST. The one at `mine`, the card you are in, takes
+ * what it wants first. */
+export function shares(wants, room, mine = -1) {
+  if (mine >= 0) {
+    const own = Math.max(LEAST, Math.min(wants[mine], room - (wants.length - 1) * LEAST));
+    const others = shares(
+      wants.filter((_, i) => i !== mine),
+      room - own,
+    );
+    return [...others.slice(0, mine), own, ...others.slice(mine)];
+  }
+  const small = new Set();
+  for (;;) {
+    const rest = wants.filter((_, i) => !small.has(i)),
+      share = Math.min(1, (room - small.size * LEAST) / rest.reduce((all, w) => all + w, 0)),
+      more = wants.flatMap((w, i) => (!small.has(i) && w * share < LEAST ? [i] : []));
+    if (!more.length) return wants.map((w, i) => (small.has(i) ? LEAST : w * share));
+    for (const i of more) small.add(i);
+  }
+}
 
 export class Strip {
   init(_props, cx) {
@@ -89,12 +120,6 @@ export class Strip {
     this.background = new Background();
     this.background.start(cx);
     cx.timer.every(60, cx => this.menus(cx));
-  }
-
-  select(w) {
-    const space = spaceOf(w);
-    if (space) run("space.select", { id: space.id });
-    else openWorktree(w);
   }
 
   /** A small badge that opens something of its own: the card under it must not get the click. */
@@ -170,82 +195,38 @@ export class Strip {
       .child(el)
       .children(number ? [press(number, () => open())] : []);
   }
-  /** The way to the main checkouts, which have no card. Only there while something goes on in one, or while you are in it. */
-  home(homes, stirs, here, t) {
-    const next = stirs[(stirs.findIndex(w => w.path === here?.path) + 1) % stirs.length] ?? here,
-      ink = legible(t.dim, t, here ? t.selected : null, { ground: INK.header });
-    const told = homes
-      .filter(w => stirring(w).length || w.path === here?.path)
-      .map(w => `${w.repo.split("/").pop()} ${w.branch}: ${stirring(w).join(", ") || "you are here"}`);
-    return press(
-      h_flex()
-        .id("home")
-        .relative()
-        .w(HOME)
-        .h(CARD)
-        .items_center()
-        .justify_center()
-        .rounded(ROUND.card)
-        .when(Boolean(here), el => el.bg(t.selected))
-        .hover(s => s.bg(t.hover))
-        .tooltip(["The main checkout, which new worktrees are made from", ...told].join("\n"))
-        .child(icon("folder", 15, ink))
-        .when(stirs.length > 0, el => el.child(dot(t.warning, 6).absolute().top(6).right(4))),
-      () => goHome(next),
-    );
+  /** Opens a worktree's menu below `x`, and keeps in mind whose it is: see `menus`. */
+  menu(w, x) {
+    this.menuOf = w.path;
+    openMenu(w, x);
   }
-
-  /** The three dots at the end of a card's badge: everything else you can do with the worktree. They take the color of what is going on. As their menu opens
-   * they become an arrow up, and dots again as it closes: see `pieces`. */
+  /** The three dots at the end of a card's badge: everything else you can do with the worktree. They take the color of what is going on. */
   dots(w, x, color) {
     const what = about(w),
       told = hint(what),
-      t = theme(),
-      tone = told ? t[told[0]] : color,
-      open = this.menuOf === w.path,
-      glide = { duration: 280, easing: "ease-in-out" };
+      tone = told ? theme()[told[0]] : color,
+      open = this.menuOf === w.path;
     return press(
-      h_flex()
+      dots(w.path, tone, { open, busy: what.tests?.running || what.stopping })
         .id(`menu-${w.path}`)
-        .relative()
-        .flex_none()
-        .w(26)
-        .h(17)
-        .items_center()
-        .justify_center()
-        .rounded(ROUND.item)
         .when(Boolean(told) || open, el => el.bg(tone + TINT.soft))
         .hover(s => s.bg(tone + TINT.strong))
         .tooltip([...(told ? [told[1]] : []), "Everything else for this worktree"].join("\n")),
       (_e, cx) => {
         cx.stop_propagation();
-        this.menuOf = w.path;
-        openMenu(w, x);
+        this.over = null;
+        this.menu(w, x);
       },
-    ).children(
-      what.tests?.running || what.stopping
-        ? [icon("spinner", 11, tone).spin(900)]
-        : pieces(open).map(([left, top], i) =>
-            div()
-              .id(`dot-${w.path}-${i}`)
-              .absolute()
-              .left(left)
-              .top(top)
-              .w(DOT)
-              .h(DOT)
-              .rounded(circle(DOT))
-              .bg(tone)
-              .transition("left", glide)
-              .transition("top", glide),
-          ),
     );
   }
   /** Notices that the menu is gone, however it was closed: it says that it is there as long as it is. */
   menus(cx) {
     const now = kept.menu.get(),
       path = now && Date.now() - now.at < 1500 ? now.path : null;
-    if (path) this.menuSeen = path;
-    else if (this.menuOf && this.menuSeen === this.menuOf) {
+    if (path) {
+      if (this.menuOf !== path) cx.notify();
+      this.menuOf = this.menuSeen = path; // the menu of a main checkout leads to the other ones
+    } else if (this.menuOf && this.menuSeen === this.menuOf) {
       this.menuOf = this.menuSeen = null;
       cx.notify();
     }
@@ -270,11 +251,22 @@ export class Strip {
       mine = Boolean(now) && (now.path === w.path || (now.kind === "create" && now.repo === w.repo && now.branch === w.branch)),
       alert = has.count > 0 || status === "blocked";
     const doing = mine ? (now.kind === "remove" ? "Removing" : "Opening") : status === "working" ? `${agentName()} is working` : null;
+    // Only the card you are in always shows it. On the others it comes up under the pointer, over what stands there, so that the names get the room.
+    const leave = go => {
+        this.over = null; // what opens now lies between the card and the pointer, so the card never hears that it left
+        go(w);
+      },
+      close = () => closeX(`remove-${w.path}`, 17, w.main ? "Done with this branch…" : "Remove this worktree…", t, () => leave(removeWorktree));
+    const over = endOf(endedOf(w)),
+      fresh = newOf(sinceOf(w)),
+      ground = selected ? color + TINT.soft : t.background;
     const about = [
-      w.branch,
+      w.branch ?? `${titleOf(w)}\nOn no branch (detached HEAD)`,
       owner && `${owner}'s work, here for your review`,
       ...tickets.map(k => ticketOf(k)?.summary),
       pr && `#${pr.number} ${stateOf(pr)[0]}`,
+      over?.[1],
+      fresh?.[1],
       w.path,
       has.words,
       doing,
@@ -304,14 +296,20 @@ export class Strip {
           .when(!selected, el => el.border_1().border_color(t.input))
           .when(Boolean(owner), el => el.border_dashed())
           .when(!now, el => el.hover(s => s.bg(selected ? color + TINT.medium : t.hover)))
-          .tooltip(about),
-        () => this.select(w),
+          .tooltip(about)
+          .on_hover((on, cx) => {
+            if (on) this.over = w.path;
+            else if (this.over === w.path) this.over = null;
+            else return;
+            cx.notify();
+          }),
+        () => leave(goTo),
       )
         .child(
           h_flex()
             .min_w(0)
             .flex_shrink_1()
-            .h(21)
+            .h(22)
             .pl(7)
             .pr(2)
             .gap(6)
@@ -337,7 +335,7 @@ export class Strip {
                 .text_size(TEXT.control)
                 .font_semibold()
                 .text_color(selected ? t.foreground : legible(color, t, color + TINT.soft, { ground: t.background }))
-                .child(w.main && (kept.local.get()?.repos ?? []).length > 1 ? `${w.repo.split("/").pop()} ${w.branch ?? ""}` : (w.branch ?? "detached HEAD")),
+                .child(titleOf(w)),
             )
             .child(this.dots(w, x + this.left, color)),
         )
@@ -352,6 +350,24 @@ export class Strip {
               .child(owner),
           ),
         )
+        .children(over ? [chip(over[0], endedOf(w).state === "merged" ? INK.pull : t.muted, t, ground)] : fresh ? [chip(fresh[0], t.accent, t, ground)] : [])
+        .children(
+          turnOf(w)
+            ? [
+                press(
+                  h_flex()
+                    .id(`turn-${w.path}`)
+                    .flex_none()
+                    .tooltip(`${agentName()} is finished: your turn\nThis goes away when you reply, or with a click`)
+                    .child(chip("Your turn", t.positive, t, selected ? color + TINT.soft : t.background)),
+                  (_e, cx) => {
+                    cx.stop_propagation();
+                    dropTurn(w.path);
+                  },
+                ),
+              ]
+            : [],
+        )
         .children(notes ? [notes] : [])
         .child(div().flex_1())
         .when(w.dirty > 0, el =>
@@ -363,7 +379,9 @@ export class Strip {
               .child(`±${w.dirty}`),
           ),
         )
-        .child(closeX(`remove-${w.path}`, 17, w.main ? "Done with this branch…" : "Remove this worktree…", t, () => removeWorktree(w))),
+        .when(selected || this.over === w.path, el =>
+          el.child(selected ? close() : div().absolute().right(5).top(6).rounded(ROUND.chip).bg(t.hover).child(close())),
+        ),
     );
   }
 
@@ -397,6 +415,37 @@ export class Strip {
         .child(icon("plus", 11, quiet))
         .child(div().flex_1().min_w(0).truncate().text_size(TEXT.body).text_color(quiet).child(pr.branch))
         .child(this.pull(pr, pr.tickets ?? [], t)),
+    );
+  }
+
+  /** The way to the cards that don't fit. Red when one of them waits for you. */
+  more(names, x, t) {
+    const calls = anyCalls(names),
+      color = calls ? t.negative : t.muted,
+      fill = color + (calls ? TINT.medium : TINT.soft);
+    return press(
+      h_flex()
+        .id("strip-more")
+        .absolute()
+        .left(x)
+        .top(TOP)
+        .w(MORE)
+        .h(CARD)
+        .items_center()
+        .justify_center()
+        .rounded(ROUND.card)
+        .bg(fill)
+        .border_1()
+        .border_color(color + TINT.line)
+        .text_size(TEXT.control)
+        .font_semibold()
+        .text_color(legible(color, t, fill, { ground: INK.header }))
+        .hover(s => s.bg(color + TINT.strong))
+        .tooltip(`${many(names.length, "more card")}${calls ? ", and one waits for you" : ""}`)
+        .gap(4)
+        .child(`${names.length} more`)
+        .child(icon("chevron-down", 11, legible(color, t, fill, { ground: INK.header }))),
+      () => openMore(names, x + this.left),
     );
   }
 
@@ -457,55 +506,73 @@ export class Strip {
       AT = onMac() && !window()?.fullscreen ? LIGHTS / (settings().zoom || 1) : 10 /* like the islands below */,
       branded = prefers("logo"),
       words = this.width >= WORDS,
-      LEFT = Math.ceil(AT) + (branded ? logoWidth(LOGO, words) + 14 : 0),
+      START = Math.ceil(AT) + (branded ? logoWidth(LOGO, words) + 14 : 0),
       side = buttons ? 3 * BUTTON : 0;
     const t = theme(),
       every = worktrees(),
       sel = current(every),
       homes = every.filter(isHome),
-      busyHomes = homes.filter(w => stirring(w).length),
-      atHome = homes.some(w => w.path === sel?.path),
       here = every.filter(w => !isHome(w) && (!asideOf(w) || w.path === sel?.path)),
-      all = [...here.filter(w => !ownerOf(w)), ...here.filter(ownerOf)],
+      repos = [...new Set(here.map(w => w.repo))],
+      all = repos.flatMap(r => {
+        return inOrder(here.filter(w => w.repo === r)); // a repository's cards stay together, for the brackets
+      }),
       aside = every.filter(asideOf),
       hold = aside.length,
-      calling = aside.filter(calls).length,
+      calling = aside.filter(w => needsYou(w)).length,
       asked = reviews().length,
       yours = reviews().filter(r => r.yours).length,
-      repo = kept.local.get()?.repos?.[0]?.path;
+      repo = sel?.repo ?? kept.local.get()?.repos?.[0]?.path,
+      from = repo ? originOf(repo, homes, isHome(sel), this.width < AMPLE) : null,
+      LEFT = START + (from ? from.width + GAP : 0);
     const now = busy() ? job() : null,
       coming = now?.kind === "create" && !every.some(w => w.repo === now.repo && w.branch === now.branch) ? now : null;
-    const loose = prs().filter(
-      p => p.mine !== false && !every.some(w => w.repo === p.repo && w.branch === p.branch) && !(coming?.repo === p.repo && coming.branch === p.branch),
-    );
-    const room =
-      this.width -
-      side -
-      LEFT -
-      PLUS -
-      GEAR -
-      GAP -
-      (asked ? ASKED + GAP : 0) -
-      (hold ? STUCK + GAP : 0) -
-      (busyHomes.length || atHome ? HOME + GAP : 0) -
-      10 -
-      GAP;
-    const wants = [
-      ...all.map(w => this.want(w.branch, null, 46 + noteRoom(w) + (w.dirty > 0 ? 28 : 0) + (ownerOf(w) ? Math.min(110, ownerOf(w).length * 6.2) + 6 : 0))),
-      ...loose.map(p => Math.min(300, this.want(p.branch, p, 0))),
-      ...(coming ? [this.want(coming.branch, null, 0)] : []),
+    const loose = loosePrs(every).filter(p => !(coming?.repo === p.repo && coming.branch === p.branch));
+    const room = Math.max(0, this.width - side - LEFT - GEAR - GAP - (asked ? ASKED + GAP : 0) - (hold ? STUCK + GAP : 0) - 10 - GAP);
+    // The row, from left to right. `want`: how wide a card would like to be, `fixed`: how wide a bracket is, `draw`: at which place, and how wide.
+    const candidates = [
+      ...all.map(w => ({
+        repo: w.repo,
+        path: w.path,
+        want: this.want(
+          titleOf(w),
+          null,
+          (w.path === sel?.path ? 46 : 23) +
+            (turnOf(w) ? TURN : 0) +
+            (endedOf(w) || sinceOf(w) ? 58 : 0) +
+            noteRoom(w) +
+            (w.dirty > 0 ? 28 : 0) +
+            (ownerOf(w) ? Math.min(110, ownerOf(w).length * 6.2) + 6 : 0),
+        ),
+        draw: (x, width) => this.card(w, x, width, w.path === sel?.path, t),
+      })),
+      ...loose.map(p => ({ url: p.url, want: Math.min(300, this.want(p.branch, p, 0)), draw: (x, width) => this.ghost(p, x, width, t) })),
+      ...(coming ? [{ repo: coming.repo, path: COMING, want: this.want(coming.branch, null, 0), draw: (x, width) => this.coming(coming, x, width, t) }] : []),
     ];
     this.left = LEFT;
-    const share = Math.min(1, (room - wants.length * GAP) / wants.reduce((sum, w) => sum + w, 0)),
-      widths = wants.map(w => Math.max(LEAST, w * share)); // too many: all get narrower, then the row scrolls
-    const at = widths.map((_, n) => widths.slice(0, n).reduce((sum, w) => sum + w + GAP, 0)),
-      total = widths.reduce((sum, w) => sum + w + GAP, 0);
-    const i = all.findIndex(w => w.path === sel?.path);
-    if (coming) this.offset = total - room; // the one being made is last
-    if (i >= 0 && this.shown !== sel.path) {
-      // bring a newly selected card into view
-      this.shown = sel.path;
-      this.offset = Math.max(Math.min(this.offset, at[i]), at[i] + widths[i] + GAP - room);
+    const show = coming ? COMING : sel?.path,
+      [cards, hidden] = fitting(candidates, Math.floor((room - 2 * SIDE - MORE) / (LEAST + GAP)), Math.floor((room - 2 * SIDE + GAP) / (LEAST + GAP)), show);
+    // The brackets are around the worktrees of the repository that the header starts with: not another one's, nor a pull request that has no worktree yet.
+    const first = cards.findIndex(c => c.repo && c.repo === repo),
+      inside = cards.filter(c => c.repo && c.repo === repo),
+      others = cards.filter(c => !inside.includes(c)),
+      bracket = which => ({ fixed: BRACE, draw: x => brace(which, x, t) }),
+      rest = hidden.length ? [{ fixed: MORE, draw: x => this.more(hidden.map(nameFor), x, t) }] : [],
+      row = inside.length ? [...others.slice(0, first), bracket("open"), ...inside, bracket("close"), ...others.slice(first), ...rest] : [...others, ...rest];
+    const sum = (some, size) => some.reduce((all, c) => all + size(c), 0),
+      widths = shares(
+        cards.map(c => c.want),
+        room - sum(row, c => (c.fixed ?? 0) + GAP) + GAP,
+        cards.findIndex(c => c.path && c.path === show),
+      ),
+      wide = c => c.fixed ?? widths[cards.indexOf(c)],
+      at = n => sum(row.slice(0, n), c => wide(c) + GAP),
+      total = at(row.length);
+    // Brings a newly selected card into view, or the one being made, with the bracket that may be beside it.
+    const i = row.findIndex(c => c.path && c.path === show);
+    if (i >= 0 && this.shown !== show) {
+      this.shown = show;
+      this.offset = Math.max(Math.min(this.offset, at(i) - SIDE), at(i + 1) + SIDE - room);
     }
     this.offset = Math.max(0, Math.min(this.offset, total - room));
     const asks = legible(INK.review, t, INK.review + TINT.medium, { ground: INK.header }),
@@ -546,17 +613,25 @@ export class Strip {
             .child(logo(LOGO, t, words)),
         ),
       )
+      .children(
+        from
+          ? [
+              origin(from, { faded: now, open: this.menuOf, menu: w => this.menu(w, START) }, t)
+                .absolute()
+                .left(START)
+                .top(TOP),
+            ]
+          : [],
+      )
       .child(
         div()
           .absolute()
           .left(LEFT)
           .top(0)
           .w(room)
-          .h(TOP + CARD)
+          .h(HEIGHT.header)
           .overflow_hidden()
-          .children(all.map((w, n) => this.card(w, at[n] - this.offset, widths[n], n === i, t)))
-          .children(loose.map((p, n) => this.ghost(p, at[all.length + n] - this.offset, widths[all.length + n], t)))
-          .when(Boolean(coming), el => el.child(this.coming(coming, at.at(-1) - this.offset, widths.at(-1), t)))
+          .children(row.map((c, n) => c.draw(at(n) - this.offset, wide(c))))
           .when(Boolean(note), el =>
             el.child(
               press(
@@ -577,18 +652,10 @@ export class Strip {
             ),
           ),
       )
-      .when(busyHomes.length > 0 || atHome, el =>
-        el.child(
-          this.home(homes, busyHomes, atHome ? sel : null, t)
-            .absolute()
-            .right(side + 10 + GEAR + GAP + PLUS + GAP + (hold ? STUCK + GAP : 0) + (asked ? ASKED + GAP : 0))
-            .top(TOP),
-        ),
-      )
       .when(asked > 0, el =>
         el.child(
           this.counted(
-            side + 10 + GEAR + GAP + PLUS + GAP + (hold ? STUCK + GAP : 0),
+            side + 10 + GEAR + GAP + (hold ? STUCK + GAP : 0),
             ASKED,
             now,
             openReviews,
@@ -620,34 +687,16 @@ export class Strip {
       .when(hold > 0, el =>
         el.child(
           this.counted(
-            side + 10 + GEAR + GAP + PLUS + GAP,
+            side + 10 + GEAR + GAP,
             STUCK,
             now,
             openStuck,
             this.corner(hold, calling ? t.negative : INK.hold, t).id("stuck-count"),
             button("stuck", "On hold", "hold", t, () => openStuck(), {
               size: "header",
-              tip: [`${many(hold, "worktree")} on hold`, calling && `${calling} of them ${calling === 1 ? "waits" : "wait"} for your answer`]
-                .filter(Boolean)
-                .join("\n"),
+              tip: [`${many(hold, "worktree")} on hold`, calling && `${calling} of them ${calling === 1 ? "needs" : "need"} you`].filter(Boolean).join("\n"),
             }).size_full(),
           ),
-        ),
-      )
-      .when(Boolean(repo), el =>
-        el.child(
-          button("wt-new", "New Worktree", "soft", t, () => newWorktree(sel?.repo ?? repo), {
-            size: "header",
-            color: t.positive,
-            ground: INK.header,
-            mark: "plus",
-            tip: tracker() === "none" ? "Say what you want to do, and it gets a branch and a folder of its own" : "From a ticket, or from your own words",
-          })
-            .absolute()
-            .right(side + 10 + GEAR + GAP)
-            .top(TOP)
-            .w(PLUS)
-            .opacity(now ? 0.4 : 1),
         ),
       )
       .child(

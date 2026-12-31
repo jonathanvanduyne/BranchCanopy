@@ -91,7 +91,7 @@ test("a branch that changed after it asked is asked about again", async () => {
   await yes(ask);
   assert.equal(state.ran.length, 1);
 });
-test("nothing starts by itself in a teammate's worktree", () => {
+test("nothing starts by itself in a teammate's worktree", async () => {
   given([]);
   const chat = new Chat();
   state.spaces = [{ id: "s1", active: true, folder: theirs.path, tabs: [{ id: "t1", active: true }] }];
@@ -106,6 +106,7 @@ test("nothing starts by itself in a teammate's worktree", () => {
   state.spaces[0].folder = own.path;
   chat.since = new Map([["s1", 0]]);
   chat.keep();
+  await new Promise(done => setTimeout(done, 20)); // it looks for an earlier chat first
   assert.equal(state.ran[0]?.[0], "tab.new", "in your own it does");
   state.spaces = [];
   state.panes = [];

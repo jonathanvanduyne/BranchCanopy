@@ -149,6 +149,21 @@ class Real(Folder):
         with on("windows"), mock.patch.object(system.os, "rename", rename), mock.patch.object(system.time, "sleep"), self.assertRaisesRegex(RuntimeError, r"w\.canopy-\d+ now"):
             system.check_free(self.dir + "/w")
 
+    @unittest.skipIf(system.WINDOWS, "Windows doesn't tell")
+    def test_what_still_works_in_a_folder(self):
+        folder = Path(self.dir, "tree")
+        (folder / "deep").mkdir(parents=True)
+        with subprocess.Popen(["sleep", "30"], cwd=folder / "deep") as child:
+            try:
+                with mock.patch.object(system, "programs", return_value={child.pid: (5, "-zsh"), 5: (1, "/Applications/iTerm.app/Contents/MacOS/iTerm2")}):
+                    self.assertEqual(system.using(str(folder)), ["iTerm (zsh)"])
+                with mock.patch.object(system, "programs", return_value={child.pid: (5, "zsh"), 5: (1, "/x/herdr-core")}):
+                    self.assertEqual(system.using(str(folder)), [], "Herdr closes its own")
+                self.assertIn(child.pid, system.programs())
+            finally:
+                child.kill()
+        self.assertEqual(system.using(str(folder)), [])
+
     def test_the_shell_of_the_js_files(self):
         r = system.run([system.script_shell(), "-c", 'printf "%s\\0" "$1" | head -c 5', "x", "ab"])
         self.assertEqual(r.stdout, "ab\0")

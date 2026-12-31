@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { INK, PALETTE, THEMES, wear } from "../mods/canopy/colors.js";
-import { DEFAULTS, EDITORS, NOTE_FONTS, editorsFound } from "../mods/canopy/defaults.js";
+import { DEFAULTS, EDITORS, NOTE_FONTS, OPEN_CHAT, editorsFound } from "../mods/canopy/defaults.js";
 import { worktreeColors } from "../mods/canopy/palette.js";
 
 test("config.default.json and the code agree on every preference", () => {
@@ -15,6 +15,7 @@ test("setup.py saves every font and every editor the settings offer", () => {
   for (const [key, choices] of [
     ["note_font", NOTE_FONTS],
     ["editor", EDITORS],
+    ["open_chat", OPEN_CHAT],
   ]) {
     const allowed = code.match(new RegExp(`key == "${key}":\\s+return value in \\(([^)]*)\\)`))[1];
     assert.deepEqual(
@@ -27,7 +28,7 @@ test("ide.py can start every editor the settings offer, under the same name", ()
   const code = readFileSync(new URL("../mods/canopy/ide.py", import.meta.url), "utf8")
     .split("EDITORS = {")[1]
     .split("\n}")[0];
-  const { other, ...known } = EDITORS;
+  const { other: _other, ...known } = EDITORS;
   assert.deepEqual(Object.fromEntries([...code.matchAll(/^ {4}"(\w+)": (?:\{"name": |jetbrains\()"([^"]+)"/gm)].map(m => [m[1], m[2]])), known);
 });
 test("the editors to choose from are those found on this computer, and Other", () => {

@@ -95,13 +95,23 @@ class Skills(unittest.TestCase):
 
     def test_what_claude_brings(self):
         rows = [{"name": "clear", "builtin": True}, {"name": "security-review", "builtin": True, "description": "Looks"}, {"name": "kit:draw", "description": "Draws", "argumentHint": "[what]"}, {"name": "bad name"}, 7]
-        out = "\n".join(["not json", '{"type": "system"}', json.dumps({"type": "control_response", "response": {"response": {"commands": rows}}})])
+        answer = lambda **what: json.dumps({"type": "control_response", "response": {"response": what}})
+        refused = json.dumps({"type": "control_response", "response": {"subtype": "error", "error": "Unknown"}})
+        out = "\n".join(["not json", '{"type": "system"}', answer(commands=[{"name": "before-it-fetched"}]), answer(skills=[]), answer(commands=rows), answer(commands=[]), answer(commands=None), refused])
         with mock.patch.object(skills.system, "run", return_value=SimpleNamespace(stdout=out)) as run:
             got = skills.more("claude")
         self.assertEqual([(s["say"], s["about"], s["hint"], s["origin"]) for s in got], [("/kit:draw", "Draws", "[what]", "more"), ("/security-review", "Looks", "", "more")])
         self.assertNotEqual(run.call_args.kwargs["cwd"], str(self.tree))
+        self.assertEqual([json.loads(line)["request"]["subtype"] for line in run.call_args.kwargs["input"].splitlines()], ["initialize", "reload_skills", "reload_plugins"])
         with mock.patch.object(skills.system, "run", return_value=SimpleNamespace(stdout="an older version says something else")):
             self.assertEqual(skills.more("claude"), [])
+
+    def test_claude_takes_too_long_to_fetch(self):
+        known = json.dumps({"response": {"response": {"commands": [{"name": "known"}]}}})
+        with mock.patch.object(skills.system, "run", side_effect=[subprocess.TimeoutExpired("claude", 15), SimpleNamespace(stdout=known)]) as run:
+            self.assertEqual([s["say"] for s in skills.more("claude")], ["/known"])
+        self.assertEqual([json.loads(line)["request_id"] for line in run.call_args.kwargs["input"].splitlines()], ["initialize"])
+        self.assertLess(sum(call.kwargs["timeout"] for call in run.call_args_list), 30)  # skills.js waits that long
 
 
 if __name__ == "__main__":

@@ -36,7 +36,31 @@ It runs on macOS, Linux and Windows. You need the Herdr app (start it once), git
     cd BranchCanopy
     ./install.sh          # on Windows: python install.py
 
-**To update:** `git pull`, then install again the same way. Your settings are kept. Do that too when you have removed or moved the Python it was installed with.
+This also opens it, if Herdr is running. With `--no-switch` your window stays as it is, and you choose the layout `BranchCanopy` in Herdr when you want it.
+
+**To update:** `git pull`, then install again the same way. Do that too when you have removed or moved the Python it was installed with. Your settings are kept, and files that are no longer needed are deleted. If you changed one of BranchCanopy's own files, the installer keeps a copy of yours and tells you where.
+
+### Uninstall
+
+1. Stop apps that still run.
+2. In the settings (the gear), under `Connections`, click `Sign out` next to each Jira, Confluence or Azure DevOps token you saved: that deletes it from your password store. Leave GitHub, your AI tool and the Azure CLI if you use them elsewhere: there, `Sign out` counts for the whole computer.
+3. In the Herdr app, choose another layout.
+4. In the Herdr app's folder, `~/.config/herdr-app` on every system (on Windows `%USERPROFILE%\.config\herdr-app`), delete:
+
+| | |
+|---|---|
+| `mods/canopy/` | BranchCanopy itself |
+| `layouts/BranchCanopy.json`, `layouts/BranchCanopy.svg` | its layout |
+| `layouts/.state/BranchCanopy.json` | the sizes you dragged its windows to |
+| `themes/branchcanopy.json` | its colors. Older versions called it `themes/proton.json`: leave that one if it is a theme of your own |
+| `canopy.json` | **your settings**. Keep it if you may come back |
+| `canopy-data/` | what it remembers: which pull requests you have seen, the apps it started, **what *Looking back* can restore** |
+
+Also delete the skill `worktree-app`, in `~/.claude/skills` or `~/.agents/skills`: it tells your AI tool about a command that is gone by then.
+
+Your **sticky notes** are in Herdr's own `shared.json` there, under `canopy.notes`. Copy what you still need. Other mods keep their things in that file too, so don't delete it: quit Herdr first if you want to take out the entries that begin with `canopy.`.
+
+Your repositories, worktrees and branches stay as they are, and so does Herdr. The cloned `BranchCanopy` folder can go too.
 
 ## Your first ten minutes
 
@@ -51,8 +75,8 @@ You work with **one code host at a time**, so you never see GitHub's settings wh
 
 Now plant your first branch:
 
-1. Click `+ New Worktree` at the top right and paste a ticket's link. (Working without tickets? Describe it in your own words.)
-2. Check the branch name it suggests, and create it. **This also pushes the new branch.**
+1. Click `+ New Worktree` at the top left and pick one of the tickets assigned to you, or paste a ticket's link. (Working without tickets? Describe it in your own words.)
+2. Check the branch name it suggests, and create it. **This also pushes the new branch**, unless you turn off *Push the new branch right away* in the settings, under `Look`.
 3. The AI tool reads the ticket and proposes a plan. It changes nothing before you say so.
 
 Then do it again with a second ticket. That is where it gets good.
@@ -77,7 +101,7 @@ Then do it again with a second ticket. That is where it gets good.
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│  your worktrees         Reviews  On hold  + New Worktree │
+│  From main + New Worktree ─ your worktrees Reviews  Hold │
 ├───────────────────────────┬──────────────────────────────┤
 │  Updates                  │                              │
 │  ticket, pull request,    │  Code                        │
@@ -91,7 +115,9 @@ Every frame has the color of the worktree you are in. The green, red, amber, yel
 
 ### The cards
 
-Click one to go there. A repository's main checkout has none while it is on the default branch: worktrees are made from it, and nobody works in it. If something goes on there, like uncommitted files, a folder beside the buttons at the right says so and takes you there.
+The header starts with the branch that every worktree is made from, usually `main`, together with `+ New Worktree`. The worktrees made from it follow in brackets, like a block of code: `main { … }`. With several repositories it is the one you are in, and the brackets are around its worktrees only. `main` is only there to read, because nobody works in it. If something goes on in its folder anyway, like uncommitted files or a running app, three dots show up beside its name. A click on them opens a menu that says what it is: go to that folder, open the app, or stop it. The menu also leads to your other repositories where something goes on.
+
+Each worktree has a card. Click one to go there.
 
 On a card are the ends of its sticky notes, if it has any, and three dots for everything else:
 
@@ -108,13 +134,15 @@ The arrows and `Enter` work in that menu, and so do the numbers. What is in it i
 | A number in the color of `Unresolved comments` | comments that wait for an answer |
 | A red number | both, added up. A comment that waits for your reply counts once |
 | A red dot | the AI tool asks you something |
+| `Your turn` | the AI tool is finished. It stays until you reply in that chat, or click the mark |
+| `4 more` | four cards that don't fit. A click lists them. It is red while one of them waits for you |
 | Green dots | this worktree's app is running |
 | Red dots | its last tests failed |
 | A dashed card | your open pull request without a worktree here. A click checks it out |
 
-**Reviews**, at the right, lists teammates' pull requests that wait for a review, those that ask you by name first. A click checks one out, and the GitHub button beside it opens it in the browser. Work that isn't yours is silver, with an eye and its author's name, and committing and pushing are off there. Your AI tool doesn't start there by itself: a branch can bring settings and instructions of its own for it. The first time you start it, a dialog lists the ones the branch changes, so that you can read them before.
+**Reviews**, at the right, lists teammates' pull requests that wait for a review, those that ask you by name first. A click checks one out, and the GitHub button beside it opens it in the browser. Work that isn't yours is silver, with an eye and its author's name, and committing and pushing are off there, also when it is checked out at a commit instead of a branch. When commits come after your review, the card and the list say how many, and a click shows only those. Your AI tool doesn't start there by itself: a branch can bring settings and instructions of its own for it. The first time you start it, a dialog lists the ones the branch changes, so that you can read them before.
 
-**On hold**, the hand between it and `+ New Worktree`, is there once you put a worktree on hold. The number is how many there are, and it is red while somebody waits for your answer in one. Their cards are out of the header, and nothing else about them changes. The list tells what holds each one up, if anything does: a label like `do not merge`, conflicts, a blocked ticket, or two weeks without any change. Click one to go there, or `Return to header` to have its card back.
+**On hold**, the hand beside it, is there once you put a worktree on hold. The number is how many there are, and it is red while one of them needs you. Their cards are out of the header, and nothing else about them changes. The list tells what holds each one up, if anything does: a label like `do not merge`, conflicts, a blocked ticket, or two weeks without any change. Click one to go there, or `Return to header` to have its card back.
 
 ### Updates
 
@@ -164,7 +192,7 @@ They are saved for every worktree of the repository, and can be written by hand:
 
 ### Skills
 
-*Skills* above the chat lists what your AI tool can run in this worktree: the repository's own skills and commands, yours, and with Claude Code also its plugins. Search by name or by what one does, open it to read it, add details if you like, and press *Run in the chat*.
+*Skills* above the chat lists what your AI tool can run in this worktree: the repository's own skills and commands, yours, and with Claude Code also its plugins. Search by name or by what one does, open it to read it, add details if you like, and press *Run in the chat*. *Refresh* looks again, for a skill or plugin that you just added, with Claude Code also one of your claude.ai account. A chat that was already open may need `/reload-plugins` before it knows a new plugin.
 
 | AI tool | In the repository | Yours, in your home folder |
 | --- | --- | --- |
@@ -184,13 +212,15 @@ The clock above the chat has two lists:
 - **Undo a request**: every request to the AI tool with the files it changed. *Go back to before this* restores them, and you can undo that too. Commits stay as they are, and files that git ignores are never touched. Kept for 14 days.
 - **Past chats**: earlier chats of this worktree with Claude Code, Codex or Gemini CLI. Click one to carry on.
 
+When you open a worktree that has an earlier chat, also after a restart, you are asked whether to go on with it. Tick *Don't ask again*, or choose under `Look` in the settings.
+
 ### Sticky notes
 
 Choose `Write a sticky note` in the menu on a card, and the drawer comes down. Peel one off the pad, write, and throw it away when it's done, or hand it to the AI tool as a task. What you write hangs on the card, beside the branch's name: click it to open the drawer again. Notes stay on your computer.
 
 ### Worktrees from tickets
 
-`+ New Worktree` takes a link, a key or number, or the ticket's text. The branch starts from the latest default branch and is named like `ABC-123-three-telling-words`, or `123-three-telling-words` for an issue.
+`+ New Worktree` takes a link, a key or number, or the ticket's text. The branch starts from the latest default branch and is named like `ABC-123-three-telling-words`, or `123-three-telling-words` for an issue. Under *Starts from* you can choose another branch, for a release or for work that builds on work: its pull request goes there too, and *Update* merges that one in. Once that branch is merged and deleted, the default branch takes its place.
 
 A ticket belongs to a worktree by its branch name: the key for Jira, the number at the start for GitHub Issues and Azure DevOps.
 
@@ -198,9 +228,9 @@ A ticket belongs to a worktree by its branch name: the key for Jira, the number 
 
 ### Removing a worktree
 
-The `×` on a card first shows what would go and what stays. Uncommitted files need a tick of their own, a branch with commits the remote doesn't have is kept, and nothing on the remote changes. When the local branch could go too, you pick that first, under *Decide*. On a repository's main checkout, it switches back to the default branch and stashes uncommitted files as `canopy: <branch>`.
+The `×` on a card, or `Remove this worktree` in its menu, first shows what would go and what stays. Uncommitted files need a tick of their own, a branch with commits the remote doesn't have is kept, and nothing on the remote changes. When the local branch could go too, you pick that first, under *Decide*. On a repository's main checkout, it switches back to the default branch and stashes uncommitted files as `canopy: <branch>`.
 
-### Dev stacks
+### Running the app
 
 Every worktree can run the app on a port of its own, so you can compare two branches side by side. Choose `Run the app here` in the menu on a card: it suggests commands from the project's own files (package.json, Taskfile, Makefile, justfile, `bin/dev`, manage.py, Docker Compose, Cargo, Go). Check them, change what isn't right, and start. They are saved for every worktree of that repository, and can also be written in the settings file:
 
@@ -210,16 +240,35 @@ Every worktree can run the app on a port of its own, so you can compare two bran
     "setup": "npm install",
     "start": "npm run dev -- --port $CANOPY_PORT",
     "stop": "docker compose -p $CANOPY_NAME down",
-    "url": "http://localhost:$CANOPY_PORT"
+    "url": "http://localhost:$CANOPY_PORT",
+    "cleanup": "docker compose -p $CANOPY_NAME down -v",
+    "login": "npm run --silent dev:login",
+    "roles": "admin, viewer"
   }
 }
 ```
 
 Only `start` is needed. `setup` runs once per worktree. The commands run in the worktree with `CANOPY_PORT` (from 4100, ten apart, always the same for a worktree), `CANOPY_NAME` (a name for containers) and `CANOPY_MAIN` (the main checkout, to copy an `.env` from). The dots on the card are green while the app answers.
 
-**To stop it**, choose `Stop the app` in the menu on its card, or *Stop* under *Other options* in its dialog. That ends the app with everything it started, and then runs `stop`. Apps in other worktrees keep running. One that was started outside BranchCanopy can only be stopped here if there is a `stop` command.
+**To stop it**, choose `Stop the app` in the menu on its card (for one in `main`, in the menu beside its name), or *Stop* under *Other options* in its dialog. That ends the app with everything it started, and then runs `stop`. Apps in other worktrees keep running. One that was started outside BranchCanopy can only be stopped here if there is a `stop` command.
 
-It runs in a tab named “Dev stack”. Closing that tab, or Ctrl+C in it, stops it too. The `×` on any tab of the chat island ends what runs in it before the tab closes. Closing the dialog leaves it running.
+**A database per worktree.** Let `setup` make one that is named after `CANOPY_NAME`, and `cleanup` delete it. `cleanup` runs once when you remove the worktree, after its app has stopped. The dialog shows the command first, and if it fails, nothing is removed. It never runs for the main checkout, nor for a worktree whose app was never started here. *Start with fresh data*, under *Other options*, runs `cleanup`, `setup` and `start` again.
+
+| | With Docker Compose: a volume per worktree | With one database server: a database per worktree |
+|---|---|---|
+| `setup` | `npm install` | `createdb "$CANOPY_NAME" && DATABASE_URL="postgres://localhost/$CANOPY_NAME" npm run migrate` |
+| `start` | `WEB_PORT=$CANOPY_PORT docker compose -p $CANOPY_NAME up` | `DATABASE_URL="postgres://localhost/$CANOPY_NAME" npm run dev -- --port $CANOPY_PORT` |
+| `cleanup` | `docker compose -p $CANOPY_NAME down -v` | `dropdb --if-exists "$CANOPY_NAME"` |
+
+A system that exists only once, such as an ERP, can't be copied like that. Point your worktrees at its test company, or at a stand-in, in `setup`.
+
+**Open the app signed in.** `login` is a command of your project that prints an address which opens the app signed in, for development only. It gets the same values as the others, and `CANOPY_ROLE`: one of the `roles`, if you name some. The dialog then has *Open signed in as…*, and the AI tool can ask for such an address too. Only an address on this computer is opened. BranchCanopy keeps no password, and writes the address in no log.
+
+**The AI tool in a worktree knows its own app.** Once a project's app is set up, Claude Code, Codex, Gemini CLI or another tool can find out the address, start the app, stop it and read its output, so it tests its own copy and never another worktree's. Just ask it to try its change in the app. What it starts is the same app as the one on the card: the dots turn green, and `Stop the app` stops it. In a teammate's worktree, only you can start or stop it.
+
+For that, BranchCanopy writes one small skill, `worktree-app`, in your own folder of skills: `~/.claude/skills` for Claude Code, `~/.agents/skills` for the others. No file of a project changes. It is written again when BranchCanopy opens; to keep your own version, take out the line “Written by BranchCanopy”. If you remove BranchCanopy, delete that folder too. A tool that runs commands in a sandbox may ask you first, since the command looks at a local port and writes in BranchCanopy's data folder.
+
+It runs in a tab named “App”. Closing that tab, or Ctrl+C in it, stops it too. The `×` on any tab of the chat island ends what runs in it before the tab closes. Closing the dialog leaves it running.
 
 If an app can only use one port, give that as the `url`. Then one worktree at a time can run it, and the others show that the address is taken.
 
@@ -257,6 +306,8 @@ Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` 
 | `editor_command` | for `"other"`: your editor's command, like `myeditor --line $LINE $FILE`. `$FOLDER` is the worktree |
 | `notify_bots`, `notify_claude`, `notify_checks` | alerts for comments by bots (false), for the AI tool (true), for failing checks (true) |
 | `review_bots` | also list pull requests by bots under Reviews (false) |
+| `push_new` | push a new worktree's branch right away (true). When off, no checks run on an empty branch: `Publish` in Source Control pushes it, and so does opening a pull request |
+| `open_chat` | a worktree with an earlier chat: `"ask"`, `"last"` (go on with it) or `"new"` |
 | `stuck_labels` | labels that hold a pull request up (`"do not merge"`, `"dnm"`, `"blocked"`, `"on hold"`). Capitals and dashes don't matter |
 | `stale_days` | days without any change that the On hold list tells you about (14; 0 turns it off) |
 | `skills_hidden`, `skill_groups_hidden` | what the Skills list leaves out: skills by what runs them, like `"/release"`, and groups (`"repo"`, `"own"`, `"other"`, `"more"`) |
@@ -274,7 +325,9 @@ Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` 
 
 The password store is the login keychain on macOS, your desktop's keyring on Linux, and the Credential Manager on Windows. Without one, a token isn't saved: BranchCanopy never writes it to a file.
 
-With Claude Code, Jira also works without a token if you have added Claude's Atlassian connector: a short `claude -p` run reads your tickets every 15 minutes. It may only read, and it counts towards your Claude usage. A token is faster and costs nothing.
+**An Atlassian API token is the best way to connect Jira, whichever AI tool you use.** It also covers the Confluence pages linked to your tickets. BranchCanopy then asks Jira directly: updates come sooner, and no AI usage is spent. Codex, Gemini CLI and other tools need one.
+
+Only Claude Code can also do without, if you have added Claude's Atlassian connector: a short `claude -p` run reads your tickets every 15 minutes while Herdr is open. It may only read, and it counts towards your Claude usage, even when you don't chat. Your open tickets under `+ New Worktree` are then only looked up when you click for them.
 
 For the Atlassian token, choose **Create API token**, not the one *with scopes*, which works at another address. It lasts a year at most; then sign in again. Only Atlassian's cloud works (`something.atlassian.net`), not a Jira on your company's own server.
 
@@ -291,8 +344,9 @@ BranchCanopy has no server and sends nothing anywhere else.
 | Something failed and the message is gone | It is in the `Errors` tab. |
 | A card shows no ticket | The branch name needs its key (`ABC-123-…`) or, for an issue, its number at the start (`123-…`). |
 | Pull requests or tickets don't load | The gear, `Connections`: it says which sign-in is missing. |
-| The dev stack says its address is taken | Another worktree runs on it. Stop that one first, or use `$CANOPY_PORT` in the command. |
-| Tests fail because a database isn't there | Start the worktree's dev stack, then run them again. |
+| The app says its address is taken | Another worktree runs on it. Stop that one first, or use `$CANOPY_PORT` in the command. |
+| The AI tool doesn't know its worktree's app | Set the app up on the card first, then start a new chat: a tool looks for skills when it starts. |
+| Tests fail because a database isn't there | Start the worktree's app, then run them again. |
 | No tests are run | None belong to what changed. `Other options`, `Run all tests`. |
 | No notifications | They only come while Herdr is open with this layout. Check the `Notifications` tab too. |
 | A worktree can't be removed on Windows | A program still uses it, such as an editor. Close it and try again. |

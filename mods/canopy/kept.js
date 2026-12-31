@@ -31,8 +31,12 @@ export const kept = {
   aside: part("aside", ["data.js"]),
   /** { worktree's path: [{ id, text, color }] }, the sticky notes */
   notes: part("notes", ["notes.js"]),
+  /** { worktree's path: when its chat was finished }, until you reply in it: see bell.js */
+  turns: part("turns", ["bell.js", "data.js"]),
   /** The one slow thing going on, or null: see jobs.js */
   job: part("job", ["data.js", "jobs.js"]),
+  /** { path, at }: the worktree that somebody asked to open */
+  openAsk: part("openAsk", ["data.js"]),
   /** { path, at } of the card's menu that is open, for the dots on that card */
   menu: part("menu", ["menu.js"]),
   /** { space: [terminals] } that need no AI tool opened beside them */
@@ -42,7 +46,7 @@ export const kept = {
   /** { stacks: { worktree's path: … } }, the dev stacks as stack.py knows them */
   stacks: part("stacks", ["stack.js"]),
   /** { worktree's path: the tabs its dev stack was started in } */
-  stackTabs: part("stackTabs", ["stack.js"]),
+  stackTabs: part("stackTabs", ["serve.js", "stack.js"]),
   /** When somebody asked to look at the dev stacks right now */
   stacksAsk: part("stacksAsk", ["stack.js"]),
   /** { path, at }: the app that somebody asked to stop */

@@ -15,6 +15,8 @@
   "notify_claude": true,
   "notify_checks": true,
   "review_bots": false,
+  "push_new": true,
+  "open_chat": "ask",
   "poll_seconds": 60,
   "jira_minutes": 15,
   "code_size": 11,

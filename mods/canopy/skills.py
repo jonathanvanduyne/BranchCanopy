@@ -8,6 +8,7 @@ A file that can't be understood is left out, and so is one that its author keeps
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 from itertools import islice
@@ -164,29 +165,44 @@ def follow(file):
 
 
 def commands(stream):
-    """The commands in what Claude Code answers when a program asks what it can do."""
+    """The commands in what Claude Code answers when a program asks what it can do. It answers several times, and the last one that lists any knows the most."""
+    rows = []
     for line in stream.splitlines():
         try:
-            got = json.loads(line)
-            rows = got["response"]["response"]["commands"] if got.get("type") == "control_response" else []
-            for c in rows:
-                name = c["name"]
-                if NAME.fullmatch(name) and not (c.get("builtin") and name not in CLAUDES_OWN):
-                    yield {"name": name, "about": short(c.get("description")), "hint": short(c.get("argumentHint")), "say": f"/{name}", "origin": "more", "file": None}
-        except (ValueError, KeyError, TypeError, AttributeError):
+            said = json.loads(line)["response"]["response"]["commands"]
+        except (ValueError, KeyError, TypeError):
             continue
+        rows = said if said and isinstance(said, list) else rows
+    for c in (c for c in rows if isinstance(c, dict)):
+        name = str(c.get("name"))
+        if NAME.fullmatch(name) and not (c.get("builtin") and name not in CLAUDES_OWN):
+            yield {"name": name, "about": short(c.get("description")), "hint": short(c.get("argumentHint")), "say": f"/{name}", "origin": "more", "file": None}
+
+
+# What Claude Code is asked, in this order. It fetches the skills and plugins of your account only while it answers, so the first answer lacks those you just
+# added. An older version refuses what it doesn't know, and its first answer counts.
+ASKED = ["initialize", "reload_skills", "reload_plugins"]
 
 
 def more(claude):
     """Asks Claude Code itself, which neither starts a chat nor uses any tokens. It is started outside the worktree and with your own settings only, so
-    nothing of a branch runs, and without your hooks."""
+    nothing of a branch runs, and without your hooks. When fetching takes too long, what it knows without counts."""
+    try:
+        found = answers(claude, ASKED, 15)
+    except subprocess.TimeoutExpired:
+        found = answers(claude, ASKED[:1], 10)
+    return sorted(commands(found), key=lambda s: s["name"].lower())
+
+
+def answers(claude, questions, seconds):
+    """What it prints when it is asked these. Both tries together have to end before skills.js gives up."""
+    asked = "".join(json.dumps({"type": "control_request", "request_id": what, "request": {"subtype": what}}) + "\n" for what in questions)
     with tempfile.TemporaryDirectory() as folder:
         settings = os.path.join(folder, "settings.json")
         Path(settings).write_text('{"disableAllHooks": true}', encoding="utf-8")
         r = system.run([claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "user", "--strict-mcp-config",
-                        "--no-session-persistence", "--settings", settings], cwd=folder, timeout=20,
-                       input=json.dumps({"type": "control_request", "request_id": "1", "request": {"subtype": "initialize"}}) + "\n")
-    return sorted(commands(r.stdout), key=lambda s: s["name"].lower())
+                        "--no-session-persistence", "--settings", settings], cwd=folder, timeout=seconds, input=asked)
+    return r.stdout
 
 
 def main():

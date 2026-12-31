@@ -53,7 +53,7 @@ beforeEach(() => {
     "stack.py state": { stacks: {} },
     "testing.py state": {},
   };
-  Object.assign(state, { shared: new Map(), files: {}, spaces: [], agents: [], panes: [], overlays: [], told: [], ran: [] });
+  Object.assign(state, { shared: new Map(), files: {}, spaces: [], agents: [], panes: [], overlays: [], told: [], ran: [], hc: null });
   state.exec = async (_python, args) => {
     const file = args.findIndex(a => /\.py$/.test(a)),
       what = `${args[file].split("/").pop()} ${args[file + 1]}`,
@@ -151,6 +151,39 @@ test("a chat counts as finished once it was quiet for two seconds, and not while
   await window.pass(4000);
   assert.deepEqual(titles(), ["Claude is finished"]);
 });
+test("a finished chat stays your turn until you reply in it, also after a restart", async () => {
+  const chat = (status, focused = true) => {
+    state.agents = status ? [{ address: "1", space: "s", space_name: "a", status, focused }] : [];
+  };
+  state.spaces = [{ id: "s", name: "a", folder: "/w/a", active: true, tabs: [] }];
+  let window = await open();
+  const waits = () => Object.keys(kept.turns.get() ?? {});
+  chat("idle");
+  await window.pass(4000);
+  assert.deepEqual(waits(), [], "a chat that never did anything");
+  chat("working");
+  await window.pass(4000);
+  chat("blocked");
+  await window.pass(4000);
+  assert.deepEqual(waits(), [], "a question has the red dot");
+  chat("working");
+  await window.pass(4000);
+  chat("done");
+  await window.pass(4000);
+  assert.deepEqual(waits(), ["/w/a"], "also when you look at it");
+  chat("idle");
+  window = await open();
+  await window.pass(4000);
+  assert.deepEqual(waits(), ["/w/a"]);
+  chat("working");
+  await window.pass(4000);
+  assert.deepEqual(waits(), []);
+  chat("idle");
+  await window.pass(4000);
+  chat(null);
+  await window.pass(4000);
+  assert.deepEqual(waits(), [], "you closed the chat");
+});
 test("a test run that is asked for runs once, and says how it went", async () => {
   answers["testing.py run"] = { state: "failed", failed: 1, passed: 2, failures: [], ran: [], alone: [], stamp: "1" };
   const window = await open();
@@ -170,4 +203,85 @@ test("what was asked for before the window opened isn't done now", async () => {
   const window = await open();
   await window.pass(3000);
   assert.deepEqual([times("testing.py run"), times("stack.py stop"), kept.stops.get()], [0, 0, {}]);
+});
+
+/** The window with worktree a open, whose AI tool asks for something with app.py. Returns the answer. */
+async function chatAsks(ask, more = {}) {
+  state.spaces = [{ id: "s1", folder: "/w/a", active: true, tabs: [{ id: "chat", name: "claude" }] }];
+  state.panes = [{ space: "s1", tab: "chat", folder: "/w/a", terminal: "t1" }];
+  Object.assign(answers, more);
+  const window = await open();
+  state.files["/app/canopy-data/app-ask.json"] = JSON.stringify({ id: "1", path: "/w/a", at: now, ...ask });
+  await window.pass(2000);
+  return { window, answer: JSON.parse(state.files["/app/canopy-data/app-answer.json"] ?? "null") };
+}
+const app = more => ({ stacks: { "/w/a": { main: false, set: true, running: false, taken: false, alive: false, url: "http://localhost:4110", ...more } } });
+const opened = () => state.ran.filter(([what]) => what === "tab.new").map(([, spec]) => spec);
+
+test("an app that the chat asks for starts once, in a tab of its worktree, and the chat stays in front", async () => {
+  const { window, answer } = await chatAsks({ what: "start" }, { "stack.py state": app() });
+  assert.deepEqual(answer, { id: "1", busy: true });
+  state.spaces[0].tabs.push({ id: "app", name: "App" });
+  await window.pass(5000);
+  assert.deepEqual(JSON.parse(state.files["/app/canopy-data/app-answer.json"]), { id: "1" });
+  assert.equal(kept.stackTabs.get()["/w/a"], "app");
+  assert.deepEqual(
+    opened().map(({ space, name, folder, focus }) => [space, name, folder, focus]),
+    [["s1", "App", "/w/a", false]],
+  );
+});
+test("the chat can't start what already starts, a teammate's app, or one of a worktree that isn't there", async () => {
+  assert.deepEqual((await chatAsks({ what: "start" }, { "stack.py state": app({ alive: true }) })).answer, { id: "1" });
+  assert.match((await chatAsks({ what: "start", path: "/elsewhere" })).answer.error, /doesn't show this worktree/);
+  assert.match((await chatAsks({ what: "constructor" })).answer.error, /doesn't show this worktree/);
+  const theirs = { "status.py remote": { ...answers["status.py remote"], reviews: [{ repo: "/shop", branch: "a", author: "sam" }] } };
+  assert.match((await chatAsks({ what: "start" }, theirs)).answer.error, /teammate's branch/);
+  assert.match((await chatAsks({ what: "stop" }, theirs)).answer.error, /teammate's branch/);
+  assert.deepEqual([opened(), times("stack.py stop")], [[], 0]);
+});
+test("a teammate's worktree stays one for the chat when it switches the branch in it", async () => {
+  kept.allowed.set({ "/w/a": "mark" });
+  for (const what of ["start", "stop"]) assert.match((await chatAsks({ what }, { "stack.py state": app() })).answer.error, /teammate's branch/);
+  assert.deepEqual([opened(), times("stack.py stop")], [[], 0]);
+});
+test("while an app is being stopped, the chat neither starts it nor stops it again", async () => {
+  for (const what of ["start", "stop"]) {
+    const { window } = await chatAsks({ what: "log" }, { "stack.py state": app({ alive: true, running: true }) });
+    kept.stops.set({ "/w/a": { busy: true } });
+    state.files["/app/canopy-data/app-ask.json"] = JSON.stringify({ id: "2", path: "/w/a", at: Date.now(), what });
+    await window.pass(2000);
+    assert.match(JSON.parse(state.files["/app/canopy-data/app-answer.json"]).error, /being stopped right now/);
+  }
+  assert.deepEqual([opened(), times("stack.py stop")], [[], 0]);
+});
+test("two apps that start at once each keep their own tab", async () => {
+  const { window } = await chatAsks({ what: "start" }, { "stack.py state": app() });
+  state.spaces.push({ id: "s2", folder: "/w/b", tabs: [{ id: "other", name: "App" }] });
+  await window.pass(1000);
+  assert.equal(kept.stackTabs.get()?.["/w/a"], undefined);
+  state.spaces[0].tabs.push({ id: "app", name: "App" });
+  await window.pass(1000);
+  assert.equal(kept.stackTabs.get()["/w/a"], "app");
+});
+test("a question of the chat that is too old is left alone", async () => {
+  assert.equal((await chatAsks({ what: "start", at: now - 60000 }, { "stack.py state": app() })).answer, null);
+  assert.deepEqual(opened(), []);
+});
+test("the chat hears why its app wasn't stopped, and reads what the app said", async () => {
+  assert.match((await chatAsks({ what: "stop" }, { "stack.py state": app({ running: true }) })).answer.error, /started outside BranchCanopy/);
+  assert.match((await chatAsks({ what: "log" })).answer.error, /no tab of this app/);
+  kept.stackTabs.set({ "/w/a": "chat" });
+  state.hc = async ([what, terminal]) => ({ code: 0, stdout: `${what} ${terminal}\nready\n\n`, stderr: "" });
+  assert.deepEqual((await chatAsks({ what: "log" })).answer, { id: "1", text: "read t1\nready" });
+});
+test("your AI tool is told about the apps once one can start, and again when the settings change", async () => {
+  const window = await open();
+  await window.pass(20000);
+  assert.equal(times("app.py teach"), 0);
+  answers["stack.py state"] = app();
+  await window.pass(20000);
+  assert.equal(times("app.py teach"), 1);
+  state.files["/app/canopy.json"] = JSON.stringify({ repos: ["/shop"], poll_seconds: 60, agent: ["codex"] });
+  await window.pass(20000);
+  assert.equal(times("app.py teach"), 2);
 });

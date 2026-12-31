@@ -6,10 +6,11 @@ import { button, iconButton } from "./button.js";
 import { agentName, argv, colorOf, icon, openFile, prefers, press, programName, showSetting, tool, worktrees } from "./data.js";
 import { SKILL_GROUPS } from "./defaults.js";
 import { backdrop, gone, sheet } from "./dialog.js";
+import { holdKeys } from "./keys.js";
 import { field } from "./field.js";
 import { looking, nothing, wrong } from "./notice.js";
 import { flip, sorted } from "./shown.js";
-import { ROUND, TEXT } from "./sizes.js";
+import { HEIGHT, ROUND, SPACE, TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
 import { askAgent } from "./work.js";
 
@@ -18,10 +19,11 @@ const HOME = { claude: ".claude/skills", gemini: ".gemini/skills" }; // where a 
 
 export class Skills {
   init(_props, cx) {
-    this.handle = cx.focus_handle();
+    holdKeys(this, cx);
     this.rows = null;
     this.more = [];
     this.error = null;
+    this.looking = false;
     this.shown = null;
     this.query = "";
     this.typing = null;
@@ -41,25 +43,40 @@ export class Skills {
     });
     if (checking()) return;
     this.search.focus();
-    const path = props().path;
+    this.look(cx);
+  }
+  /** Reads the list, again when you `asked` for it. What is there stays until the new one has come, and also when it can't be read. */
+  look(cx, asked = false) {
+    if (this.looking) return;
+    this.looking = true;
+    this.error = null;
+    const read = args => tool("skills.py", args, 30000, { config: true, data: false });
     cx.spawn(async cx => {
-      try {
-        this.rows = await tool("skills.py", ["list", path], 30000, { config: true, data: false });
-      } catch (e) {
-        this.rows = [];
-        this.error = String(e.message ?? e);
-      }
+      const folders = read(["list", props().path]).then(
+        rows => {
+          this.rows = rows;
+          cx.notify(); // the other half takes a moment longer, and the list is of use without it
+        },
+        e => {
+          this.rows ??= [];
+          this.error = String(e.message ?? e);
+          cx.notify();
+        },
+      );
+      const others = read(["more"]).then(
+        more => {
+          this.more = more;
+        },
+        e => {
+          if (asked) this.error ??= String(e.message ?? e);
+          else console.warn(`skills: ${e.message ?? e}`);
+        },
+      );
+      await Promise.all([folders, others]);
+      this.looking = false;
       cx.notify();
     });
-    // Takes a moment longer, and the list is of use without it.
-    cx.spawn(async cx => {
-      try {
-        this.more = await tool("skills.py", ["more"], 30000, { config: true, data: false });
-      } catch (e) {
-        console.warn(`skills: ${e.message ?? e}`);
-      }
-      cx.notify();
-    });
+    cx.notify();
   }
   input(name, placeholder) {
     const field = InputState.new({ placeholder });
@@ -309,9 +326,26 @@ export class Skills {
           color: colorOf(w),
           rows: v_flex()
             .gap(14)
-            .child(field("skills-search", this.search, this.typing === "search", t))
-            .children(this.list(w, t))
-            .when(Boolean(this.error), el => el.child(wrong(this.error, t))),
+            .child(
+              h_flex()
+                .gap(SPACE.normal)
+                .items_center()
+                .child(
+                  div()
+                    .flex_1()
+                    .min_w(0)
+                    .child(field("skills-search", this.search, this.typing === "search", t)),
+                )
+                .child(
+                  button("skills-refresh", "Refresh", "quiet", t, (_e, cx) => this.look(cx, true), {
+                    mark: "mods/canopy/refresh.svg",
+                    busy: this.looking,
+                    tip: "Look for new skills",
+                  }).h(HEIGHT.field),
+                ),
+            )
+            .when(Boolean(this.error), el => el.child(wrong(this.error, t)))
+            .children(this.list(w, t)),
         },
         t,
       ),

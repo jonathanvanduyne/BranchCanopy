@@ -131,7 +131,7 @@ function full(theme) {
       status: "working",
       tabs: [
         { id: "t1", active: true, named: false },
-        { id: "t2", named: true, name: "Dev stack" },
+        { id: "t2", named: true, name: "App" },
       ],
     },
   ];

@@ -12,18 +12,22 @@ import {
   agentName,
   argv,
   busy,
+  chatToOpen,
   colorOf,
   forgetColor,
   holding,
   job,
-  ownerOf,
+  openAgain,
   programName,
   report,
+  resume,
   served,
   spaceOf,
   stackOf,
+  startOpening,
   tool,
   unsafe,
+  waitsForYou,
   warnUnsafe,
   worktrees,
 } from "./data.js";
@@ -31,7 +35,7 @@ import { kept } from "./kept.js";
 import { locked, wrong } from "./notice.js";
 import { TEXT } from "./sizes.js";
 import { leaveHome } from "./home.js";
-import { stopStack } from "./stack.js";
+import { cleanStack, stopStack } from "./stack.js";
 import { steps } from "./steps.js";
 import { theme } from "./theme.js";
 
@@ -44,9 +48,29 @@ export class Jobs {
   constructor(reread) {
     this.reread = reread;
     this.mine = null;
+    this.openAsked = kept.openAsk.get()?.at; // what was asked for before isn't done now
+  }
+
+  /** Looks for an earlier chat in the worktree that somebody asked to open, then opens it. A second click meanwhile does nothing. */
+  opens(cx) {
+    const asked = kept.openAsk.get();
+    if (!asked || asked.at === this.openAsked) return;
+    this.openAsked = asked.at;
+    const w = worktrees().find(w => w.path === asked.path);
+    if (!w || this.looking || busy()) return;
+    this.looking = true;
+    cx.spawn(async () => {
+      try {
+        const chat = await chatToOpen(w, chat => openAgain(w, chat));
+        if (chat !== undefined) startOpening(w, chat ? resume(chat) : argv());
+      } finally {
+        this.looking = false;
+      }
+    });
   }
 
   tick(cx) {
+    this.opens(cx);
     const j = job();
     if (!busy() || j.id === this.mine) return;
     // Not started by this copy: it was running when BranchCanopy was reloaded or Herdr quit.
@@ -84,7 +108,14 @@ export class Jobs {
     let over = false,
       moved = false;
     this.say("Getting the latest");
-    const work = ask("create", j.repo, j.branch, ...(j.existing ? ["existing"] : [])).finally(() => {
+    const work = ask(
+      "create",
+      j.repo,
+      j.branch,
+      ...(j.existing ? ["existing"] : []),
+      ...(j.local ? ["local"] : []),
+      ...(j.base ? [`from:${j.base}`] : []),
+    ).finally(() => {
       over = true;
     });
     work.catch(() => null);
@@ -95,7 +126,7 @@ export class Jobs {
       if (moved && !over) this.say(step);
     }
     const made = await work;
-    if (!made.pushed) {
+    if (made.error) {
       await this.reread(cx);
       throw Object.assign(new Error(`The worktree is ready, but the branch isn't pushed yet: ${made.error}`), { made: made.path });
     }
@@ -109,7 +140,7 @@ export class Jobs {
     await this.reread(cx); // so its card and color are there first
     const w = worktrees().find(w => w.path === j.path);
     if (!w) throw new Error("Its folder is no longer a worktree of this repository");
-    const waits = Boolean(j.plain || ownerOf(w)); // a teammate's: the AI tool starts there when you say so, see allow.js
+    const waits = j.plain || waitsForYou(w); // a teammate's: the AI tool starts there when you say so, see allow.js
     kept.job.set({ ...job(), path: j.path });
     const there = spaceOf(w),
       plain = waits || Boolean(unsafe(w)) || !AGENTS[programName(argv()[0])]; // Herdr may not know another tool as an agent: then its terminal is all to wait for
@@ -139,8 +170,9 @@ export class Jobs {
     this.say("Checking it once more");
     if ((await ask("inspect", j.repo, j.path)).seen !== j.seen) throw new Error("Something changed in this worktree since you looked. Check it again.");
     let left = false;
+    const cleanup = !j.main && !j.unclean && stackOf({ path: j.path })?.cleanup;
     if (!j.main && stackOf({ path: j.path })?.running) {
-      this.say("Stopping its dev stack");
+      this.say("Stopping its app");
       left = (await stopStack({ path: j.path })) === false;
     }
     const open = madeIn(j.path);
@@ -155,6 +187,10 @@ export class Jobs {
       // The space goes first, its programs a moment later. Windows deletes no folder that one of them is still in.
       for (const until = Date.now() + 8000; terminals().some(x => x.state === "live" && theirs.has(x.address)) && Date.now() < until;) await cx.sleep(50);
     }
+    if (cleanup) {
+      this.say("Cleaning up its data");
+      await cleanStack({ path: j.path });
+    }
     this.say(j.main ? `Switching to ${j.to}` : "Deleting the folder");
     const done = await ask("remove", j.repo, j.path, j.seen, j.discard ? "1" : "0", j.drop ? "1" : "0");
     if (!j.main) forgetColor(j.path);
@@ -166,7 +202,7 @@ export class Jobs {
       body: [
         done.stashed && `Your changes are in the stash “${done.stashed}”.`,
         done.branch_deleted ? "The local branch is deleted too." : j.name && "The local branch is still there.",
-        left && "Its dev stack wasn't started by BranchCanopy, so it may still run.",
+        left && "Its app wasn't started by BranchCanopy, so it may still run.",
       ]
         .filter(Boolean)
         .join(" "),

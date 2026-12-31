@@ -1,4 +1,5 @@
 """Run: python3 tests/run.py. Installs into a temporary folder, never into your Herdr."""
+import io
 import json
 import os
 import re
@@ -28,14 +29,52 @@ class Install(unittest.TestCase):
         first = {f.name: f.stat().st_mtime_ns for f in mod.iterdir()}
         self.assertLessEqual({f.name for f in (HERE / "mods" / "canopy").iterdir() if f.is_file() and f.suffix != ".ts"}, set(first))
         (mod / "main.js").write_text("old")
-        install.install(self.app)
+        with mock.patch("sys.stdout", io.StringIO()):
+            install.install(self.app)
         self.assertEqual((mod / "main.js").read_bytes(), (HERE / "mods" / "canopy" / "main.js").read_bytes())
+        self.assertEqual([f.read_text() for f in mod.glob("main.js.changed-*")], ["old"])
         self.assertEqual({n for n, at in first.items() if (mod / n).stat().st_mtime_ns != at} - {"main.js", "__pycache__"}, set())
         self.assertEqual((self.app / "canopy.json").read_text(), '{"repos": ["mine"]}')
-        self.assertTrue((self.app / "themes" / "proton.json").is_file() and (self.app / "mods" / "canopy" / "theme.json").is_file())
+        self.assertTrue((self.app / "themes" / "branchcanopy.json").is_file() and (self.app / "mods" / "canopy" / "theme.json").is_file())
         where = "import importlib.util, sys; print(importlib.util.cache_from_source(sys.argv[1]))"  # Apple's Python keeps compiled files in a folder of its own
         compiled = subprocess.run([install.system.python(), "-X", "utf8", "-c", where, str(mod / "system.py")], capture_output=True, encoding="utf-8").stdout.strip()
         self.assertTrue(os.path.isfile(compiled), compiled)
+
+    def test_an_update_deletes_only_what_the_last_install_put_there(self):
+        self.app.mkdir()
+        mod = install.install(self.app)
+        (mod / "mine.js").write_text("mine")
+        install.put_all(mod, {**self.files(mod), "old.js": b"old", "changed.js": b"old"})  # an older version
+        (mod / "changed.js").write_text("better")
+        with mock.patch("sys.stdout", io.StringIO()) as said:
+            install.install(self.app)
+        self.assertFalse((mod / "old.js").exists() or (mod / "changed.js").exists())
+        self.assertEqual((mod / "mine.js").read_text(), "mine")
+        [copy] = mod.glob("changed.js.changed-*")
+        self.assertEqual(copy.read_text(), "better")
+        self.assertIn(str(copy), said.getvalue())
+        install.install(self.app)
+        self.assertTrue(copy.is_file(), "the next update keeps the copy")
+
+    def files(self, mod):
+        return {name: (mod / name).read_bytes() for name in json.loads((mod / install.LIST).read_text(encoding="utf-8"))}
+
+    def test_a_file_renamed_only_in_case_is_there_after_the_update(self):
+        install.put_all(self.app, {"Seam.js": b"old"})
+        install.put_all(self.app, {"seam.js": b"new"})
+        self.assertEqual({f.name: f.read_bytes() for f in self.app.glob("*.js")}, {"seam.js": b"new"})
+
+    def test_without_a_list_or_with_a_broken_one_nothing_is_deleted(self):
+        for list_ in (None, "{", "[1]", "3", '{"../canopy.json": "x"}'):
+            mod = self.app / "mods" / "canopy"
+            mod.mkdir(parents=True, exist_ok=True)
+            (mod / "old.js").write_text("old")
+            (self.app / "mods" / "canopy.json").write_text("mine")
+            if list_ is not None:
+                (mod / install.LIST).write_text(list_)
+            install.install(self.app)
+            self.assertTrue((mod / "old.js").is_file() and (self.app / "mods" / "canopy.json").is_file(), list_)
+            self.assertEqual(self.files(mod)["main.js"], (HERE / "mods" / "canopy" / "main.js").read_bytes())
 
     def test_the_layout_has_its_name_and_picture_in_herdr(self):
         self.app.mkdir()
@@ -51,6 +90,20 @@ class Install(unittest.TestCase):
         self.assertIn("](preview.png)", (HERE / "RECIPE.md").read_text(encoding="utf-8"))
         for file in re.findall(r'file: "(.+?)"', (HERE / "mods" / "canopy" / "colors.js").read_text(encoding="utf-8")):
             self.assertTrue((HERE / "mods" / "canopy" / file).is_file(), file)
+
+    def test_a_theme_of_somebody_elses_stays_as_it_is(self):
+        theirs = self.app / "themes" / "proton.json"
+        theirs.parent.mkdir(parents=True)
+        theirs.write_text('{"background": "#000000"}')
+        install.install(self.app)
+        self.assertEqual(theirs.read_text(), '{"background": "#000000"}')
+
+    def test_the_layout_the_installer_and_the_window_mean_the_same_theme_file(self):
+        self.app.mkdir()
+        install.install(self.app)
+        file = f"themes/{json.loads((HERE / 'layouts' / 'BranchCanopy.json').read_text(encoding='utf-8'))['theme']}.json"
+        self.assertEqual((self.app / file).read_bytes(), (HERE / "mods" / "canopy" / "theme.json").read_bytes())
+        self.assertIn(f"${{appHome()}}/{file}`", (HERE / "mods" / "canopy" / "data.js").read_text(encoding="utf-8"))
 
     def test_an_update_keeps_the_order_and_the_sizes_of_the_islands(self):
         file, ids = self.app / "layouts" / "BranchCanopy.json", lambda node: [c["id"] for c in node["children"]]
@@ -91,6 +144,31 @@ class Install(unittest.TestCase):
         r = subprocess.run([python, "-X", "utf8", str(mod / "status.py"), "local", str(self.app / "canopy.json"), str(self.app / "canopy-data")], capture_output=True, text=True)
         self.assertEqual(json.loads(r.stdout or "null"), {"repos": []}, r.stderr)
         self.assertEqual(subprocess.run([sh, "-c", "echo yes"], capture_output=True, text=True).stdout.strip(), "yes")
+
+    def main(self, *args):
+        """What it prints, and whether it switched the window."""
+        self.app.mkdir(exist_ok=True)
+        with mock.patch.object(install, "app_home", return_value=self.app), mock.patch.object(install, "show", return_value=True) as show, mock.patch("sys.stdout", io.StringIO()) as out:
+            install.main(args)
+        return out.getvalue(), show.called
+
+    def test_an_open_window_switches_unless_you_say_no(self):
+        said, switched = self.main()
+        self.assertTrue(switched and "It is open in Herdr" in said, said)
+        said, switched = self.main("--no-switch")
+        self.assertFalse(switched)
+        self.assertIn('choose the layout "BranchCanopy"', said)
+
+    def test_an_option_it_does_not_know_installs_nothing(self):
+        with mock.patch("sys.stderr", io.StringIO()) as said, self.assertRaises(SystemExit):
+            self.main("--no-swich")
+        self.assertIn("--no-swich", said.getvalue())
+        self.assertEqual(list(self.app.iterdir()), [])
+
+    @unittest.skipIf(install.system.WINDOWS, "Windows runs install.py itself")
+    def test_install_sh_passes_its_options_on(self):
+        r = subprocess.run(["sh", str(HERE / "install.sh"), "--help"], capture_output=True, encoding="utf-8")
+        self.assertIn("--no-switch", r.stdout, r.stderr)
 
     @unittest.skipUnless(os.environ.get("CANOPY_HERDR"), "needs the Herdr app: its path in CANOPY_HERDR")
     def test_herdr_can_load_it(self):

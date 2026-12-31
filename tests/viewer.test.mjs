@@ -80,42 +80,37 @@ test("the dots on a card are an arrow while their menu is open, and dots again h
   const s = new Strip(),
     color = "#44E1F9",
     w = { path: ROOT, repo: "/shop", branch: "a", tickets: [] },
-    at = () =>
-      [
+    arrow = () => {
+      const [dots, up] = [
         ...s
           .dots(w, 0, color)
           .html()
-          .matchAll(/left:([\d.]+)px;top:([\d.]+)px/g),
-      ].map(m => [Number(m[1]), Number(m[2])]),
-    wide = () => new Set(at().map(([, top]) => top)).size > 1,
+          .matchAll(/opacity:([01])/g),
+      ].map(m => m[1] === "1");
+      assert.equal(dots, !up); // always one of the two
+      return up;
+    },
     was = Date.now;
-  assert.equal(new Set(at().map(String)).size, 3); // three dots
+  assert.equal(arrow(), false);
   s.menuOf = ROOT;
   s.menus(cx);
-  const arrow = at(),
-    middle = arrow[(arrow.length - 1) / 2];
-  assert.ok(arrow.every(p => p === middle || p[1] > middle[1])); // the middle one is on top
-  assert.deepEqual(
-    arrow.map(p => p[1]),
-    arrow.map(p => p[1]).reverse(),
-  );
-  assert.equal(wide(), true); // clicked, and the menu is still on its way
+  assert.equal(arrow(), true); // clicked, and the menu is still on its way
   state.shared.set("canopy.menu", { path: ROOT, at: Date.now() });
   s.menus(cx);
-  assert.equal(wide(), true);
+  assert.equal(arrow(), true);
   try {
     Date.now = () => was() + 2000;
     s.menus(cx);
   } finally {
     Date.now = was;
   } // gone without a word
-  assert.equal(wide(), false);
+  assert.equal(arrow(), false);
   s.menuOf = ROOT;
   state.shared.set("canopy.menu", { path: ROOT, at: Date.now() });
   s.menus(cx);
   state.shared.set("canopy.menu", null);
   s.menus(cx);
-  assert.equal(wide(), false);
+  assert.equal(arrow(), false);
 });
 test("a card shows its sticky notes, and nothing where there are none, also when it is selected", async () => {
   const { noteTabs, noteRoom } = await import("../mods/canopy/notes.js"),

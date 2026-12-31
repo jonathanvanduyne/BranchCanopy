@@ -3,12 +3,14 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agents, checking, closeOverlay, props } from "herdr";
 import { button, option } from "./button.js";
-import { agentName, asideOf, busy, colorOf, drafts, hold, hostName, job, startJob, worktrees } from "./data.js";
+import { agentName, asideOf, busy, colorOf, drafts, hold, hostName, job, stackOf, startJob, worktrees } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
+import { holdKeys } from "./keys.js";
 import { ask, madeIn, progress } from "./jobs.js";
 import { looking, wrong } from "./notice.js";
 import { decision, heading, item } from "./row.js";
 import { SPACE } from "./sizes.js";
+import { UNCLEAN, plain } from "./stack.js";
 import { theme } from "./theme.js";
 import { check } from "./toggle.js";
 import { many } from "./words.js";
@@ -19,10 +21,10 @@ export class Remove {
     this.error = null;
     this.job = null;
     this.discard = false;
+    this.unclean = null; // whether to go on without the cleanup command: null until that failed
     this.drop = null; // whether the local branch goes too: null until you decide
-    this.handle = cx.focus_handle();
+    holdKeys(this, cx);
     if (checking()) return;
-    this.handle.focus();
     this.look(cx);
     cx.timer.every(150, cx => this.follow(cx));
   }
@@ -49,6 +51,7 @@ export class Remove {
     } else if (now.state === "failed") {
       this.job = null;
       this.error = now.error;
+      if (now.error?.startsWith(UNCLEAN)) this.unclean = false;
       this.look(cx);
       cx.notify();
     }
@@ -90,6 +93,7 @@ export class Remove {
       to: s.default,
       seen: s.seen,
       discard: this.discard,
+      unclean: this.unclean === true,
       drop: this.drop === true && s.droppable,
     });
     cx.notify();
@@ -135,8 +139,19 @@ export class Remove {
         .slice(0, 3)
         .map(f => f.slice(3).split("/").pop())
         .join(", ") + (files.length > 3 ? ` and ${files.length - 3} more` : "");
-    const goes = [],
+    const first = [], // to do before it
+      goes = [],
       stays = [];
+    if (s.using?.length && !main)
+      first.push(
+        item(
+          "terminal",
+          t.warning,
+          `${s.using.length > 1 ? "Other programs are" : "Another program is"} still in this folder`,
+          `${s.using.slice(0, 4).join(", ")}${s.using.length > 4 ? ` and ${s.using.length - 4} more` : ""}. ${s.using.length > 1 ? "They would be" : "It would be"} left in a folder that is gone.`,
+          t,
+        ),
+      );
     if (main)
       goes.push(
         item(
@@ -158,6 +173,8 @@ export class Remove {
           t,
         ),
       );
+    const cleanup = !main && stackOf({ path })?.cleanup;
+    if (cleanup && !this.unclean) goes.push(item("server", t.negative, "Its app's data", `Runs ${plain(cleanup, stackOf({ path }))}`, t));
     if (files.length && !main) goes.push(item("file-text", t.negative, many(files.length, "uncommitted file"), names, t));
     const unsaved = Object.keys(drafts()).filter(f => f.startsWith(`${path}/`));
     if (unsaved.length && !main)
@@ -183,6 +200,21 @@ export class Remove {
     if (s.droppable && this.drop !== null) (this.drop ? goes : stays).push(this.branch(t));
     stays.push(item("check", t.positive, `Everything on ${hostName(props().repo)}`, "The branch there and any pull request", t));
     const decide = [
+      ...(this.unclean !== null
+        ? [
+            check(
+              "remove-unclean",
+              this.unclean,
+              "Remove it without cleaning up",
+              "The cleanup command failed. What it would have deleted stays, and is yours to find",
+              t.warning,
+              t,
+              () => {
+                this.unclean = !this.unclean;
+              },
+            ),
+          ]
+        : []),
       ...(s.droppable && this.drop === null ? [this.branch(t)] : []),
       ...(this.lost
         ? [
@@ -203,6 +235,7 @@ export class Remove {
     const line = () => div().flex_none().h(1).bg(t.input),
       part = (name, color, rows) => v_flex().flex_none().gap(SPACE.roomy).child(heading(name, color)).children(rows);
     return [
+      ...(first.length ? [part("Close first", t.warning, first), line()] : []),
       part(main ? "What happens" : "Goes away", main ? t.accent : t.negative, goes),
       line(),
       ...(decide.length ? [part("Decide", t.warning, decide), line()] : []),

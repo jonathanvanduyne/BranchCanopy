@@ -119,7 +119,8 @@ def jira_link(cfg, key):
 
 def draft(cfg, path, titles):
     """`titles`: {ticket key: its title}, as far as the window knows them."""
-    branch, base = branch_of(path), base_of(path)
+    branch = branch_of(path)
+    base = worktree.goes_to(lambda *a: git(path, *a), branch)
     commits = [s for s in git(path, "log", "--no-merges", "--reverse", "--format=%s", f"refs/remotes/origin/{base}..HEAD").split("\n") if s]
     place = {**status.place_of(path), "path": status.trees_of(path)[0]["path"]}
     keys = status.tickets_of(branch, cfg, place)
@@ -150,7 +151,7 @@ def main():
         if mode == "push":
             out = push(path)
         elif mode == "update":
-            out = update(path, args[0] or base_of(path), args[1] == "1")
+            out = update(path, args[0] or worktree.goes_to(lambda *a: git(path, *a), branch_of(path)), args[1] == "1")
         elif mode == "draft":
             out = draft(cfg, path, json.loads(args[0]) if args else {})
         elif mode == "pr":

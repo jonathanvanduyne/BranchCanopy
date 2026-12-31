@@ -292,9 +292,26 @@ class Setup(unittest.TestCase):
         told = []
         with mock.patch.multiple(setup.system, KEEPS_WINDOW=False, colors=lambda: None), mock.patch.object(setup, "connect", side_effect=RuntimeError("no luck")), \
                 mock.patch.object(setup, "say", told.append), mock.patch.object(setup.settings, "config", return_value={}), \
-                mock.patch("builtins.input", lambda *_: told.append("waited")), mock.patch.object(sys, "argv", ["setup.py", "connect", "c", "d", "jira"]), self.assertRaises(SystemExit) as ended:
+                mock.patch("builtins.input", lambda *_: told.append("waited")), mock.patch.object(sys, "argv", ["setup.py", "connect", "c", self.dir, "jira"]), self.assertRaises(SystemExit) as ended:
             setup.main()
         self.assertEqual((told, ended.exception.code), (["\nThat didn't work: no luck", "waited"], 1))
+
+    def test_the_settings_say_why_a_sign_in_failed_until_one_works(self):
+        kept = lambda: setup.load(Path(self.dir) / setup.REFUSED, {})
+        for error, words in ((SystemExit("Jira refused that"), "Jira refused that"), (RuntimeError("no luck"), "That didn't work: no luck")):
+            with mock.patch.object(setup.settings, "config", return_value={}), mock.patch.object(setup, "connect", side_effect=error), self.assertRaises(type(error)):
+                setup.connect_and_note("c", self.dir, "jira")
+            self.assertEqual(kept(), {"jira": words})
+        with mock.patch.object(setup.settings, "config", return_value={}), mock.patch.object(setup, "connect", return_value="Signed in"):
+            setup.connect_and_note("c", self.dir, "azure")
+            self.assertIn("jira", kept(), "another sign-in says nothing about this one")
+            setup.connect_and_note("c", self.dir, "jira")
+        self.assertEqual(kept(), {})
+
+    def test_a_refused_jira_token_names_the_kind_that_works(self):
+        import web
+        with mock.patch.object(setup.jira, "get", side_effect=web.Refused("u", 401, "no", {}, None)), self.assertRaisesRegex(SystemExit, "with scopes.*Create API token"):
+            setup.jira_name("https://a.atlassian.net", "a@b.c", "t")
 
 
 if __name__ == "__main__":

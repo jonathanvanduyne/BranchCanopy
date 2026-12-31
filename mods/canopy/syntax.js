@@ -190,7 +190,7 @@ export function colors(t) {
 }
 /** The same for Herdr's own editor, which has its own idea of plain text. */
 export function editorSyntax(t) {
-  const { plain, ...kinds } = colors(t);
+  const { plain: _plain, ...kinds } = colors(t);
   return kinds;
 }
 

@@ -42,7 +42,7 @@ class Status(unittest.TestCase):
 
     def test_every_service_has_the_same_functions(self):
         takes = lambda f: [(p.name.lstrip("_"), p.default) for p in inspect.signature(f).parameters.values()]
-        for services, names in ((status.CODE, ("slug_of", "prs_of", "failing", "open_pr")), (status.TICKETS, ("keys_in", "look", "title"))):
+        for services, names in ((status.CODE, ("slug_of", "prs_of", "beyond", "failing", "open_pr")), (status.TICKETS, ("keys_in", "look", "title"))):
             first, *others = services.values()
             for service in others:
                 for name in names:
@@ -159,8 +159,68 @@ class Status(unittest.TestCase):
                   res("a", {"key": "AB-1", "fields": {"summary": "s"}}), res("b", {"comments": [{"id": "9"}]}), res("c", {"accountId": "me"}), res("d", "no such issue", is_error=True),
                   res("stray", {"key": "AB-3", "fields": {}}), {"type": "text", "text": '{"data":{"key":"AB-4","fields":{}}}'}]
         stream = "not json\n" + "\n".join(status.json.dumps({"type": "x", "message": {"content": [e]}}) for e in events)
-        self.assertEqual(jira.results_of(stream), ("me", {"AB-1": {"summary": "s"}}, {"AB-1": [{"id": "9"}]}))
+        self.assertEqual(jira.results_of(jira.lookups(stream)), ("me", {"AB-1": {"summary": "s"}}, {"AB-1": [{"id": "9"}]}))
         self.assertEqual(base.plain('<p><span data-type="mention">@Ann</span> it&#039;s<br>so</p>').split(), ["@Ann", "it's", "so"])
+
+    @staticmethod
+    def said(*calls):
+        """What `claude -p` prints for these lookups: (tool, key, what Jira answered)."""
+        rows = []
+        for n, (tool, key, answer) in enumerate(calls):
+            rows += [{"type": "tool_use", "id": str(n), "name": jira.CLAUDE_JIRA[1] + tool, "input": {"issueIdOrKey": key}},
+                     {"type": "tool_result", "tool_use_id": str(n), "content": status.json.dumps(answer), "is_error": answer is None}]
+        return "\n".join(status.json.dumps({"message": {"content": [r]}}) for r in rows)
+
+    def test_the_connectors_other_answers_are_read_too(self):
+        issue, note = {"key": "AB-1", "fields": {"summary": "s", "comment": {"comments": [{"id": "1"}]}}}, [{"id": "9"}]
+        read = lambda *calls: jira.results_of(jira.lookups(self.said(*calls)))
+        self.assertEqual(read(("getJiraIssue", "AB-1", {"issues": {"nodes": [issue]}})), (None, {"AB-1": issue["fields"]}, {"AB-1": [{"id": "1"}]}))
+        self.assertEqual(read(("getJiraIssue", "AB-1", issue), ("listJiraIssueComments", "AB-1", {"comments": {"nodes": note}}), ("atlassianUserInfo", None, {"account_id": "me"})),
+                         ("me", {"AB-1": issue["fields"]}, {"AB-1": note}))
+        for odd in ({"issues": "none"}, {"issues": {"nodes": [3]}}, [], "text", {"tickets": []}):
+            self.assertEqual(read(("getJiraIssue", "AB-1", odd))[1], {}, odd)
+        self.assertEqual(jira.said_in({"type": "doc", "content": [{"type": "mention", "attrs": {"id": "7"}}, {"type": "text", "text": "hi"}]})["mentions"], ["7"])
+
+    def by_claude(self, *streams):
+        """(what is shown, how often Claude was asked) when it prints these."""
+        said = iter(streams)
+        with mock.patch.object(jira, "ask_claude", side_effect=lambda *_: next(said)) as asked:
+            try:
+                return jira.by_claude({"jira": {"name": "Me"}}, "https://x.atlassian.net", ["AB-1"]), asked.call_count
+            except RuntimeError as e:
+                return str(e), asked.call_count
+
+    def test_each_way_that_claude_fails_has_words_of_its_own(self):
+        good = self.said(("getJiraIssue", "AB-1", {"issues": {"nodes": [{"key": "AB-1", "fields": {"summary": "s"}}]}}))
+        found, times = self.by_claude("<invoke name=getJiraIssue>", good)  # it only wrote the call down: asked once more
+        self.assertEqual((found["AB-1"]["summary"], times), ("s", 2))
+        for streams, words, often in ((["", "", good], "didn't look anything up", 2), ([self.said(("getJiraIssue", "AB-1", None))], "Atlassian connector", 1),
+                                      ([self.said(("getJiraIssue", "AB-1", {"new": "shape"}), ("atlassianUserInfo", None, {}))], "can't read that answer", 1),
+                                      ([self.said(("getJiraIssue", "AB-1", None), ("atlassianUserInfo", None, {"accountId": "me"}))], "Atlassian connector", 1)):
+            why, times = self.by_claude(*streams)
+            self.assertIn(words, why)
+            self.assertEqual(times, often, words)
+
+    def test_your_open_tickets_from_jira(self):
+        cfg, repo = {**CFG, "jira": {"site": "https://x.atlassian.net", "sites": {"/other": "https://y.atlassian.net"}}}, {"path": "/r"}
+        answer = {"issues": [{"key": "AB-1", "fields": {"summary": "s", "status": {"name": "To Do"}}}]}
+        with mock.patch.object(jira, "login", return_value=("a", "b")), mock.patch.object(jira, "get", return_value=answer) as get:
+            self.assertEqual(jira.mine(cfg, repo, None), ([{"key": "AB-1", "title": "s", "status": "To Do"}], False))
+            self.assertIn("statusCategory%20%21%3D%20Done", get.call_args[0][2])
+            self.assertEqual(jira.mine(cfg, {"path": "/other"}, None)[0][0]["key"], "y.atlassian.net/AB-1")
+        search = lambda answer: self.said(("searchJiraIssuesUsingJql", None, answer))
+        with mock.patch.object(jira, "login", return_value=None), mock.patch.object(jira, "ask_claude") as claude:
+            self.assertEqual(jira.mine(cfg, repo, None), ([], True))
+            claude.assert_not_called()  # it costs usage: only when you say so
+            claude.return_value = search({"issues": {"nodes": answer["issues"]}})
+            self.assertEqual([k["key"] for k in jira.mine(cfg, repo, "claude")[0]], ["AB-1"])
+            claude.return_value = search({"issues": {"nodes": []}})
+            self.assertEqual(jira.mine(cfg, repo, "claude"), ([], False))
+            claude.return_value = search(None)
+            with self.assertRaisesRegex(RuntimeError, "connector"):
+                jira.mine(cfg, repo, "claude")
+            with self.assertRaisesRegex(RuntimeError, "isn't connected"):
+                jira.mine({**cfg, "agent": ["codex"]}, repo, None)
 
     def test_each_comment_is_told_once(self):
         ev = [dict(id=i, at=at, bot=bot) for i, at, bot in (("old", "2026-01-01", False), ("new", "2026-01-03", False), ("told", "2026-01-03", False), ("bot", "2026-01-03", True))]
@@ -353,7 +413,64 @@ class Status(unittest.TestCase):
             github.prs_of("a/b", [f"x{i}" for i in range(8)])
         self.assertEqual(sh.call_count, 1)
         self.assertNotIn("comments(", github.GLANCE + github.REVIEW_FIELDS)
-        self.assertLessEqual((30 + 8) * lists(github.GLANCE) + 50 * lists(github.REVIEW_FIELDS), 500)
+        self.assertLessEqual((30 + 8) * lists(github.GLANCE) + (50 + 15) * lists(github.REVIEW_FIELDS), 700)
+
+    def test_what_came_after_your_review(self):
+        pr = lambda seen, *commits: {"url": "u", "viewerLatestReview": seen and {"commit": {"oid": seen}}, "latest": {"nodes": [{"commit": {"oid": c}} for c in commits]}}
+        self.assertEqual(pulls.since_review(pr("b", "a", "b", "c", "d")), {"count": 2, "more": False, "rewritten": False, "url": "u/files/b..d"})
+        for same in (pr("b", "a", "b"), pr(None, "a"), pr("b"), {"url": "u"}):
+            self.assertIsNone(pulls.since_review(same))
+        self.assertTrue(pulls.since_review(pr("gone", "a", "b"))["rewritten"])
+        many = pulls.since_review(pr("old", *map(str, range(github.MOST_COMMITS))))
+        self.assertEqual((many["count"], many["more"], many["rewritten"]), (github.MOST_COMMITS, True, False))
+        own = dict(pull(), **pr("a", "a", "b"), author={"login": "me", "__typename": "User"})
+        self.assertIsNone(pulls.summarize(own, "me")[0]["since"], "your own pull request")
+        self.assertEqual(pulls.summarize(own, "ann")[0]["since"]["count"], 1)
+
+    @staticmethod
+    def over(n, state, at, **more):
+        return {"number": n, "title": "t", "url": f"u/{n}", "state": state, "headRefName": "x", "headRefOid": f"c{n}", "mergedAt": at if state == "MERGED" else None, "closedAt": at, "isCrossRepository": False,
+                "viewerDidAuthor": True, "author": {"login": "me"}, **more}
+
+    def test_the_pull_request_that_is_over_and_the_one_a_commit_is_of(self):
+        over = self.over
+        said = {"id": "r", "b0": {"nodes": [over(1, "CLOSED", "2026-01-01"), over(2, "MERGED", "2026-01-02"), over(3, "MERGED", "2026-01-03", isCrossRepository=True)]}, "b1": {"nodes": []},
+                "h0": {"associatedPullRequests": {"nodes": [over(4, "OPEN", None, viewerDidAuthor=False, author={"login": "ann"})]}}, "h1": None,
+                "h2": {"associatedPullRequests": {"nodes": [over(5, "MERGED", "2026-01-01")]}}}
+        with mock.patch.object(github, "sh", return_value=json.dumps({"data": {"repository": said}})):
+            ended, there = github.beyond("a/b", ["x", "y"], ["o1", "o2", "o3"])
+        self.assertEqual({b: (pr["number"], pr["state"]) for b, pr in ended.items()}, {"x": (2, "merged")})
+        self.assertEqual({c: (pr["number"], pr["author"], pr["mine"]) for c, pr in there.items()}, {"o1": (4, "ann", False)}, "a commit of main is nobody's review")
+
+    def test_commits_after_a_merge_and_a_new_branch_with_an_old_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            git = lambda *a: subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@b.c", *a], cwd=d, check=True, capture_output=True, text=True).stdout.strip()
+            commit = lambda text: git("commit", "-q", "--allow-empty", "-m", text) or git("rev-parse", "HEAD")
+            git("init", "-q", "-b", "main")
+            commit("one")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            git("checkout", "-q", "-b", "x")
+            head = commit("work")
+            later = lambda head: status.after(d, "x", {"head": head}, "main")
+            self.assertEqual(later(head), 0)
+            commit("more")
+            self.assertEqual(later(head), 1)
+            git("checkout", "-q", "-B", "x", "main")
+            git("merge", "-q", "--no-ff", "-m", "merge", head)
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            self.assertIsNone(later(head), "it starts at main, where the old one is in already")
+            self.assertIsNone(later("0" * 40), "a commit that isn't here")
+
+    def test_only_worktrees_without_an_open_pull_request_are_looked_up_further(self):
+        trees = [{"path": "/m", "branch": "main", "head": "m"}, {"path": "/a", "branch": "a", "head": "1"}, {"path": "/b", "branch": "b", "head": "2"}, {"path": "/c", "branch": None, "head": "3"}]
+        repo = {"path": "/r", "name": "r", "host": "github", "slug": "o/r", "default": "main", "worktrees": trees, "error": None}
+        with mock.patch.object(github, "beyond", return_value=({"b": {"number": 2, "head": "2"}}, {"3": {"number": 9}})) as beyond, mock.patch.object(status, "after", return_value=0):
+            ended, heads = status.look_beyond(repo, [{"branch": "a"}])
+            self.assertEqual(beyond.call_args[0], ("o/r", ["b"], ["3"]))
+            self.assertEqual(([(e["branch"] if "branch" in e else e["number"], e["later"]) for e in ended], heads), ([(2, 0)], [{"number": 9, "repo": "/r", "commit": "3"}]))
+            beyond.reset_mock()
+            self.assertEqual(status.look_beyond({**repo, "worktrees": trees[:2]}, [{"branch": "a"}]), ([], []))
+            beyond.assert_not_called()
 
     def test_one_code_host_at_a_time(self):
         repos = [{"host": None}, {"host": "github"}, {"host": "azure"}]

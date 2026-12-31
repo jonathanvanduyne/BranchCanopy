@@ -1,15 +1,18 @@
-// The dialog behind "+ New Worktree": paste a ticket, get a pushed branch named after it, its worktree, and the AI tool reading the ticket.
+// The dialog behind "+ New Worktree": paste a ticket, get a branch named after it, its worktree, and the AI tool reading the ticket.
 // With a `branch` prop it checks that one out instead (a pull request without a worktree).
 import { div } from "gpui-kit";
 import { InputState, TextareaState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props } from "herdr";
 import { button, closeX } from "./button.js";
-import { agentName, argv, argvWith, busy, icon, job, press, prs, reviews, startJob, ticketName, ticketUrl, ticketWord, tracker } from "./data.js";
+import { Based } from "./based.js";
+import { agentName, argv, argvWith, busy, icon, job, press, prefers, prs, reviews, startJob, ticketName, ticketUrl, ticketWord, tracker } from "./data.js";
 import { area, field, labeled } from "./field.js";
 import { ask, progress } from "./jobs.js";
+import { atRest } from "./keys.js";
 import { kept } from "./kept.js";
+import { Mine } from "./assigned.js";
 import { wrong } from "./notice.js";
-import { ROUND, TEXT } from "./sizes.js";
+import { ROUND, SPACE, TEXT } from "./sizes.js";
 import { steps } from "./steps.js";
 import { theme } from "./theme.js";
 
@@ -49,6 +52,8 @@ export class New {
   init(_props, cx) {
     this.branch = props()?.branch ?? null;
     this.repo = props()?.repo;
+    this.based = this.branch ? null : new Based();
+    this.mine = this.branch || tracker() === "none" ? null : new Mine(); // your open tickets
     this.found = null;
     this.look = 0;
     this.error = null;
@@ -80,6 +85,23 @@ export class New {
     this.handle.focus();
     cx.timer.every(150, cx => this.follow(cx));
     if (!this.branch) cx.timer.after(100, () => this.paste.focus());
+    this.based?.load(this.repo, cx);
+    this.mine?.load(this.repo, cx);
+  }
+  /** Fills in one of your tickets, as if you had pasted its link. Its title is known, so it isn't looked up again. */
+  pick(ticket, cx) {
+    this.picked = { text: ticketUrl(ticket.key), found: ticket };
+    this.edited = false;
+    this.paste.set_value(this.picked.text);
+    this.read(cx);
+  }
+
+  /** What the button is going to do, or what it still needs. */
+  get promise() {
+    if (!this.name.value().trim())
+      return this.mine ? "Pick a ticket to begin. The branch gets its name from it." : "Say what you want to do to begin. The first line names the branch.";
+    const { chosen } = this.based;
+    return `You get a branch and a folder of its own${prefers("push_new") ? ", and the branch is pushed" : ". The branch stays on this computer until you publish it"}${chosen ? `. Its pull request goes to ${chosen}` : ""}. Then ${agentName()} reads ${tracker() === "none" ? "the code" : "the ticket"} and proposes a plan. No code changes before you agree.`;
   }
 
   /** Looks the pasted ticket up, and names the branch after it unless you already did. */
@@ -94,6 +116,12 @@ export class New {
       cx.notify();
       return;
     }
+    if (this.picked?.text === text) {
+      this.reading = false;
+      this.take(this.picked.found);
+      cx.notify();
+      return;
+    }
     this.reading = true;
     cx.notify();
     cx.spawn(async cx => {
@@ -102,11 +130,7 @@ export class New {
       try {
         const found = await ask("ticket", text, this.repo);
         if (id !== this.look) return;
-        this.found = found;
-        if (!this.edited) {
-          this.given = found.branch;
-          this.name.set_value(found.branch);
-        }
+        this.take(found);
       } catch (e) {
         if (id === this.look) this.error = String(e.message ?? e);
       } finally {
@@ -114,6 +138,14 @@ export class New {
         cx.notify();
       }
     });
+  }
+
+  take(found) {
+    this.found = found;
+    if (!this.edited) {
+      this.given = found.branch;
+      this.name.set_value(found.branch);
+    }
   }
 
   /** The pull request this is for, and whether it is a teammate's. */
@@ -136,7 +168,17 @@ export class New {
     if (!this.ready) return;
     const branch = this.name.value().trim();
     this.error = null;
-    this.job = startJob({ kind: "create", existing: Boolean(this.branch), plain: this.theirs, repo: this.repo, branch, name: branch, argv: this.prompt() });
+    this.job = startJob({
+      kind: "create",
+      existing: Boolean(this.branch),
+      local: !prefers("push_new"),
+      base: this.based?.chosen ?? null,
+      plain: this.theirs,
+      repo: this.repo,
+      branch,
+      name: branch,
+      argv: this.prompt(),
+    });
     cx.notify();
   }
 
@@ -183,7 +225,7 @@ export class New {
       .on_key_down((e, cx) => {
         if (busy()) cx.stop_propagation();
         else if (e.key === "escape") this.close();
-        else if (e.key === "enter" && this.branch) this.create(cx);
+        else if (e.key === "enter" && this.branch && atRest(this.handle)) this.create(cx);
       })
       .child(
         h_flex()
@@ -222,6 +264,9 @@ export class New {
                       .child(r.name),
                     (_e, cx) => {
                       this.repo = r.path;
+                      this.based?.load(this.repo, cx);
+                      this.picked = null;
+                      this.mine?.load(this.repo, cx);
                       this.read(cx);
                     },
                   ),
@@ -239,7 +284,25 @@ export class New {
       .when(working, el => el.child(progress(t)))
       .when(!this.branch && !working, el =>
         el
-          .child(labeled(ticketWord(), area("new-paste", this.paste, this.pasting, t).h(104), t))
+          .when(Boolean(this.mine), el =>
+            el.child(
+              this.mine.view(
+                {
+                  picked: this.found?.key,
+                  pick: (k, cx) => this.pick(k, cx),
+                  again: (insist, cx) => this.mine.load(this.repo, cx, insist),
+                },
+                t,
+              ),
+            ),
+          )
+          .child(
+            labeled(
+              this.mine ? `Or paste a ${ticketWord()}, or say what you want to do` : ticketWord(),
+              area("new-paste", this.paste, this.pasting, t).h(this.mine ? 56 : 104),
+              t,
+            ),
+          )
           .child(
             h_flex()
               .flex_none()
@@ -261,20 +324,20 @@ export class New {
                       .text_color(t.foreground)
                       .child(f.title || `Couldn't read its title. Name the branch yourself, ${agentName()} can still open it.`),
                   ),
-              )
-              .when(!this.reading && !f, el => el.child(tracker() === "none" ? "It names the branch" : "Its title names the branch")),
-          )
-          .child(labeled("Branch", field("new-name", this.name, this.naming, t), t))
-          .child(
-            div()
-              .flex_none()
-              .text_size(TEXT.body)
-              .line_height("18px")
-              .text_color(t.dim)
-              .child(
-                `Starts from the latest main branch and is pushed. ${agentName()} then reads ${tracker() === "none" ? "the code" : "the ticket"} and proposes a plan before changing anything.`,
               ),
-          ),
+          )
+          .child(
+            h_flex()
+              .flex_none()
+              .gap(SPACE.roomy)
+              .child(
+                labeled("Branch", field("new-name", this.name, this.naming, t), t)
+                  .flex_1()
+                  .min_w(0),
+              )
+              .child(labeled("Starts from", this.based.view(t), t).w(190)),
+          )
+          .child(div().flex_none().text_size(TEXT.body).line_height("18px").text_color(t.muted).child(this.promise)),
       )
       .when(Boolean(this.branch) && !working, el =>
         el
@@ -312,7 +375,7 @@ export class New {
             .child(
               button(
                 "new-create",
-                this.made ? "Push again" : this.branch ? "Create worktree" : "Create and push branch",
+                this.made ? "Push again" : this.branch || !prefers("push_new") ? "Create worktree" : "Create and push branch",
                 "main",
                 t,
                 (_e, cx) => this.create(cx),

@@ -1,4 +1,4 @@
-// How the islands lie, and how big they are: the summary and the chat in one column, the files in the other. All of it works on the tree of layout.json, and
+// How the islands lie, and how big they are: the summary and the chat in one column, the files in the other. All of it works on the tree of the layout file, and
 // changes nothing by itself: seam.js does.
 // Without imports, so that Node can test it. install.py puts the same order and sizes back after an update.
 
