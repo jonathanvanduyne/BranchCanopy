@@ -36,7 +36,9 @@ It runs on macOS, Linux and Windows. You need the Herdr app (start it once), git
 
 This also opens it, if Herdr is running. With `--no-switch` your window stays as it is, and you choose the layout `BranchCanopy` in Herdr when you want it.
 
-**To update:** `git pull`, then install again the same way. Do that too when you have removed or moved the Python it was installed with. Your settings are kept, and files that are no longer needed are deleted. If you changed one of BranchCanopy's own files, the installer keeps a copy of yours and tells you where.
+**To update:** open the settings, `About`, and press `Update`. It takes a few seconds, and your chats and terminals go on. A dot on the gear says when there is something new. The same page goes back to the version before, and has a pull request's branch run in your window before you merge it. See [updating](#updating).
+
+The first time, or when you have removed or moved the Python it was installed with, update by hand: `git pull`, then install again the same way. Your settings are kept, and files that are no longer needed are deleted. If you changed one of BranchCanopy's own files, the installer keeps a copy of yours and tells you where.
 
 ### Uninstall
 
@@ -308,6 +310,16 @@ To give one of BranchCanopy's commands a key of its own, add it to `keys.json` i
 
 The commands are `canopy.new`, `next` (the next worktree that needs you), `reviews`, `hold`, `files`, `search`, `changes`, `app`, `tests`, `focus`, `plan` and `settings`.
 
+## Updating
+
+`About`, in the settings, says which version you have and what is new, in the words of [CHANGELOG.md](CHANGELOG.md).
+
+- **Update** installs what `main` has now. If that doesn't work, your version stays. After it, `What's new` shows once
+- **Go back** installs the version you had before. It was kept on your computer, also with changes that you made to it yourself
+- **Try out a branch** installs that branch, so that you can look at a pull request in your own window. The dot on the gear is yellow until you are back on `main`. Its code then runs on your computer. Only branches of this repository are listed, never a fork's
+
+BranchCanopy asks GitHub once a day whether there is something new. It never installs anything by itself, and you can turn the asking off on the same page. For all this it keeps a clone of this repository and a copy of your last two versions in `canopy-data/update`, in Herdr's folder. A version that Herdr finds a mistake in isn't installed.
+
 ## The chat as messages
 
 With Claude Code, the chat shows as messages: what you wrote, what Claude wrote, and in between one line for what it did ("Read 4 files, ran 2 commands"), which opens with a click. A file that it changed opens its diff.
@@ -366,6 +378,7 @@ Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` 
 | `density` | the rows in lists: `"roomy"`, `"normal"` or `"compact"` |
 | `motion` | what moves: `"system"` (as your system is set), `"all"` or `"less"` |
 | `sound` | with a notification: `"done"`, `"blocked"` or `"none"` |
+| `look_for_updates` | `false`: BranchCanopy doesn't ask GitHub once a day whether there is something new |
 | `messages` | `false`: chats with Claude Code always show in their terminal |
 | `open_with` | the islands when BranchCanopy opens: `"last"` (as you left them), `"all"` or `"focus"` |
 | `font`, `code_font`, `chat_size` | the font of the window, the one for code, the chat and the terminals, and the chat's text size. Empty and 0: as Herdr has them |

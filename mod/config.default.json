@@ -12,6 +12,7 @@
   "notes": true,
   "plan_board": true,
   "messages": true,
+  "look_for_updates": true,
   "note_font": "handwritten",
   "notify_bots": false,
   "notify_claude": true,

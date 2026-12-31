@@ -25,6 +25,7 @@ import {
   tool,
   tracker,
 } from "./data.js";
+import { aboutTab, askNow } from "./about.js";
 import { backdrop, sheet } from "./dialog.js";
 import { holdKeys } from "./keys.js";
 import { field } from "./field.js";
@@ -35,12 +36,14 @@ import { wrong } from "./notice.js";
 import { ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { chosen as trackerChosen, claudeReads, progress, ticketMinutes, trackersFor } from "./start.js";
 import { theme } from "./theme.js";
+import { toldOf, versionNow } from "./updates.js";
 import { tick } from "./toggle.js";
 
 const TABS = [
   ["connect", "Connections"],
   ["look", "Look"],
   ["notices", "Notifications"],
+  ["about", "About"],
 ];
 const LOOK = 620; // as high as the dialog can get
 const TRACKERS = { jira: "Jira", github: "GitHub Issues", azure: "Azure DevOps", none: "None" };
@@ -107,11 +110,20 @@ export class Setup {
     this.site.set_value((kept.config.get()?.jira?.site ?? "").replace(/^https:\/\//, ""));
     this.project.set_value(kept.config.get()?.azure?.project ?? "");
     this.start = props()?.start ?? null;
+    const { going } = versionNow() ?? {};
+    if (going && Date.now() / 1000 - (going.at ?? 0) < 30) this.start ??= "about"; // this window was just updated from there
+    if (this.start === "about") {
+      this.start = null;
+      this.tab = "about";
+      askNow(this, cx);
+    }
     if (this.start === "repos") {
       this.start = null;
       cx.timer.after(200, cx => this.choose(cx));
     }
     this.look(cx);
+    this.told = toldOf();
+    cx.timer.every(300, () => toldOf() !== this.told && this.close()); // What's new takes its place
     cx.timer.every(3000, cx => this.look(cx)); // a sign-in in the terminal shows here by itself
   }
   /** What was changed last is saved first. */
@@ -1058,9 +1070,10 @@ export class Setup {
       .gap(SPACE.hair)
       .children(
         TABS.map(([id, words]) =>
-          tab(`setup-${id}`, words, this.tab === id, null, t, () => {
+          tab(`setup-${id}`, words, this.tab === id, null, t, (_e, cx) => {
             this.tab = id;
             this.error = null;
+            if (id === "about") askNow(this, cx);
           }),
         ),
       );
@@ -1091,7 +1104,9 @@ export class Setup {
                 ? lookTab(this, t)
                 : this.tab === "notices"
                   ? noticesTab(this, t)
-                  : [this.repos(s, t), this.agent(s, t), this.hosts(s, t), this.tickets(s, t)],
+                  : this.tab === "about"
+                    ? aboutTab(this, t)
+                    : [this.repos(s, t), this.agent(s, t), this.hosts(s, t), this.tickets(s, t)],
             ),
           foot: h_flex()
             .items_center()
@@ -1106,7 +1121,9 @@ export class Setup {
                   this.error ??
                     (this.tab === "connect"
                       ? "Sign-ins happen in a terminal window. BranchCanopy never sees your passwords."
-                      : "Changes show and save right away."),
+                      : this.tab === "about"
+                        ? "Updates come from BranchCanopy's own repository on GitHub, and only when you click."
+                        : "Changes show and save right away."),
                 ),
             )
             .child(

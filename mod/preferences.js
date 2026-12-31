@@ -104,6 +104,9 @@ function setting(dialog, key, words, note, t) {
   );
 }
 
+/** The same for another page. */
+export const toggled = (...what) => setting(...what).el;
+
 /** The palettes you brought in. The one in use is always among them, also when it came with canopy.json. */
 export function ownPalettes() {
   const all = kept.palettes.get() ?? [],

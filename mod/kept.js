@@ -93,6 +93,8 @@ export const kept = {
   asked: part("asked", ["past.js"]),
   /** When undo.py last noted or changed something */
   undone: part("undone", ["past.js"]),
+  /** What update.py's `state` prints: which version this is, and what is new */
+  version: part("version", ["updates.js"]),
   /** { file, chats, asks }: the settings that a chat is started with, the terminals whose chat can show as messages, and what Claude Code asks in them. See
    *  talks.js */
   talk: part("talk", ["talks.js"]),
