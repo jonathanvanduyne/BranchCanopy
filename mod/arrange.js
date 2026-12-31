@@ -21,6 +21,32 @@ export function turned(tree, which) {
   return copy;
 }
 
+/** The bar at the edge of the window, with what is put away: see focus.js. */
+export const RAIL = 44;
+/** Which islands are put away: { files, summary }. */
+export const foldsOf = tree => ({ files: Boolean(find(tree, "right-side")?.hidden), summary: Boolean(find(tree, "updates-island")?.hidden) });
+/** On which side of the window the bar is: where the files are, or null while everything shows. */
+export function railOf(tree) {
+  const now = foldsOf(tree);
+  return now.files || now.summary ? (orderOf(tree).swapped ? "left" : "right") : null;
+}
+/** What to do to get there: [["hide" or "show", id]], only for what isn't so yet. The lines between the islands go with them. */
+export function folding(tree, { files, summary }) {
+  const side = files || summary ? (orderOf(tree).swapped ? "left" : "right") : null;
+  return [
+    ["right-side", files],
+    ["seam-columns", files],
+    ["updates-island", summary],
+    ["seam-rows", summary],
+    ["rail-left", side === "left"],
+    ["rail-right", side === "right"],
+  ].flatMap(([id, away], i) => {
+    const node = find(tree, id),
+      hide = i < 4 ? away : !away; // the bar is there when they aren't
+    return node && Boolean(node.hidden) !== hide ? [[hide ? "hide" : "show", id]] : [];
+  });
+}
+
 const weight = node => node.size?.weight ?? 1,
   clamp = (n, low, high) => Math.max(low, Math.min(n, Math.max(low, high)));
 /** The sizes at the start of a drag. `wide` and `high`: the room the two columns, and the two rows, have together with the line between them. */
@@ -29,7 +55,7 @@ export function measured(tree, wide, high) {
     find(tree, id),
   );
   if (!chat || !files || !summary || !talk || !(wide > 0 && high > 0)) return null; // not this layout, or not measured yet
-  const room = { wide: wide - (across?.size?.px ?? 0), high: high - (down?.size?.px ?? 0) },
+  const room = { wide: wide - (across?.size?.px ?? 0) - (railOf(tree) ? RAIL : 0), high: high - (down?.size?.px ?? 0) },
     share = weight(chat) + weight(files);
   const limit = { wide: [chat.min ?? 0, room.wide - (files.min ?? 0)], high: [talk.min ?? 0, room.high - (summary.min ?? 0)] };
   return {
@@ -40,6 +66,14 @@ export function measured(tree, wide, high) {
     high: clamp(room.high - (summary.size?.px ?? 0), ...limit.high),
     ...orderOf(tree),
   };
+}
+/** The island that a drag has made less than half as wide or as high as it can be used: "files", "summary" or null. Then you want it out of the way. */
+export function squeezed(from, x, y, axes) {
+  const wide = from.wide + (from.swapped ? -x : x),
+    high = from.high + (from.flipped ? y : -y);
+  if (axes.includes("columns") && from.room.wide - wide < (from.room.wide - from.limit.wide[1]) / 2) return "files";
+  if (axes.includes("rows") && from.room.high - high < (from.room.high - from.limit.high[1]) / 2) return "summary";
+  return null;
 }
 /** What to give layout.resize when the mouse is `x` and `y` further: [{ id, weight or px }]. `axes`: "columns", "rows", or both of them, from the chat's
  * corner. Nobody gets smaller than their smallest size. */

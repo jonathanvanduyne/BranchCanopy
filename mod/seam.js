@@ -4,9 +4,10 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { appHome, layout, readTextFile, run, settings, shared, writeTextFile } from "herdr";
-import { dragged, measured, orderOf, turned } from "./arrange.js";
+import { dragged, foldsOf, measured, orderOf, squeezed, turned } from "./arrange.js";
 import { INK } from "./colors.js";
 import { icon, press, report } from "./data.js";
+import { fold } from "./focus.js";
 import { kept } from "./kept.js";
 import { HEIGHT, ICON, ROUND } from "./sizes.js";
 import { theme } from "./theme.js";
@@ -28,6 +29,7 @@ export class Drag {
     this.at = e.position;
     this.last = "";
     this.from = measured(layout(), (kept.wide.get() ?? 0) / this.zoom, (kept.high.get() ?? 0) / this.zoom);
+    this.sizes = this.from ? dragged(this.from, 0, 0, this.axes) : [];
     cx.notify();
   }
   move(e, cx) {
@@ -37,7 +39,17 @@ export class Drag {
       cx.notify();
       return;
     }
-    const sizes = dragged(this.from, (e.position.x - this.at.x) / this.zoom, (e.position.y - this.at.y) / this.zoom, this.axes),
+    const x = (e.position.x - this.at.x) / this.zoom,
+      y = (e.position.y - this.at.y) / this.zoom,
+      away = squeezed(this.from, x, y, this.axes);
+    if (away) {
+      // It gets back the size it had before you began, so that it can be used when it comes back.
+      for (const size of this.sizes) run("layout.resize", size);
+      this.from = null;
+      fold({ [away]: true });
+      return cx.notify();
+    }
+    const sizes = dragged(this.from, x, y, this.axes),
       now = JSON.stringify(sizes);
     if (now === this.last) return;
     this.last = now;
@@ -145,7 +157,12 @@ export function cornerOf(tree) {
   const { swapped, flipped } = orderOf(tree);
   return { top: !flipped, right: !swapped };
 }
-export const cornerNow = () => cornerOf(layout());
+/** The same now. `none`: without the other islands there is no corner between them. */
+export function cornerNow() {
+  const tree = layout(),
+    away = foldsOf(tree);
+  return { ...cornerOf(tree), none: away.files || away.summary };
+}
 /** The handle in it. It lies over what is there, so leave it CORNER pixels. */
 export const CORNER = 14;
 export function corner(drag, { top, right }, t) {

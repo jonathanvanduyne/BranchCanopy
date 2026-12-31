@@ -29,6 +29,7 @@ import {
   worktrees,
   zoomed,
 } from "./data.js";
+import { anyFolded, focus } from "./focus.js";
 import { kept } from "./kept.js";
 import { legible } from "./palette.js";
 import { homeSpace } from "./home.js";
@@ -47,7 +48,7 @@ function startAgent(space) {
 }
 
 /** What the buttons at the right take with their words, and the space around them. */
-const ROOM = 345;
+const ROOM = 379;
 
 export class Chat {
   drag = new Drag(["columns", "rows"]);
@@ -208,13 +209,14 @@ export class Chat {
           .when(roomy, el => el.child(label)),
         fn,
       );
-    const at = cornerNow();
+    const at = cornerNow(),
+      alone = anyFolded();
     return h_flex()
       .id("canopy-chat")
       .relative()
       .size_full()
-      .pl(at.top && !at.right ? CORNER + 6 : 8)
-      .pr(at.top && at.right ? CORNER + 6 : 8)
+      .pl(at.top && !at.right && !at.none ? CORNER + 6 : 8)
+      .pr(at.top && at.right && !at.none ? CORNER + 6 : 8)
       .gap(12)
       .items_center()
       .border_t(2)
@@ -321,9 +323,22 @@ export class Chat {
                 const folder = w?.path;
                 run("tab.new", { space: space.id, ...(folder ? { folder } : {}), focus: true });
               }),
+            )
+            .child(
+              press(
+                h_flex()
+                  .id("chat-focus")
+                  .size(28)
+                  .justify_center()
+                  .items_center()
+                  .rounded(ROUND.control)
+                  .hover(s => s.bg(t.hover))
+                  .tooltip(alone ? "Bring the other islands back" : "Focus: only the chat"),
+                focus,
+              ).child(icon(alone ? "mods/canopy/unfocus.svg" : "mods/canopy/focus.svg", 14, alone ? t.accent : t.muted)),
             ),
         ),
       )
-      .when(at.top, el => el.child(corner(this.drag, at, t)));
+      .when(at.top && !at.none, el => el.child(corner(this.drag, at, t)));
   }
 }

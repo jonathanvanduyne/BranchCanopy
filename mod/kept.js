@@ -104,7 +104,7 @@ export const kept = {
   /** { what it is for: … }, what you wrote in a dialog or as a commit message and didn't use yet: see `unsent` in data.js */
   unsent: part("unsent", ["data.js"]),
   /** Which tab of the explorer is open */
-  tab: part("tab", ["explorer.js"]),
+  tab: part("tab", ["explorer.js", "focus.js"]),
   /** Whether the changes are shown as a tree of folders */
   tree: part("tree", ["source-view.js"]),
   /** Which tab of the summary is open */

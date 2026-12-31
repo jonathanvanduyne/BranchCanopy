@@ -5,6 +5,7 @@ import { checking } from "herdr";
 import { listen, shortcut } from "./commands.js";
 import { MARK, current, drafts, frameColor, icon, nothingYet, onWindows, openFile, opened, ownerOf, press, script, zoomed } from "./data.js";
 import { Repo, git } from "./git.js";
+import { bring } from "./focus.js";
 import { kept } from "./kept.js";
 import { ancestors, find } from "./parse.js";
 import { parts } from "./pulls.js";
@@ -127,6 +128,7 @@ export class Explorer {
   /** Goes to a tab, with the keyboard in its field. */
   show(tab) {
     kept.tab.set(tab);
+    bring("files");
     ({ files: this.filter, search: this.search.input, changes: this.source.message })[tab].focus();
   }
   get tab() {
@@ -143,7 +145,7 @@ export class Explorer {
     this.reviewed.add(w.path);
     if (kept.open.get()?.[data.root]) return;
     kept.tab.set("changes");
-    this.open(data.all[0].path, "branch");
+    this.open(data.all[0].path, "branch", null, false);
   }
   visit(folder, cx) {
     if (this.folder) this.saved.set(this.folder, this.folders);
@@ -197,8 +199,8 @@ export class Explorer {
     });
   }
 
-  open(path, mode = "file", line = null) {
-    if (this.root) openFile(this.root, path, mode, line);
+  open(path, mode = "file", line = null, asked = true) {
+    if (this.root) openFile(this.root, path, mode, line, asked);
   }
 
   /** Unfolds the tree down to the file the viewer shows, and scrolls to it. */
