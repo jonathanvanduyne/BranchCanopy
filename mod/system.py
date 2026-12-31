@@ -109,7 +109,11 @@ def run_until(args, stop, cwd, timeout):
     if stop():
         raise Stopped
     until, args = time.monotonic() + timeout, program(args)
-    p = subprocess.Popen(args, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace", **apart())
+    how = apart()
+    if WINDOWS:
+        how["creationflags"] |= 0x4  # CREATE_SUSPENDED: nothing it starts may get away before it is in the job
+    p = subprocess.Popen(args, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace", **how)
+    job = Job(p) if WINDOWS else None
     try:
         while True:
             try:
@@ -121,11 +125,39 @@ def run_until(args, stop, cwd, timeout):
                 if time.monotonic() > until:
                     raise subprocess.TimeoutExpired(args, timeout)
     except BaseException:
+        if job:
+            job.end()
         end_group(p) or end_tree(p)
-        p.wait()
-        p.stdout.close()
-        p.stderr.close()
+        try:
+            p.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
         raise
+
+
+class Job:
+    """Everything that a program on Windows starts, to end it together. `end_tree` can't find all of it: what Git's own shell runs has no parent there. Takes a
+    program that was started suspended, and lets it go."""
+    def __init__(self, process):
+        import ctypes
+        from ctypes import wintypes as w
+        self.api = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.api.CreateJobObjectW.restype, self.api.CreateJobObjectW.argtypes = w.HANDLE, [w.LPVOID, w.LPCWSTR]
+        self.api.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
+        self.api.TerminateJobObject.argtypes = [w.HANDLE, w.UINT]
+        ntdll = ctypes.WinDLL("ntdll")
+        ntdll.NtResumeProcess.argtypes = [w.HANDLE]
+        handle = int(process._handle)
+        try:
+            self.handle = self.api.CreateJobObjectW(None, None)
+            if self.handle:
+                self.api.AssignProcessToJobObject(self.handle, handle)
+        finally:
+            ntdll.NtResumeProcess(handle)
+
+    def end(self):
+        if self.handle:
+            self.api.TerminateJobObject(self.handle, 1)
 
 
 def end_tree(process):
