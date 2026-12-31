@@ -29,6 +29,8 @@ export const kept = {
   owners: part("owners", ["data.js"]),
   /** { worktree's path: { branch, aside } } of what is on hold: see stuck.js */
   aside: part("aside", ["data.js"]),
+  /** { worktree's path: what you wrote that it is for }, of those made without a ticket */
+  words: part("words", ["data.js"]),
   /** { worktree's path: [{ id, text, color }] }, the sticky notes */
   notes: part("notes", ["notes.js"]),
   /** { worktree's path: when its chat was finished }, until you reply in it: see bell.js */

@@ -133,6 +133,57 @@ test("a new worktree can be made once it has a name, and only one at a time", ()
   assert.match(argv.at(-1), /Fix the menu/);
   assert.throws(() => click(n, "new-create"), /Nothing to click/);
 });
+test("a ticket that can't be used leaves nothing of the one before, and one that is open already leads there", async t => {
+  const works = [];
+  t.mock.method(cx, "spawn", fn => {
+    works.push(fn(cx));
+  });
+  const n = part(
+    { part: "new", repo: "/shop" },
+    {
+      "canopy.config": { repos: ["/shop"], tickets: "github" },
+      "canopy.local": { repos: [{ path: "/shop", name: "shop", default: "main", host: "github", worktrees: [{ ...A, tickets: ["x/shop#7"] }, B] }] },
+    },
+  );
+  const paste = async (text, answer) => {
+    state.exec = async () => answer;
+    n.paste.set_value(text);
+    n.read({ ...cx, sleep: async () => null });
+    await Promise.all(works);
+    return n.render(cx).html();
+  };
+  const found = more => ({ code: 0, stdout: JSON.stringify({ title: "", error: null, ...more }), stderr: "" });
+  await paste("#8", found({ key: "x/shop#8", title: "Fix it", branch: "8-fix" }));
+  assert.equal(n.name.value(), "8-fix");
+  assert.match(await paste("https://github.com/x/other/issues/1", { code: 1, stdout: "", stderr: "That issue is in x/other" }), /That issue is in x\/other/);
+  assert.equal(n.name.value(), "");
+  assert.throws(() => click(n, "new-create"), /Nothing to click/);
+  assert.match(await paste("#9999", found({ key: "x/shop#9999", branch: "9999", error: "There is no issue #9999 in x/shop" })), /There is no issue #9999/);
+  assert.throws(() => click(n, "new-create"), /Nothing to click/);
+  assert.match(await paste("日本", found({ key: null, title: "日本", branch: "" })), /Give the branch a name to go on/);
+  assert.match(await paste("#7", found({ key: "x/shop#7", title: "Open", branch: "7-open" })), /working on this already, in a\b/);
+  click(n, "new-create");
+  assert.deepEqual([state.ran, kept.job.get()], [[["space.select", { id: "s" }]], undefined]);
+});
+test("what you wrote stays with the worktree when there is no ticket, until it is removed", async () => {
+  const { forgetColor, keepWords, wordsOf } = await import("../mod/data.js"),
+    n = part({ part: "new", repo: "/shop" });
+  n.name.set_value("otters");
+  n.paste.set_value("Softer beds for the otters");
+  click(n, "new-create");
+  assert.equal(kept.job.get().words, "Softer beds for the otters");
+  keepWords(A.path, kept.job.get().words);
+  state.shared.delete("canopy.job");
+  assert.match(
+    part({ part: "status" }, { "canopy.words": { [A.path]: "Softer beds" } })
+      .render(cx)
+      .html(),
+    /What you want to do[^]*Softer beds/,
+  );
+  keepWords(A.path, "Softer beds");
+  forgetColor(A.path);
+  assert.equal(wordsOf(A), null);
+});
 test("a new branch stays here when the settings say so, and the dialog doesn't speak of a push", () => {
   const n = part({ part: "new", repo: "/shop" }, { "canopy.config": { repos: ["/shop"], tickets: "none", push_new: false } });
   assert.doesNotMatch(n.render(cx).html(), /push/i);

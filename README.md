@@ -218,7 +218,7 @@ Choose `Write a sticky note` in the menu on a card, and the drawer comes down. P
 
 ### Worktrees from tickets
 
-`+ New Worktree` takes a link, a key or number, or the ticket's text. The branch starts from the latest default branch and is named like `ABC-123-three-telling-words`, or `123-three-telling-words` for an issue. Under *Starts from* you can choose another branch, for a release or for work that builds on work: its pull request goes there too, and *Update* merges that one in. Once that branch is merged and deleted, the default branch takes its place.
+`+ New Worktree` takes a link, a key or number, or the ticket's text. Without a ticket, what you write shows where the ticket would be, and becomes the title of the pull request. A ticket that has a worktree already leads there. The branch starts from the latest default branch and is named like `ABC-123-three-telling-words`, or `123-three-telling-words` for an issue. Under *Starts from* you can choose another branch, for a release or for work that builds on work: its pull request goes there too, and *Update* merges that one in. Once that branch is merged and deleted, the default branch takes its place.
 
 A ticket belongs to a worktree by its branch name: the key for Jira, the number at the start for GitHub Issues and Azure DevOps.
 

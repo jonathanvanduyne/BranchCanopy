@@ -17,6 +17,7 @@ import {
   forgetColor,
   holding,
   job,
+  keepWords,
   openAgain,
   programName,
   report,
@@ -126,6 +127,7 @@ export class Jobs {
       if (moved && !over) this.say(step);
     }
     const made = await work;
+    keepWords(made.path, j.words); // null for one with a ticket: another worktree may have had this folder before
     if (made.error) {
       await this.reread(cx);
       throw Object.assign(new Error(`The worktree is ready, but the branch isn't pushed yet: ${made.error}`), { made: made.path });

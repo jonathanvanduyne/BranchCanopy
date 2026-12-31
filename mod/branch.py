@@ -118,7 +118,7 @@ def jira_link(cfg, key):
 
 
 def draft(cfg, path, titles):
-    """`titles`: {ticket key: its title}, as far as the window knows them."""
+    """`titles`: {ticket key: its title}, as far as the window knows them. Under "": what the branch is for, in your own words."""
     branch = branch_of(path)
     base = worktree.goes_to(lambda *a: git(path, *a), branch)
     commits = [s for s in git(path, "log", "--no-merges", "--reverse", "--format=%s", f"refs/remotes/origin/{base}..HEAD").split("\n") if s]
@@ -127,7 +127,7 @@ def draft(cfg, path, titles):
     kind, host = settings.tracker(cfg), place["host"]
     issue = kind in ("github", "azure")
     word = "Closes #" if kind == "github" else "#" if host == "azure" else "AB#"  # AB# is how a GitHub pull request names a work item
-    what = next((titles[k] for k in keys if titles.get(k)), None) or (re.sub(rf"^({cfg['ticket']})[:\s-]*", "", commits[0]) if commits else "")
+    what = next((titles[k] for k in [*keys, ""] if titles.get(k)), None) or (re.sub(rf"^({cfg['ticket']})[:\s-]*", "", commits[0]) if commits else "")
     body = fill(template(path), "description", [f"- {c}" for c in commits])
     body = fill(body, "ticket", [f"{word}{settings.short(k)}" if issue else jira_link(cfg, k) for k in keys])
     return {"title": ": ".join(filter(None, [settings.short(keys[0]) if keys and not issue else "", what])) or branch, "body": body, "base": base, "branch": branch, "commits": len(commits),

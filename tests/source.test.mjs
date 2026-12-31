@@ -72,6 +72,7 @@ async function open(t, before = () => {}) {
   state.shared = new Map(
     Object.entries({
       "canopy.config": { repos: [here], tickets: "none" },
+      "canopy.remote": { prs: [], reviews: [], repos: [here] },
       "canopy.local": {
         repos: [{ path: here, name: "shop", default: "main", host: "github", worktrees: [{ path: here, branch: "work", tickets: [], dirty: 2 }] }],
       },
@@ -143,6 +144,14 @@ test("discarding asks first, and does nothing on Cancel", async t => {
   await s.press("ask-yes");
   assert.equal(s.git("status", "--porcelain"), "");
   assert.match(s.said(), /Discarded 2 files/);
+});
+test("a pull request is offered once there is a commit for it", async t => {
+  const s = await open(t, ({ here }) => run(here, "push", "-q", "-u", "origin", "work"));
+  assert.doesNotMatch(s.said(), /Open PR/);
+  s.source.message.set_value("Work");
+  await s.press("commit");
+  await s.press("push");
+  assert.match(s.said(), /Open PR/);
 });
 test("a branch is published, and then pulled from", async t => {
   const s = await open(t, ({ here }) => {
