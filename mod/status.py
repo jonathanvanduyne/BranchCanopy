@@ -186,11 +186,12 @@ def look_beyond(repo, prs):
 
 
 def remote(cfg, state_dir, now):
-    """Pull requests, reviews and tickets. `failed`: the repos that couldn't be read, `error`: why the last of them couldn't."""
+    """Pull requests, reviews and tickets. `repos`: the ones it looked at, `failed`: those that couldn't be read, `error`: why the last of them couldn't."""
     seen_path = Path(state_dir) / "seen.json"
     seen = load(seen_path, None) or {"since": now, "ids": []}
     out = {"at": now, "me": None, "prs": [], "reviews": [], "ended": [], "heads": [], "error": None, "failed": [], "new": []}
     keys, repos = [], local(cfg, count=False)["repos"]
+    out["repos"] = [r["path"] for r in repos]
     host = host_of(cfg, repos)
     for repo in repos:
         branches = [w["branch"] for w in repo["worktrees"] if w["branch"]]

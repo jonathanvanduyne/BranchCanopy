@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { carry, drawable, tabbed } from "../mod/columns.js";
-import { LOG, MAX_HITS, PER_FILE, ancestors, diffRows, find, parseBlame, parseHits, parseLog, parseStatus, treeRows, untab } from "../mod/parse.js";
+import { LOG, MAX_HITS, PER_FILE, ancestors, compare, diffRows, find, parseBlame, parseHits, parseLog, parseStatus, treeRows, untab } from "../mod/parse.js";
 import { ago, bareTitle, checksOf, forGitSh, holding, parts, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "../mod/pulls.js";
 
 test("git status: staged, unstaged, new, deleted and conflicts, with their line counts", () => {
@@ -55,6 +55,18 @@ test("a diff's rows carry the old and the new line numbers", () => {
     ],
   );
   assert.equal(untab("a\tb\t\tc"), "a   b       c");
+});
+test("two texts are compared like git does it, also when they are long or the same", () => {
+  assert.deepEqual(compare("a\nb\nc\nd\ne\nf", "a\nb\nc\nd\nX\nf", 1), ["@@ -4 +4 @@", " d", "-e", "+X", " f"]);
+  assert.deepEqual(compare("a\nb", "a\nnew\nb"), ["@@ -1 +1 @@", " a", "+new", " b"]);
+  assert.deepEqual(compare("same\n", "same\n"), []);
+  const far = compare(["x", ..."12345678", "y"].join("\n"), ["X", ..."12345678", "Y"].join("\n"), 1);
+  assert.deepEqual(
+    far.filter(l => l.startsWith("@@")),
+    ["@@ -1 +1 @@", "@@ -9 +9 @@"],
+  );
+  const long = n => Array.from({ length: 3000 }, (_, i) => `${n}${i}`).join("\n");
+  assert.equal(compare(long("a"), long("b")).length, 6001);
 });
 test("finding files: every word counts, file names first, and what was left out is told", () => {
   const paths = ["src/user/list.js", "src/user.js", "docs/readme.md"];

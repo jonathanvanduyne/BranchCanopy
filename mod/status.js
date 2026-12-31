@@ -20,6 +20,7 @@ import {
   icon,
   isDefault,
   lookAgain,
+  lookedAt,
   mono,
   nothingYet,
   openOn,
@@ -32,12 +33,14 @@ import {
   removeWorktree,
   report,
   reviewOf,
+  showUpdates,
   ticketName,
   ticketOf,
   ticketUrl,
   tool,
   tracker,
   trackerName,
+  wordsOf,
   zoomed,
 } from "./data.js";
 import { Errors, howMany } from "./errors.js";
@@ -292,6 +295,10 @@ export class Status {
   get narrow() {
     return this.width < 440;
   } // then one below the other
+  /** Is there so little height that the two cards would leave nothing for the list under them? Then each is one line. */
+  get low() {
+    return (this.height ?? 999) < (this.narrow ? 440 : 250);
+  }
   side(el) {
     return this.narrow ? el.flex_none().w_full() : el.flex_1().flex_basis(0);
   }
@@ -301,9 +308,9 @@ export class Status {
     return press(
       this.side(v_flex().id(id))
         .min_w(0)
-        .h(98)
+        .h(this.low ? 32 : 98)
         .px(11)
-        .py(9)
+        .py(this.low ? 6 : 9)
         .gap(5)
         .rounded(ROUND.card)
         .overflow_hidden()
@@ -499,13 +506,43 @@ export class Status {
         );
   }
 
-  empty(id, mark, words, link, go, t) {
-    const box = this.side(v_flex().id(id))
+  /** Has it no commit yet that its base doesn't have? Then there is nothing to open a pull request with. */
+  bare(w) {
+    const now = kept.git.get();
+    return now?.root === w.path && now.own === 0;
+  }
+  /** What you wrote that it is for, where a ticket would be. */
+  words(words, t) {
+    return this.side(v_flex().id("own-words"))
       .min_w(0)
       .h(98)
       .px(12)
+      .py(9)
       .gap(5)
-      .justify_center()
+      .rounded(ROUND.card)
+      .bg(t.raised)
+      .overflow_hidden()
+      .tooltip(words)
+      .child(
+        h_flex()
+          .flex_none()
+          .gap(6)
+          .items_center()
+          .text_size(TEXT.body)
+          .text_color(t.muted)
+          .child(icon("file-text", 13, INK.ticket))
+          .child("What you want to do"),
+      )
+      .child(div().min_w(0).text_size(TEXT.control).line_height("18px").text_color(t.foreground).child(words));
+  }
+
+  empty(id, mark, words, link, go, t) {
+    const box = this.side((this.low ? h_flex() : v_flex()).id(id))
+      .min_w(0)
+      .h(this.low ? 32 : 98)
+      .px(12)
+      .gap(this.low ? 10 : 5)
+      .when(!this.low, el => el.justify_center())
       .rounded(ROUND.card)
       .border_1()
       .border_dashed()
@@ -719,6 +756,7 @@ export class Status {
       .text_color(t.foreground)
       .on_size_change((size, cx) => {
         this.width = zoomed(size).w;
+        this.height = zoomed(size).h;
         cx.notify();
       });
     if (!sel)
@@ -760,7 +798,7 @@ export class Status {
                 .child(String(count)),
             ),
           ),
-        () => kept.updates.set(id),
+        () => showUpdates(id),
       );
     const owner = ownerOf(sel);
     return root
@@ -785,24 +823,26 @@ export class Status {
           .p(8)
           .pb(6)
           .gap(8)
-          .when(tracker() !== "none", el =>
+          .when(tracker() !== "none" || Boolean(wordsOf(sel)), el =>
             el.child(
               keys.length
                 ? this.ticket(keys, t)
-                : this.empty(
-                    "no-ticket",
-                    "file-text",
-                    `${unplaced ? "No Azure DevOps project" : `No ${{ github: "issue", azure: "work item" }[tracker()] ?? "ticket"} in branch name`}`,
-                    unplaced ? "Set it" : "",
-                    unplaced ? openSetup : null,
-                    t,
-                  ),
+                : wordsOf(sel)
+                  ? this.words(wordsOf(sel), t)
+                  : this.empty(
+                      "no-ticket",
+                      "file-text",
+                      `${unplaced ? "No Azure DevOps project" : `No ${{ github: "issue", azure: "work item" }[tracker()] ?? "ticket"} in branch name`}`,
+                      unplaced ? "Set it" : "",
+                      unplaced ? openSetup : null,
+                      t,
+                    ),
             ),
           )
           .child(
             pr
               ? this.pull(pr, keys, t)
-              : !data
+              : !lookedAt(sel.repo)
                 ? this.empty("no-pr", PR, "Loading…", "", null, t)
                 : data.failed?.includes(sel.repo)
                   ? this.unread(data.error, t)
@@ -817,7 +857,14 @@ export class Status {
                           (_e, cx) => openUrl(cx, at.url),
                           t,
                         )
-                      : this.empty("no-pr", PR, "No open pull request", "Open one", sel.branch && !isDefault(sel) ? () => openPr(sel) : null, t),
+                      : this.empty(
+                          "no-pr",
+                          PR,
+                          "No open pull request",
+                          "Open one",
+                          sel.branch && !isDefault(sel) && !this.bare(sel) ? () => openPr(sel) : null,
+                          t,
+                        ),
           ),
       )
       .child(

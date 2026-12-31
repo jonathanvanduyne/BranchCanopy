@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { InputState, TextareaState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, notify, props } from "herdr";
 import { button } from "./button.js";
-import { icon, lookAgain, press, ticketOf, worktrees } from "./data.js";
+import { icon, keepUnsent, lookAgain, press, ticketOf, unsent, wordsOf, worktrees } from "./data.js";
 import { area, field } from "./field.js";
 import { looking, wrongAndNow } from "./notice.js";
 import { TEXT } from "./sizes.js";
@@ -37,22 +37,38 @@ export class Pull {
     }
     if (checking()) return;
     this.handle.focus();
+    cx.timer.every(500, () => this.keep()); // Herdr can close it too
     const { path } = props(),
       w = worktrees().find(w => w.path === path);
     const titles = Object.fromEntries((w?.tickets ?? []).map(k => [k, ticketOf(k)?.summary ?? ""]));
+    if (wordsOf(w)) titles[""] = wordsOf(w).split("\n")[0];
     cx.spawn(async cx => {
       try {
         this.draft = await branchTool("draft", path, JSON.stringify(titles));
-        this.title.set_value(this.draft.title);
-        this.body.set_value(this.draft.body);
+        const mine = unsent(`pr ${path}`);
+        this.fill(mine ?? this.draft);
+        this.back = Boolean(mine);
       } catch (e) {
         [this.error, this.fix] = [String(e.message ?? e), e.fix];
       }
       cx.notify();
     });
   }
+  fill({ title, body, asDraft = false }) {
+    this.title.set_value(title);
+    this.body.set_value(body);
+    this.asDraft = asDraft;
+  }
+  /** Remembers what you wrote, for when you come back. What was only suggested isn't yours. */
+  keep() {
+    if (!this.draft || this.over) return;
+    const now = { title: this.title.value(), body: this.body.value(), asDraft: this.asDraft };
+    keepUnsent(`pr ${props().path}`, now.title === this.draft.title && now.body === this.draft.body ? null : now);
+  }
   close() {
-    if (!this.working) closeOverlay(props().overlay);
+    if (this.working) return;
+    this.keep();
+    closeOverlay(props().overlay);
   }
   get ready() {
     return Boolean(this.draft && this.draft.commits && this.title.value().trim() && !this.working);
@@ -65,6 +81,8 @@ export class Pull {
     cx.spawn(async cx => {
       try {
         const r = await branchTool("pr", props().path, this.draft.base, this.title.value().trim(), this.body.value(), this.asDraft ? "1" : "0");
+        this.over = true;
+        keepUnsent(`pr ${props().path}`, null);
         lookAgain();
         notify({ title: "Pull request opened", body: r.url, level: "success", timeout: 9000 });
         this.working = false;
@@ -127,6 +145,21 @@ export class Pull {
               .child("As a draft"),
           )
           .child(div().flex_1())
+          .when(Boolean(this.back), el =>
+            el.child(
+              button(
+                "pr-anew",
+                "Start over",
+                "quiet",
+                t,
+                () => {
+                  this.fill(this.draft);
+                  this.back = false;
+                },
+                { tip: "This is what you wrote before. Start again with the suggested text" },
+              ),
+            ),
+          )
           .child(button("pr-cancel", "Cancel", "quiet", t, () => this.close()))
           .child(
             button("pr-create", this.working ? "Pushing and opening…" : "Push and open", "main", t, (_e, cx) => this.create(cx), {

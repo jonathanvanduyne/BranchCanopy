@@ -5,7 +5,8 @@ import { TINT } from "./colors.js";
 import { legible } from "./palette.js";
 import { HEIGHT, ROUND, SPACE, TEXT, circle } from "./sizes.js";
 
-/** A word or two about a row: its state, or whose it is. `ground`: what the row looks like, if it has a color. */
+/** A word or two about a row: its state, or whose it is. `ground`: what the row looks like, if it has a color. A solid one: put a
+ * see-through one over what is behind it first. */
 export const chip = (words, color, t, ground = null) =>
   h_flex()
     .flex_none()

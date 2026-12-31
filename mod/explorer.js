@@ -3,6 +3,7 @@ import { div } from "gpui-kit";
 import { Input, InputState, Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { checking } from "herdr";
 import { MARK, drafts, frameColor, icon, nothingYet, onWindows, openFile, opened, press, script, zoomed } from "./data.js";
+import { listen, shortcut } from "./commands.js";
 import { Repo, git } from "./git.js";
 import { kept } from "./kept.js";
 import { ancestors, find } from "./parse.js";
@@ -93,6 +94,12 @@ export class Explorer {
     );
     cx.timer.every(300, cx => {
       if (this.tab === "changes") this.source.look(cx);
+      this.source.keep();
+    });
+    listen(cx, {
+      files: () => this.show("files"),
+      search: () => this.show("search"),
+      changes: () => this.show("changes"),
     });
   }
 
@@ -113,6 +120,11 @@ export class Explorer {
     return input;
   }
 
+  /** Goes to a tab, with the keyboard in its field. */
+  show(tab) {
+    kept.tab.set(tab);
+    ({ files: this.filter, search: this.search.input, changes: this.source.message })[tab].focus();
+  }
   get tab() {
     return kept.tab.get() ?? "files";
   }
@@ -408,6 +420,13 @@ export class Explorer {
         cx.notify();
       })
       .text_color(t.foreground)
+      .on_key_down((e, cx) => {
+        if (e.keystroke === "cmd-s" || e.keystroke === "ctrl-s") {
+          if (this.source.unsaved.length) this.source.save(cx);
+        } else if (e.key === "escape" && this.source.picking && tab === "changes") this.source.pick(cx);
+        else if (!shortcut(e)) return;
+        cx.stop_propagation();
+      })
       .child(
         h_flex()
           .flex_none()

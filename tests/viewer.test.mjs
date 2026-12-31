@@ -137,7 +137,7 @@ test("the menu on a card opens the notes, by its number too", async () => {
   const m = new Menu();
   m.init(null, cx);
   m.render();
-  m.key({ key: String(m.rows.findIndex(r => r.id === "notes") + 1) }, cx);
+  m.key({ key: "5" }, cx);
   assert.deepEqual(
     state.overlays.map(o => o.props),
     [{ part: "notes", path: ROOT }],
