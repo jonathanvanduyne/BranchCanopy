@@ -2,10 +2,22 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { TINT } from "./colors.js";
-import { icon } from "./data.js";
+import { button } from "./button.js";
+import { icon, openSetup } from "./data.js";
 import { legible } from "./palette.js";
 import { ICON, ROUND, SPACE, TEXT } from "./sizes.js";
 
+/** The same with a button, when it is something that a button helps against. `fix`: what helps, as the error had it: see `trouble`. `again`: tries it once
+ * more, if that is possible. */
+export function wrongAndNow(id, words, fix, t, again = null) {
+  return v_flex()
+    .flex_none()
+    .gap(SPACE.normal)
+    .items_start()
+    .child(wrong(words, t))
+    .when(fix === "sign-in", el => el.child(button(`${id}-sign-in`, "Sign in to GitHub", "quiet", t, () => openSetup("host"), { size: "compact" })))
+    .when(fix !== "sign-in" && Boolean(again), el => el.child(button(`${id}-again`, "Try again", "quiet", t, (_e, cx) => again(cx), { size: "compact" })));
+}
 /** What went wrong, in red, with what to do about it. */
 export const wrong = (words, t) =>
   div()

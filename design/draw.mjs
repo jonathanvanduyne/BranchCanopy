@@ -252,6 +252,7 @@ state.herdr = {
   pickFolder: later,
   pickFiles: later,
   watchFolder: later,
+  nextCommand: () => new Promise(() => {}),
   hc: async (...what) => (state.hc ? state.hc(...what) : null),
 };
 

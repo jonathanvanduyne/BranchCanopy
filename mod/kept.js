@@ -13,7 +13,8 @@ export const kept = {
   config: part("config", ["data.js"]),
   /** { repos }: the worktrees of every repository, as status.py's `local` prints them */
   local: part("local", ["background.js"]),
-  /** { prs, reviews, error, … }: pull requests and what waits for your review, as status.py's `remote` prints them, put together by look.js */
+  /** { prs, reviews, repos, error, … }: pull requests and what waits for your review, as status.py's `remote` prints them, put together by look.js. `repos`:
+   *  the ones that were asked about */
   remote: part("remote", ["background.js"]),
   /** { ticket's key: the ticket, with `at`, when it was read } */
   tickets: part("tickets", ["background.js"]),
@@ -29,6 +30,8 @@ export const kept = {
   owners: part("owners", ["data.js"]),
   /** { worktree's path: { branch, aside } } of what is on hold: see stuck.js */
   aside: part("aside", ["data.js"]),
+  /** { worktree's path: what you wrote that it is for }, of those made without a ticket */
+  words: part("words", ["data.js"]),
   /** { worktree's path: [{ id, text, color }] }, the sticky notes */
   notes: part("notes", ["notes.js"]),
   /** { worktree's path: when its chat was finished }, until you reply in it: see bell.js */
@@ -67,16 +70,24 @@ export const kept = {
   open: part("open", ["data.js"]),
   /** { file: { text, base } }, edits that aren't saved */
   drafts: part("drafts", ["data.js"]),
+  /** { path, at }: the file that somebody asked to save, while the viewer has it open */
+  saveAsk: part("saveAsk", ["data.js"]),
+  /** { what it is for: … }, what you wrote in a dialog or as a commit message and didn't use yet: see `unsent` in data.js */
+  unsent: part("unsent", ["data.js"]),
   /** Which tab of the explorer is open */
   tab: part("tab", ["explorer.js"]),
   /** Whether the changes are shown as a tree of folders */
   tree: part("tree", ["source-view.js"]),
   /** Which tab of the summary is open */
-  updates: part("updates", ["status.js"]),
+  updates: part("updates", ["data.js"]),
   /** What went wrong lately, for the Errors tab: see mistakes.js */
   errors: part("errors", ["data.js"]),
   /** What is signed in and set up, as setup.py prints it */
   setup: part("setup", ["setup.js", "viewer.js"]),
+  /** True when you didn't want to sign in to the code host */
+  skipped: part("skipped", ["data.js"]),
+  /** { space, at }: where the AI tool was started, until it shows */
+  starting: part("starting", ["jobs.js"]),
   /** Palettes that you gave a name */
   palettes: part("palettes", ["setup.js"]),
   /** How wide the window is, in pixels of the screen, for dragging the lines between the islands */

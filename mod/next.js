@@ -46,9 +46,10 @@ const GROUPS = [
 function toDo(has) {
   const [first] = has.rows,
     only = has.count === 1 && first?.title;
-  return { words: only || has.words, verb: first?.review ? "Review" : first?.group === "fix" ? "Fix" : first?.group === "next" ? "Open" : "Answer" };
+  const verb = first?.review ? "Review" : first?.group === "fix" ? "Fix" : first?.group === "next" ? "Open" : "Answer";
+  return { words: only || has.words, verb, tab: verb === "Answer" ? "talk" : "todo" };
 }
-/** What a worktree waits for: { group, words, tone, verb }. The first thing that is true counts. */
+/** What a worktree waits for: { group, words, tone, verb, tab }. The first thing that is true counts. `tab`: where it stands under Updates, if it does. */
 export function nextOf(w, t) {
   const status = spaceOf(w)?.status,
     has = openOn(prOf(w), w.tickets ?? [], t),
@@ -57,7 +58,7 @@ export function nextOf(w, t) {
   if (status === "blocked") return { group: "you", words: `${agentName()} is asking you something`, tone: t.negative, verb: "Answer" };
   if (turnOf(w) && has.count === 0) return { group: "you", words: `${agentName()} is finished and waits for you`, tone: t.positive, verb: "Reply" };
   if (has.count > 0) return { group: "you", tone: has.color, ...toDo(has) };
-  if (sinceOf(w)) return { group: "you", words: newOf(sinceOf(w))[1], tone: t.accent, verb: "Review" };
+  if (sinceOf(w)) return { group: "you", words: newOf(sinceOf(w))[1], tone: t.accent, verb: "Review", tab: "todo" };
   if (ended && !ended.later) return { group: "done", words: [endOf(ended)[1], dirty].filter(Boolean).join(", "), tone: t.muted, verb: "Remove…" };
   if (status === "working") return { group: "going", words: `${agentName()} is working`, tone: t.muted, verb: "Watch" };
   if (ownerOf(w)) return { group: "going", words: `${ownerOf(w)}'s work, here for your review`, tone: t.muted, verb: "Review" };
@@ -79,7 +80,7 @@ function nextOfPr(pr, t) {
 function row({ w, pr, next }, main, t) {
   const id = w?.path ?? pr.url,
     color = w ? colorOf(w) : t.muted,
-    show = () => (w ? goTo(w) : newWorktree(pr.repo, pr.branch)),
+    show = () => (w ? goTo(w, next.tab) : newWorktree(pr.repo, pr.branch)),
     go = () => (next.group === "done" ? removeWorktree(w) : show());
   return press(
     h_flex()

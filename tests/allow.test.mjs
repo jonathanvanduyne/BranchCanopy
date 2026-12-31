@@ -111,6 +111,18 @@ test("nothing starts by itself in a teammate's worktree", async () => {
   state.spaces = [];
   state.panes = [];
 });
+test("a space that is no worktree, like a terminal in your home folder, stays a terminal", async () => {
+  given([]);
+  state.spaces = [{ id: "s1", active: true, folder: "/home/me", tabs: [{ id: "t1", active: true, name: "1" }] }];
+  state.panes = [{ tab: "t1", terminal: "x1", cwd: "/home/me" }];
+  const chat = new Chat();
+  Object.assign(chat, { closing: new Set(), since: new Map([["s1", 0]]), known: new Set(["s1"]), width: 900 });
+  chat.keep();
+  await new Promise(done => setTimeout(done, 20));
+  assert.deepEqual(state.ran, []);
+  state.spaces = [];
+  state.panes = [];
+});
 test("each kind of file says what it does", () => {
   assert.match(what(".mcp.json"), /Starts other programs/);
   for (const path of [".claude/settings.json", "a/.codex/config.toml", ".gemini/settings.json", ".claude/hooks/x.sh"]) assert.match(what(path), /run commands/);

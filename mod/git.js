@@ -18,8 +18,9 @@ export function folderNow() {
   return space?.machine ? null : (panes().find(p => p.pane === focused()?.pane)?.cwd ?? space?.folder ?? null);
 }
 
-/** Where the checked out branch stands, from what is known here without asking the remote: {branch, base, home, ahead, theirs, behind, merging, stash}.
- *  `ahead` is null while the branch isn't on the remote, `theirs` counts commits there that aren't here, `behind` what `base` has gained. */
+/** Where the checked out branch stands, from what is known here without asking the remote: {branch, base, home, ahead, theirs, behind, own, merging, stash}.
+ *  `ahead` is null while the branch isn't on the remote, `theirs` counts commits there that aren't here, `behind` what `base` has gained, and `own` what the
+ *  branch has that `base` doesn't: null if that can't be told. */
 async function standing(root) {
   const one = async args => {
     const r = await git(root, args);
@@ -35,12 +36,13 @@ async function standing(root) {
     w = current(),
     from = branch && (await one(["config", `branch.${branch}.canopybase`])), // what it was started from: see worktree.py
     base = (w?.path === root && prOf(w)?.base) || (from && (await one(["rev-parse", "-q", "--verify", `refs/remotes/origin/${from}`])) ? from : home);
-  const [both, behind] = await Promise.all([
+  const [both, apart] = await Promise.all([
     branch && one(["rev-list", "--left-right", "--count", `refs/remotes/origin/${branch}...HEAD`]),
-    one(["rev-list", "--count", `HEAD..refs/remotes/origin/${base}`]),
+    one(["rev-list", "--left-right", "--count", `refs/remotes/origin/${base}...HEAD`]),
   ]);
-  const [theirs, ahead] = both ? both.split(/\s+/).map(Number) : [0, null];
-  return { branch, base, home, ahead, theirs, behind: Number(behind ?? 0), merging: Boolean(merge), stash };
+  const [theirs, ahead] = both ? both.split(/\s+/).map(Number) : [0, null],
+    [behind, own] = apart ? apart.split(/\s+/).map(Number) : [0, null];
+  return { branch, base, home, ahead, theirs, behind, own, merging: Boolean(merge), stash };
 }
 
 /** What all commits of a branch change together, seen from where it left `base`: {fork, all: [{path, status, add, del, binary}], more}. `fork` is null when

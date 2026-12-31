@@ -64,9 +64,9 @@ Your repositories, worktrees and branches stay as they are, and so does Herdr. T
 
 BranchCanopy opens and asks for four things:
 
-1. **Repositories.** Choose the folder you cloned one into. If it holds several, tick the ones you want. Each keeps its own card and its own remote. Submodules are left out.
+1. **Repositories.** Choose the folder you cloned one into. If it holds several, tick the ones you want. `Type a path` takes it by hand. Each keeps its own card and its own remote. Submodules are left out.
 2. **AI tool.** Pick one. If it isn't installed or signed in, a button does that.
-3. **Code host.** Found from your repositories. `Sign in` opens your browser.
+3. **Code host.** Found from your repositories. `Sign in` opens your browser. `Not now` in the guide lets you begin without pull requests.
 4. **Tickets.** Pick where yours are, or go without. GitHub Issues uses the sign-in from step 3. Azure DevOps reads the work items of the repository's own project; if yours are in another one, paste that project's address.
 
 You work with **one code host at a time**, so you never see GitHub's settings while you are on Azure DevOps, or the other way around. If your repositories are on both, a switch appears.
@@ -124,7 +124,7 @@ On a card are the ends of its sticky notes, if it has any, and three dots for ev
 - **Write a sticky note**, or see those that are there
 - **Move to On hold**: clears its card away until you need it again
 
-The arrows and `Enter` work in that menu, and so do the numbers. What is in it is your choice, in the settings under **Look**.
+The arrows and `Enter` work in that menu, and so do the numbers: the same one always does the same. What is in it is your choice, in the settings under **Look**.
 
 | On a card | It means |
 |---|---|
@@ -133,7 +133,7 @@ The arrows and `Enter` work in that menu, and so do the numbers. What is in it i
 | A red number | both, added up. A comment that waits for your reply counts once |
 | A red dot | the AI tool asks you something |
 | `Your turn` | the AI tool is finished. It stays until you reply in that chat, or click the mark |
-| `4 more` | four cards that don't fit. A click lists them. It is red while one of them waits for you |
+| `4 more` | four cards that don't fit. Those that need you are the last to go in there. A click lists them. It is red while one of them waits for you |
 | Green dots | this worktree's app is running |
 | Red dots | its last tests failed |
 | A dashed card | your open pull request without a worktree here. A click checks it out |
@@ -165,7 +165,9 @@ Whatever you discard can come back: see *Looking back*. BranchCanopy never force
 
 ### Code
 
-Click into a file and type. `⌘S` or `Ctrl+S` saves, and the `×` beside its name, or `Ctrl+W`, closes it. Edits you didn't save are still there when you open it again. If the AI changed the same file meanwhile, you choose which version to keep.
+Click into a file and type. `⌘S` or `Ctrl+S` saves, and the `×` beside its name, or `Ctrl+W`, closes it. Edits you didn't save are still there when you open it again. If the AI changed the same file meanwhile, `Compare` shows the difference, and you choose which version to keep. Source Control tells you which files aren't saved: git doesn't see those edits.
+
+What you write isn't lost either: the text of a pull request, a commit message and what you typed for a new worktree are there again when you come back.
 
 `Diff` shows what you changed since the last commit, `Branch` everything that the branch changed in the file, and `History` every commit that touched the file. Put the cursor on a line to see who last changed it, and why.
 
@@ -210,7 +212,7 @@ The clock above the chat has two lists:
 - **Undo a request**: every request to the AI tool with the files it changed. *Go back to before this* restores them, and you can undo that too. Commits stay as they are, and files that git ignores are never touched. Kept for 14 days.
 - **Past chats**: earlier chats of this worktree with Claude Code, Codex or Gemini CLI. Click one to carry on.
 
-When you open a worktree that has an earlier chat, also after a restart, you are asked whether to go on with it. Tick *Don't ask again*, or choose under `Look` in the settings.
+When you open a worktree that has an earlier chat, also after a restart, you are asked whether to go on with it. `Just look` opens it with a plain terminal, and no chat starts. Tick *Don't ask again*, or choose under `Look` in the settings.
 
 ### Sticky notes
 
@@ -218,7 +220,7 @@ Choose `Write a sticky note` in the menu on a card, and the drawer comes down. P
 
 ### Worktrees from tickets
 
-`+ New Worktree` takes a link, a key or number, or the ticket's text. The branch starts from the latest default branch and is named like `ABC-123-three-telling-words`, or `123-three-telling-words` for an issue. Under *Starts from* you can choose another branch, for a release or for work that builds on work: its pull request goes there too, and *Update* merges that one in. Once that branch is merged and deleted, the default branch takes its place.
+`+ New Worktree` takes a link, a key or number, or the ticket's text. Without a ticket, what you write shows where the ticket would be, and becomes the title of the pull request. A ticket that has a worktree already leads there. The branch starts from the latest default branch and is named like `ABC-123-three-telling-words`, or `123-three-telling-words` for an issue. Under *Starts from* you can choose another branch, for a release or for work that builds on work: its pull request goes there too, and *Update* merges that one in. Once that branch is merged and deleted, the default branch takes its place.
 
 A ticket belongs to a worktree by its branch name: the key for Jira, the number at the start for GitHub Issues and Azure DevOps.
 
@@ -248,7 +250,7 @@ Every worktree can run the app on a port of its own, so you can compare two bran
 
 Only `start` is needed. `setup` runs once per worktree. The commands run in the worktree with `CANOPY_PORT` (from 4100, ten apart, always the same for a worktree), `CANOPY_NAME` (a name for containers) and `CANOPY_MAIN` (the main checkout, to copy an `.env` from). The dots on the card are green while the app answers.
 
-**To stop it**, choose `Stop the app` in the menu on its card (for one in `main`, in the menu beside its name), or *Stop* under *Other options* in its dialog. That ends the app with everything it started, and then runs `stop`. Apps in other worktrees keep running. One that was started outside BranchCanopy can only be stopped here if there is a `stop` command.
+**To stop it**, press `Stop` beside `Your app is running` in the menu on its card (for one in `main`, in the menu beside its name), or *Stop* under *Other options* in its dialog. That ends the app with everything it started, and then runs `stop`. Apps in other worktrees keep running. One that was started outside BranchCanopy can only be stopped here if there is a `stop` command.
 
 **A database per worktree.** Let `setup` make one that is named after `CANOPY_NAME`, and `cleanup` delete it. `cleanup` runs once when you remove the worktree, after its app has stopped. The dialog shows the command first, and if it fails, nothing is removed. It never runs for the main checkout, nor for a worktree whose app was never started here. *Start with fresh data*, under *Other options*, runs `cleanup`, `setup` and `start` again.
 
@@ -262,7 +264,7 @@ A system that exists only once, such as an ERP, can't be copied like that. Point
 
 **Open the app signed in.** `login` is a command of your project that prints an address which opens the app signed in, for development only. It gets the same values as the others, and `CANOPY_ROLE`: one of the `roles`, if you name some. The dialog then has *Open signed in as…*, and the AI tool can ask for such an address too. Only an address on this computer is opened. BranchCanopy keeps no password, and writes the address in no log.
 
-**The AI tool in a worktree knows its own app.** Once a project's app is set up, Claude Code, Codex, Gemini CLI or another tool can find out the address, start the app, stop it and read its output, so it tests its own copy and never another worktree's. Just ask it to try its change in the app. What it starts is the same app as the one on the card: the dots turn green, and `Stop the app` stops it. In a teammate's worktree, only you can start or stop it.
+**The AI tool in a worktree knows its own app.** Once a project's app is set up, Claude Code, Codex, Gemini CLI or another tool can find out the address, start the app, stop it and read its output, so it tests its own copy and never another worktree's. Just ask it to try its change in the app. What it starts is the same app as the one on the card: the dots turn green, and `Stop` in its menu stops it. In a teammate's worktree, only you can start or stop it.
 
 For that, BranchCanopy writes one small skill, `worktree-app`, in your own folder of skills: `~/.claude/skills` for Claude Code, `~/.agents/skills` for the others. No file of a project changes. It is written again when BranchCanopy opens; to keep your own version, take out the line “Written by BranchCanopy”. If you remove BranchCanopy, delete that folder too. A tool that runs commands in a sandbox may ask you first, since the command looks at a local port and writes in BranchCanopy's data folder.
 
@@ -271,6 +273,28 @@ It runs in a tab named “App”. Closing that tab, or Ctrl+C in it, stops it to
 If an app can only use one port, give that as the `url`. Then one worktree at a time can run it, and the others show that the address is taken.
 
 When you close the tab, BranchCanopy presses Ctrl+C in it and waits for `stop`. On Windows the commands run in Git Bash, so the same ones work for everybody on a project. If Herdr itself is ended by force there, `stop` doesn't run: choose *Stop* in its dialog afterwards.
+
+### Keys
+
+Everything the header does is in Herdr's command palette too: `Ctrl+Shift+P`, on a Mac `⌘⇧P`, then a few letters, like `new w` or `review`.
+
+| | |
+|---|---|
+| `Alt+1` to `Alt+9` | the worktrees that are open, in the order of their cards (Herdr's own keys: its settings show them for your system) |
+| `Ctrl+P`, `Ctrl+Shift+F`, `Ctrl+Shift+G` | with the cursor in the code: go to a file, search, Source Control (`⌘` on a Mac) |
+| `Ctrl+S`, `Ctrl+W` | save and close a file |
+| `Escape` | closes any dialog, menu or list |
+
+To give one of BranchCanopy's commands a key of its own, add it to `keys.json` in the Herdr app's folder:
+
+```json
+"layout:BranchCanopy": {
+  "ctrl-shift-n": "canopy.new",
+  "ctrl-shift-j": "canopy.next"
+}
+```
+
+The commands are `canopy.new`, `next` (the next worktree that needs you), `reviews`, `hold`, `files`, `search`, `changes`, `app`, `tests` and `settings`.
 
 ## Settings
 

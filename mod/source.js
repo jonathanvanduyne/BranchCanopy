@@ -1,7 +1,7 @@
 // The Source Control tab: what goes into the next commit, and getting the branch to and from the remote. This is what it does; source-view.js draws it.
 import { TextareaState } from "gpui-base";
 import { exec } from "herdr";
-import { agentName, current, lookAgain, ownerOf, report, script, tool } from "./data.js";
+import { agentName, current, keepUnsent, lookAgain, ownerOf, report, saveUnsaved, script, tool, unsavedIn, unsent } from "./data.js";
 import { git } from "./git.js";
 import { parts } from "./pulls.js";
 import { drawSource } from "./source-view.js";
@@ -32,7 +32,6 @@ export class Source {
       if (e.secondary) this.commit(cx);
     }); // Enter alone starts a new line
     this.branch = explorer.field("Find a branch, or name a new one", "naming", () => null);
-    this.messages = new Map(); // folder -> the message being written there
     this.open = new Set(); // the folded sections that are open, and the folders of the tree that are closed
     this.clear();
   }
@@ -43,9 +42,23 @@ export class Source {
   }
   /** Another worktree is shown: its own unfinished message comes back. */
   visit(from, to) {
-    if (from) this.messages.set(from, this.message.value());
+    this.keep(from);
     this.clear();
-    this.message.set_value(this.messages.get(to) ?? "");
+    this.message.set_value((to && unsent(`commit ${to}`)) || "");
+  }
+  /** Remembers the message being written, for when you come back to this worktree. */
+  keep(folder = this.explorer.folder) {
+    if (folder) keepUnsent(`commit ${folder}`, this.message.value());
+  }
+  /** The files with edits that git can't see yet, because they aren't saved. */
+  get unsaved() {
+    return this.data?.root ? unsavedIn(this.data.root) : [];
+  }
+  save(cx) {
+    this.go("save", cx, async root => {
+      await saveUnsaved(root);
+      return null;
+    });
   }
   get data() {
     return this.explorer.repo?.data ?? null;
@@ -89,9 +102,9 @@ export class Source {
       try {
         note = await fn(d.root, d);
       } catch (e) {
-        note = { text: String(e.message ?? e), bad: true };
+        note = { text: String(e.message ?? e), full: e.full, help: e.fix, bad: true };
       }
-      if (note?.bad) report(`Couldn't ${what}`, note.text, { path: d.root, branch: d.branch });
+      if (note?.bad) report(`Couldn't ${what}`, note.full ?? note.text, { path: d.root, branch: d.branch });
       if (this.explorer.folder === folder) {
         this.doing = this.seen = null;
         if (note?.lost) this.remove(note.lost, cx, true);
@@ -161,7 +174,7 @@ export class Source {
       if (!d.files.some(f => f.staged) && d.files.length) await this.git(root, ["add", "-A"]);
       await this.git(root, ["commit", ...(message ? ["-m", message] : ["--no-edit"])]);
       if (this.explorer.folder === folder) this.message.set_value("");
-      else this.messages.delete(folder);
+      else keepUnsent(`commit ${folder}`, null);
       return push ? this.send(root) : null;
     });
   }

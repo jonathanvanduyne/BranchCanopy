@@ -5,7 +5,28 @@ import { InputState, TextareaState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props } from "herdr";
 import { button, closeX } from "./button.js";
 import { Based } from "./based.js";
-import { agentName, argv, argvWith, busy, icon, job, press, prefers, prs, reviews, startJob, ticketName, ticketUrl, ticketWord, tracker } from "./data.js";
+import {
+  agentName,
+  argv,
+  argvWith,
+  busy,
+  goTo,
+  icon,
+  job,
+  keepUnsent,
+  nameOf,
+  prefers,
+  press,
+  prs,
+  reviews,
+  startJob,
+  ticketName,
+  ticketUrl,
+  ticketWord,
+  tracker,
+  unsent,
+  worktrees,
+} from "./data.js";
 import { area, field, labeled } from "./field.js";
 import { ask, progress } from "./jobs.js";
 import { atRest } from "./keys.js";
@@ -76,7 +97,10 @@ export class New {
     }
     this.paste.on("change", (_e, cx) => this.read(cx));
     this.name.on("change", (_e, cx) => {
-      if (this.name.value() !== this.given) this.edited = Boolean(this.name.value());
+      if (this.name.value() !== this.given) {
+        this.edited = Boolean(this.name.value());
+        this.error = null; // it may have been about the name
+      }
       this.made = null;
       cx.notify();
     });
@@ -84,7 +108,15 @@ export class New {
     if (checking()) return;
     this.handle.focus();
     cx.timer.every(150, cx => this.follow(cx));
-    if (!this.branch) cx.timer.after(100, () => this.paste.focus());
+    if (!this.branch) {
+      cx.timer.after(100, () => this.paste.focus());
+      const words = unsent("new");
+      if (words) {
+        this.paste.set_value(words);
+        this.read(cx);
+      }
+      cx.timer.every(500, () => this.keep()); // Herdr can close it too
+    }
     this.based?.load(this.repo, cx);
     this.mine?.load(this.repo, cx);
   }
@@ -98,10 +130,21 @@ export class New {
 
   /** What the button is going to do, or what it still needs. */
   get promise() {
-    if (!this.name.value().trim())
-      return this.mine ? "Pick a ticket to begin. The branch gets its name from it." : "Say what you want to do to begin. The first line names the branch.";
+    if (!this.name.value().trim()) {
+      if (this.paste.value().trim() && !this.reading) return "Give the branch a name to go on.";
+      return this.mine
+        ? "Pick a ticket or say what you want to do. The branch gets its name from it."
+        : "Say what you want to do to begin. The first line names the branch.";
+    }
+    if (this.there)
+      return `You are working on this already, in ${nameOf(this.there)}. Go there, or give the branch another name to start a second one beside it.`;
     const { chosen } = this.based;
     return `You get a branch and a folder of its own${prefers("push_new") ? ", and the branch is pushed" : ". The branch stays on this computer until you publish it"}${chosen ? `. Its pull request goes to ${chosen}` : ""}. Then ${agentName()} reads ${tracker() === "none" ? "the code" : "the ticket"} and proposes a plan. No code changes before you agree.`;
+  }
+
+  /** Remembers what you typed, for when you come back. Once it is being made that is up to the job: it forgets it when that worked. */
+  keep() {
+    if (!this.branch && !this.done && !this.job && !this.made) keepUnsent("new", this.paste.value().trim());
   }
 
   /** Looks the pasted ticket up, and names the branch after it unless you already did. */
@@ -132,7 +175,11 @@ export class New {
         if (id !== this.look) return;
         this.take(found);
       } catch (e) {
-        if (id === this.look) this.error = String(e.message ?? e);
+        if (id === this.look) {
+          this.take({ branch: "" }); // or Create would make the one from before
+          this.found = null;
+          this.error = String(e.message ?? e);
+        }
       } finally {
         if (id === this.look) this.reading = false;
         cx.notify();
@@ -142,10 +189,22 @@ export class New {
 
   take(found) {
     this.found = found;
-    if (!this.edited) {
-      this.given = found.branch;
-      this.name.set_value(found.branch);
-    }
+    if (this.edited && found.branch) return;
+    this.edited = false;
+    this.given = this.missing ? "" : found.branch;
+    this.name.set_value(this.given);
+  }
+  /** Is there no such ticket? Another reason why its title can't be read, like no connection, doesn't stop you. */
+  get missing() {
+    return Boolean(this.found?.key && !this.found.title && /^There is no/.test(this.found.error ?? ""));
+  }
+  /** The worktree that has this ticket or this branch already, or null. With a name of your own you can still make a second one. */
+  get there() {
+    const name = this.name.value().trim(),
+      key = this.found?.key;
+    return this.branch
+      ? null
+      : (worktrees().find(w => w.repo === this.repo && (w.branch === name || (key && !this.edited && w.tickets?.includes(key)))) ?? null);
   }
 
   /** The pull request this is for, and whether it is a teammate's. */
@@ -166,6 +225,12 @@ export class New {
 
   create(cx) {
     if (!this.ready) return;
+    if (this.there) {
+      const { there } = this;
+      this.close();
+      goTo(there);
+      return;
+    }
     const branch = this.name.value().trim();
     this.error = null;
     this.job = startJob({
@@ -173,6 +238,7 @@ export class New {
       existing: Boolean(this.branch),
       local: !prefers("push_new"),
       base: this.based?.chosen ?? null,
+      words: this.found?.title && !this.found.key ? this.paste.value().trim() || null : null, // a link alone says nothing
       plain: this.theirs,
       repo: this.repo,
       branch,
@@ -195,6 +261,7 @@ export class New {
     const now = job();
     if (now?.id !== this.job) {
       this.job = null;
+      this.done = true;
       this.close();
     } else if (now.state === "failed") {
       this.job = null;
@@ -204,6 +271,7 @@ export class New {
     }
   }
   close() {
+    this.keep();
     closeOverlay(props().overlay);
   }
 
@@ -238,15 +306,7 @@ export class New {
               .flex_1()
               .text_size(TEXT.title)
               .font_semibold()
-              .child(
-                this.branch
-                  ? theirs
-                    ? `Review ${pr.author}'s pull request`
-                    : "Check out a pull request"
-                  : tracker() === "none"
-                    ? "New worktree"
-                    : "New worktree from a ticket",
-              ),
+              .child(this.branch ? (theirs ? `Review ${pr.author}'s pull request` : "Check out a pull request") : "New worktree"),
           )
           .children(
             repos.length > 1 && !this.branch && !working
@@ -322,7 +382,9 @@ export class New {
                       .min_w(0)
                       .truncate()
                       .text_color(t.foreground)
-                      .child(f.title || `Couldn't read its title. Name the branch yourself, ${agentName()} can still open it.`),
+                      .child(
+                        f.title || (this.missing ? `${f.error}.` : `Couldn't read its title. Name the branch yourself, ${agentName()} can still open it.`),
+                      ),
                   ),
               ),
           )
@@ -337,7 +399,7 @@ export class New {
               )
               .child(labeled("Starts from", this.based.view(t), t).w(190)),
           )
-          .child(div().flex_none().text_size(TEXT.body).line_height("18px").text_color(t.muted).child(this.promise)),
+          .when(!this.error, el => el.child(div().flex_none().text_size(TEXT.body).line_height("18px").text_color(t.muted).child(this.promise))),
       )
       .when(Boolean(this.branch) && !working, el =>
         el
@@ -375,7 +437,7 @@ export class New {
             .child(
               button(
                 "new-create",
-                this.made ? "Push again" : this.branch || !prefers("push_new") ? "Create worktree" : "Create and push branch",
+                this.made ? "Push again" : this.there ? "Go there" : this.branch || !prefers("push_new") ? "Create worktree" : "Create and push branch",
                 "main",
                 t,
                 (_e, cx) => this.create(cx),

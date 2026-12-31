@@ -5,11 +5,13 @@ import { Again } from "./again.js";
 import { Allow } from "./allow.js";
 import { Chat } from "./chat.js";
 import { wear } from "./colors.js";
+import { busy, showProgress } from "./data.js";
 import { kept } from "./kept.js";
 import { dress } from "./palette.js";
 import { theme } from "./theme.js";
 import { Edge } from "./edge.js";
 import { Explorer } from "./explorer.js";
+import { Idle } from "./idle.js";
 import { Menu } from "./menu.js";
 import { New } from "./new.js";
 import { Notes } from "./notes.js";
@@ -32,6 +34,7 @@ const PARTS = {
   strip: Strip,
   status: Status,
   chat: Chat,
+  idle: Idle,
   explorer: Explorer,
   viewer: Viewer,
   new: New,
@@ -58,6 +61,10 @@ export default class BranchCanopy extends View {
     // Plain objects, not nested views: a redraw of this copy (shared data, theme) redraws its part.
     this.part = new (PARTS[props()?.part] ?? Strip)();
     this.part.init?.(null, cx);
+  }
+  /** Herdr calls this when it goes. Escape closes every dialog there, also one that shows what the locked window waits for: then that is shown again. */
+  async close() {
+    if (["new", "remove", "progress"].includes(props()?.part) && busy()) showProgress();
   }
   render(cx) {
     wear(kept.config.get());

@@ -46,3 +46,11 @@ test("a new worktree in the same folder doesn't start out of sight", () => {
   const kept = decide(decide({}, w, true), { path: "/v", branch: "b" }, true);
   assert.deepEqual(Object.keys(pruned(kept, [w])), ["/w"]);
 });
+test("what is on hold stays so while its repository is off the list", () => {
+  const mine = { ...w, repo: "/r" },
+    kept = decide({}, mine, true);
+  assert.deepEqual(pruned(kept, [], []), kept, "the repository was taken off the list");
+  assert.deepEqual(pruned(kept, [mine], ["/r"]), kept, "it is back");
+  assert.deepEqual(pruned(kept, [], ["/r"]), {}, "the worktree itself is gone");
+  assert.equal(pruned(decide({}, w, true), [mine], ["/r"])["/w"].repo, "/r", "one from before that was noted learns it");
+});

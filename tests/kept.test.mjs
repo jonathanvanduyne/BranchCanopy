@@ -8,7 +8,7 @@ const { kept } = await import("../mod/kept.js"),
   files = code("kept.js");
 
 test("only kept.js knows the keys of what the parts share", () => {
-  for (const { name, text } of files) assert.doesNotMatch(text, /\b(setShared|shared)\([^)]*canopy|["'`]canopy\.(?!json)/, name);
+  for (const { name, text } of files) assert.doesNotMatch(text, /\b(setShared|shared)\([^)]*canopy|(?<!run\()["'`]canopy\.(?!json)/, name); // `run` gives a command
 });
 test("what is used is listed, and what is listed is used", () => {
   const used = new Set(files.flatMap(({ text }) => [...text.matchAll(/(?<![.\w])kept\.(\w+)\.(?:get|set)\(|\bremember\(kept\.(\w+)/g)].map(m => m[1] ?? m[2])));

@@ -30,13 +30,20 @@ export function signs(w, pr, tickets, { labels = [], days = 0, now = Date.now(),
   return out;
 }
 
-/** Is a worktree on hold, by `kept` ({path: {branch, aside}})? Another branch in the same folder is other work, and starts anew. */
+/** Is a worktree on hold, by `kept` ({path: {branch, aside, repo}})? Another branch in the same folder is other work, and starts anew. */
 export const isAside = (kept, w) => Boolean(kept?.[w.path]?.aside && kept[w.path].branch === w.branch);
 /** `kept` with a worktree put on hold, or taken off it. */
 export function decide(kept, w, aside) {
   const { [w.path]: _before, ...rest } = kept ?? {};
-  return aside ? { ...rest, [w.path]: { branch: w.branch, aside } } : rest;
+  return aside ? { ...rest, [w.path]: { branch: w.branch, aside, ...(w.repo ? { repo: w.repo } : {}) } } : rest;
 }
-/** `kept` without the worktrees that are gone: a new one in the same folder must not start out of sight. */
-export const pruned = (kept, all) =>
-  Object.fromEntries(Object.entries(kept ?? {}).filter(([path, k]) => all.some(w => w.path === path && w.branch === k.branch)));
+/** `kept` without the worktrees that are gone: a new one in the same folder must not start out of sight. Those of a repository that isn't on the list right now
+ * stay, for when you add it again. `repos`: the ones on the list. */
+export const pruned = (kept, all, repos = []) =>
+  Object.fromEntries(
+    Object.entries(kept ?? {}).flatMap(([path, k]) => {
+      if (k.repo && !repos.includes(k.repo)) return [[path, k]];
+      const w = all.find(w => w.path === path && w.branch === k.branch);
+      return w ? [[path, w.repo ? { ...k, repo: w.repo } : k]] : [];
+    }),
+  );

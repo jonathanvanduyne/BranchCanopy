@@ -152,35 +152,54 @@
                           }
                         },
                         {
-                          "id": "chat",
-                          "type": "block",
-                          "content": {
-                            "tab": "active",
-                            "pane": {
-                              "gap": 8,
-                              "radius": 0,
-                              "background": "background",
-                              "lone": true,
-                              "border": {
-                                "width": 1,
-                                "color": "background"
+                          "id": "chat-stack",
+                          "type": "stack",
+                          "active": "chat",
+                          "resizable": false,
+                          "children": [
+                            {
+                              "id": "chat",
+                              "type": "block",
+                              "content": {
+                                "tab": "active",
+                                "pane": {
+                                  "gap": 8,
+                                  "radius": 0,
+                                  "background": "background",
+                                  "lone": true,
+                                  "border": {
+                                    "width": 1,
+                                    "color": "background"
+                                  },
+                                  "focus": {
+                                    "width": 1,
+                                    "color": "accent"
+                                  },
+                                  "header": {
+                                    "content": {
+                                      "mod": "pane"
+                                    },
+                                    "height": 30,
+                                    "position": "top",
+                                    "reveal": "hover"
+                                  },
+                                  "focus_lone": false
+                                }
                               },
-                              "focus": {
-                                "width": 1,
-                                "color": "accent"
+                              "background": "chrome"
+                            },
+                            {
+                              "id": "no-chat",
+                              "type": "block",
+                              "content": {
+                                "mod": "canopy",
+                                "props": {
+                                  "part": "idle"
+                                }
                               },
-                              "header": {
-                                "content": {
-                                  "mod": "pane"
-                                },
-                                "height": 30,
-                                "position": "top",
-                                "reveal": "hover"
-                              },
-                              "focus_lone": false
+                              "background": "chrome"
                             }
-                          },
-                          "background": "chrome"
+                          ]
                         },
                         {
                           "id": "chat-right",

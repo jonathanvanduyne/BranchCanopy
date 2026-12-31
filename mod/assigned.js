@@ -6,7 +6,7 @@ import { chip } from "./chip.js";
 import { INK } from "./colors.js";
 import { agentName, icon, press, ticketName, trackerName, worktrees } from "./data.js";
 import { ask } from "./jobs.js";
-import { looking, nothing, wrong } from "./notice.js";
+import { looking, nothing, wrongAndNow } from "./notice.js";
 import { ROUND, SPACE, TEXT } from "./sizes.js";
 
 export class Mine {
@@ -26,7 +26,7 @@ export class Mine {
         const found = await ask("mine", repo, ...(insist ? ["claude"] : []));
         if (id === this.asked) this.found = found;
       } catch (e) {
-        if (id === this.asked) this.error = String(e.message ?? e);
+        if (id === this.asked) [this.error, this.fix] = [String(e.message ?? e), e.fix];
       }
       cx.notify();
     });
@@ -85,7 +85,7 @@ export class Mine {
   /** What there is instead of a list. */
   empty(again, t) {
     const inside = this.error
-      ? [wrong(this.error, t), button("mine-again", "Try again", "quiet", t, (_e, cx) => again(this.insisted, cx))]
+      ? [wrongAndNow("mine", this.error, this.fix, t, cx => again(this.insisted, cx))]
       : !this.found
         ? [looking(this.insisted ? `${agentName()} is asking ${trackerName()}…` : `Asking ${trackerName()}…`, t)]
         : this.found.ask

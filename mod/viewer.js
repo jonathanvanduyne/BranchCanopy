@@ -25,10 +25,14 @@ import {
   prefers,
   press,
   report,
+  saveUnsaved,
   setupColor,
+  skipHost,
   tool,
   worktrees,
+  zoomed,
 } from "./data.js";
+import { shortcut } from "./commands.js";
 import { EDITORS } from "./defaults.js";
 import { CodeEditor } from "./editor.js";
 import { git } from "./git.js";
@@ -36,7 +40,7 @@ import { indentOf, stepOf } from "./indent.js";
 import { kept } from "./kept.js";
 import { legible } from "./palette.js";
 import { anythingNext, nextPage } from "./next.js";
-import { LOG, diffRows, parseBlame, parseLog } from "./parse.js";
+import { LOG, compare, diffRows, parseBlame, parseLog } from "./parse.js";
 import { ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { progress, ready, steps } from "./start.js";
 import { colors, firstLineOf, highlightJob, highlightStep, langOf, renderLine } from "./syntax.js";
@@ -53,6 +57,9 @@ const when = at =>
       ? "just now"
       : `${ago(at)} ago`;
 
+/** Can you work, with what is set up and what you skipped? */
+const able = now => ready(now, kept.skipped.get() === true);
+
 export class Viewer {
   init(_props, cx) {
     this.list = VirtualListScrollHandle.new();
@@ -61,9 +68,11 @@ export class Viewer {
     this.editor = new CodeEditor(() => {
       this.unkept = this.unkept || Date.now();
     });
+    this.saveAsked = kept.saveAsk.get()?.at;
     if (checking()) return;
     cx.timer.every(200, cx => {
       this.sync(cx);
+      this.saveIfAsked(cx);
       this.check(cx);
       if (this.unkept && Date.now() - this.unkept > 800) this.keep();
     });
@@ -78,7 +87,7 @@ export class Viewer {
   /** Without a file it shows the steps to get going, unless a worktree is chosen and nothing is known to be missing. */
   get guiding() {
     const now = kept.setup.get();
-    return !this.open && !(current() && (!now || ready(now)));
+    return !this.open && !(current() && (!now || able(now)));
   }
   /** Asks how far the setup is: once, and while the guide is on screen again every half minute or when the settings change. The setup dialog tells it too. */
   check(cx) {
@@ -160,7 +169,7 @@ export class Viewer {
     this.keep();
     this.places.set(this.full, { x: this.editor.x, y: this.editor.y });
     this.editor.close();
-    this.full = this.outside = this.failed = this.author = null;
+    this.full = this.outside = this.failed = this.author = this.comparing = null;
   }
 
   async file(repo, open, key, line, cx) {
@@ -197,7 +206,7 @@ export class Viewer {
       const place = this.places.get(full);
       if (place) this.editor.move(place.x, place.y);
     } else if (disk !== this.base && !this.locked) this.changed(disk, cx);
-    else if (this.outside) this.outside = null; // it was put back
+    else if (this.outside) this.outside = this.comparing = null; // it was put back
     this.note = null;
     if (line) this.editor.go(line);
   }
@@ -208,18 +217,27 @@ export class Viewer {
       this.base = disk;
       this.outside = null;
       this.keep();
-    } else if (this.unsaved) this.outside = { text: disk };
-    else if (disk === null) throw new Error("This file was deleted. Switch to Diff to see what it held.");
+    } else if (this.unsaved) {
+      if (this.outside?.text !== disk) this.comparing = null;
+      this.outside = { text: disk };
+    } else if (disk === null) throw new Error("This file was deleted. Switch to Diff to see what it held.");
     else this.load(disk, cx);
   }
   load(disk, cx) {
     this.base = disk;
-    this.outside = this.failed = null;
+    this.outside = this.failed = this.comparing = null;
     this.crlf = /\r\n/.test(disk) && !/(^|[^\r])\n/.test(disk);
     this.editor.replace(this.crlf ? disk.replace(/\r\n/g, "\n") : disk, cx);
     this.keep();
   }
 
+  /** Source Control asks for it: what was typed last is only known here. */
+  saveIfAsked(cx) {
+    const ask = kept.saveAsk.get();
+    if (!ask || ask.at === this.saveAsked) return;
+    this.saveAsked = ask.at;
+    if (ask.path === this.full) this.save(cx);
+  }
   save(cx, over = false) {
     if (!this.unsaved || this.saving) return;
     if (over) this.base = this.outside.text;
@@ -232,7 +250,7 @@ export class Viewer {
         await writeTextFile(full, text, base); // refuses when the file is no longer `base`
         if (this.full === full) {
           this.base = text;
-          this.outside = null;
+          this.outside = this.comparing = null;
           this.keep();
         } else if (drafts()[full]?.text === text) keepDraft(full, null);
       } catch (e) {
@@ -246,6 +264,18 @@ export class Viewer {
       }
       cx.notify();
     });
+  }
+
+  /** Shows what is different between the file on disk and your edits, or goes back to them. */
+  compare(cx) {
+    if (this.comparing) {
+      this.comparing = this.rows = null;
+      return;
+    }
+    this.comparing = true;
+    const lines = compare(this.outside.text.replace(/\r\n/g, "\n"), this.editor.text);
+    this.list.scroll_to_item(0);
+    this.show(diffRows(lines.slice(0, MAX_ROWS)), langOf(this.open.path, firstLineOf(lines)), cx);
   }
 
   /** Over the text when it can't just be saved: what happened, and what to do about it. */
@@ -283,11 +313,32 @@ export class Viewer {
     if (this.outside)
       return line(
         t.warning,
-        this.outside.text === null ? "This file was deleted while you were editing it" : "This file changed on disk while you were editing it",
-        ...(this.outside.text === null ? [] : [["outside-load", "Drop my edits", (_e, cx) => this.load(this.outside.text, cx)]]),
+        this.outside.text === null
+          ? "This file was deleted while you were editing it"
+          : this.comparing
+            ? "Red is only on disk, green is only in your edits"
+            : "This file changed on disk while you were editing it",
+        ...(this.outside.text === null
+          ? []
+          : [
+              ["outside-compare", this.comparing ? "Back to editing" : "Compare", (_e, cx) => this.compare(cx)],
+              ["outside-load", "Drop my edits", (_e, cx) => this.load(this.outside.text, cx)],
+            ]),
         ["outside-keep", "Save mine over it", (_e, cx) => this.save(cx, true)],
       );
     if (this.failed) return line(t.negative, `Not saved: ${this.failed}`);
+    const { root } = kept.git.get() ?? {},
+      open = this.open;
+    if (!this.full && open && drafts()[`${root}/${open.path}`])
+      return line(t.warning, `You have edits in this file that aren't saved, so they aren't in ${open.mode === "diff" ? "this diff" : "its history"}`, [
+        "unsaved-save",
+        "Save",
+        (_e, cx) =>
+          cx.spawn(async cx => {
+            await saveUnsaved(root, [open.path]).catch(e => report("Couldn't save", e, current()));
+            cx.notify();
+          }),
+      ]);
     return this.locked ? line(t.dim, "Too long to edit here: only the start is shown") : null;
   }
 
@@ -686,7 +737,7 @@ export class Viewer {
   guide(t) {
     const now = kept.setup.get(),
       all = steps(now, kept.config.get()),
-      fit = ready(now);
+      fit = able(now);
     const link = (id, words) =>
       press(
         div()
@@ -807,7 +858,11 @@ export class Viewer {
                       el.child(div().text_size(TEXT.body).line_height("17px").text_color(t.muted).child(s.about)).child(
                         h_flex()
                           .pt(4)
-                          .child(button(`guide-${s.id}`, s.action, "main", t, openSetup)),
+                          .gap(8)
+                          .child(button(`guide-${s.id}`, s.action, "main", t, () => openSetup(s.id)))
+                          .when(Boolean(s.skip), el =>
+                            el.child(button("guide-skip", "Not now", "quiet", t, () => skipHost(), { tip: "Worktrees, chats and commits work without it" })),
+                          ),
                       ),
                     ),
                 ),
@@ -860,19 +915,23 @@ export class Viewer {
       .rounded_br(ROUND.card)
       .border_color(frameColor(t))
       .text_color(t.foreground)
+      .on_size_change((size, cx) => {
+        this.width = zoomed(size).w;
+        cx.notify();
+      })
       .track_focus(this.keys)
       .on_key_down((e, cx) => {
         const save = e.keystroke === "cmd-s" || e.keystroke === "ctrl-s",
           close = open && e.keystroke === "ctrl-w"; /* Herdr's own Cmd+W closes a tab of the chat */
         if (save) this.save(cx);
         else if (close) this.close(repo.root, cx);
-        else return;
+        else if (!shortcut(e)) return;
         cx.stop_propagation();
         cx.notify();
       });
     const all = worktrees(),
       set = kept.setup.get();
-    if (!open && all.length && all.every(isHome) && (!set || ready(set)) && (current(all) || !anythingNext(t)))
+    if (!open && all.length && all.every(isHome) && (!set || able(set)) && (current(all) || !anythingNext(t)))
       return root.child(
         this.empty(
           t,
@@ -883,11 +942,11 @@ export class Viewer {
             .child(button("viewer-new", "New Worktree", "main", t, () => newWorktree((current(all) ?? all[0]).repo), { mark: "plus" })),
         ),
       );
-    if (this.guiding) return root.child(ready(kept.setup.get()) && anythingNext(t) ? nextPage(t) : this.guide(t));
+    if (this.guiding) return root.child(able(kept.setup.get()) && anythingNext(t) ? nextPage(t) : this.guide(t));
     if (!open) return root.child(this.empty(t, "No file open", "Pick a file, a search result or a change on the left"));
     const editor = prefers("editor") === "other" ? "your editor" : (EDITORS[prefers("editor")] ?? "your editor");
     const at = open.path.lastIndexOf("/"),
-      bar = this.full && this.bar(t),
+      bar = this.bar(t),
       whole = repo.all?.find(f => f.path === open.path),
       counts = open.mode === "branch" ? whole : f;
     const mode = (id, label) =>
@@ -905,6 +964,22 @@ export class Viewer {
           .child(label),
         () => openFile(repo.root, open.path, id),
       );
+    // What gives way when there is less room, in this order: words that a tooltip has too, the counts, and then the three ways to look get a line of their own.
+    const wide = this.width ?? 900,
+      low = wide < 400,
+      key = onMac() ? "⌘S" : "Ctrl+S",
+      modes = h_flex()
+        .flex_none()
+        .p(2)
+        .gap(2)
+        .rounded(ROUND.control)
+        .bg(t.canvas)
+        .child(mode("file", "File"))
+        .when(Boolean(f) || open.mode === "diff", el => el.child(mode("diff", "Diff")))
+        .when(Boolean(whole) || open.mode === "branch", el =>
+          el.child(mode("branch", "Branch").tooltip(`All that this branch changed in it, compared to ${repo.base ?? "where it began"}`)),
+        )
+        .child(mode("history", "History"));
     return root
       .child(
         h_flex()
@@ -920,7 +995,8 @@ export class Viewer {
           .child(icon("mods/files/file.svg", 14, (f ?? whole) ? t[MARK[(f ?? whole).status]] : t.dim))
           .child(
             div()
-              .flex_none()
+              .min_w(0)
+              .flex_shrink_1()
               .max_w(320)
               .truncate()
               .font_medium()
@@ -944,13 +1020,13 @@ export class Viewer {
               .text_color(t.dim)
               .child(open.path.slice(0, Math.max(0, at))),
           )
-          .when(Boolean(counts?.add), el => el.child(chip(`+${counts.add}`, t.positive, t)))
-          .when(Boolean(counts?.del), el => el.child(chip(`−${counts.del}`, t.negative, t)))
+          .when(Boolean(counts?.add) && wide > 440, el => el.child(chip(`+${counts.add}`, t.positive, t)))
+          .when(Boolean(counts?.del) && wide > 440, el => el.child(chip(`−${counts.del}`, t.negative, t)))
           .when(this.unsaved, el =>
             el.child(
-              button("viewer-save", this.saving ? "Saving…" : `Save  ${onMac() ? "⌘S" : "Ctrl+S"}`, "main", t, (_e, cx) => this.save(cx), {
+              button("viewer-save", this.saving ? "Saving…" : wide > 640 ? `Save  ${key}` : "Save", "main", t, (_e, cx) => this.save(cx), {
                 size: "compact",
-                tip: "Save this file",
+                tip: `Save this file (${key})`,
               }),
             ),
           )
@@ -970,29 +1046,27 @@ export class Viewer {
                   .hover(s => s.bg(t.hover).text_color(t.foreground))
                   .tooltip(this.unsaved ? `Opens the saved file in ${editor}. Your unsaved edits stay here.` : `Open in ${editor}, at the same line`)
                   .child(icon("mods/canopy/external.svg", 12, t.dim))
-                  .child(this.starting ? "Opening…" : `Open in ${editor}`),
+                  .when(wide > 560, el => el.child(this.starting ? "Opening…" : `Open in ${editor}`)),
                 (_e, cx) => this.elsewhere(open, repo.root, cx),
               ),
             ),
           )
-          .child(
-            h_flex()
-              .flex_none()
-              .p(2)
-              .gap(2)
-              .rounded(ROUND.control)
-              .bg(t.canvas)
-              .child(mode("file", "File"))
-              .when(Boolean(f) || open.mode === "diff", el => el.child(mode("diff", "Diff")))
-              .when(Boolean(whole) || open.mode === "branch", el =>
-                el.child(mode("branch", "Branch").tooltip(`All that this branch changed in it, compared to ${repo.base ?? "where it began"}`)),
-              )
-              .child(mode("history", "History")),
-          ),
+          .when(!low, el => el.child(modes)),
       )
+      .when(low, el => el.child(h_flex().flex_none().px(8).py(5).border_b(1).border_color(t.input).child(modes)))
       .when(Boolean(bar), el => el.child(bar))
       .child(
-        this.note ? this.empty(t, this.note, open.path) : this.full ? this.editor.render(t) : this.past ? this.commits(t) : this.rows ? this.lines(t) : div(),
+        this.note
+          ? this.empty(t, this.note, open.path)
+          : this.full && this.comparing
+            ? this.lines(t)
+            : this.full
+              ? this.editor.render(t)
+              : this.past
+                ? this.commits(t)
+                : this.rows
+                  ? this.lines(t)
+                  : div(),
       )
       .when(Boolean(this.full) && !this.locked, el => el.child(this.byline(open, repo.root, t)))
       .when(["diff", "branch"].includes(open.mode) && this.cut && !this.note, el =>

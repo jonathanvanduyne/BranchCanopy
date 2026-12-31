@@ -4,7 +4,7 @@ import { appHome, exec, notify, openOverlay, panes, readTextFile, run, settings,
 import { INK, themeOf } from "./colors.js";
 import { DEFAULTS, NOTE_FONTS } from "./defaults.js";
 import { kept } from "./kept.js";
-import { withError } from "./mistakes.js";
+import { trouble, withError } from "./mistakes.js";
 import { ordered } from "./order.js";
 import { themeWith, worktreeColors } from "./palette.js";
 import { ago, checksOf, forGitSh, holding, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "./pulls.js";
@@ -31,19 +31,22 @@ export function inNoteFont(el, id = prefers("note_font")) {
 
 /** The command that runs one of BranchCanopy's Python files. utf8: Windows would read and print in a code page of its own. */
 export const python = (file, args) => [PYTHON, "-X", "utf8", `${HERE()}/${file}`, ...args];
+/** The ones that talk to the code host. */
+const REMOTE = new Set(["status.py", "branch.py", "worktree.py", "source.py", "issues.py", "history.py"]);
 /** Runs one: `file mode [config] [data] ...`. Returns what it prints; what it complains about is thrown. */
 export async function tool(file, args, timeout, { config = false, data = config } = {}) {
   const [mode, ...rest] = args,
     [program, ...all] = python(file, [mode, ...(config ? [CONFIG()] : []), ...(data ? [DATA()] : []), ...rest]);
   const r = await exec(program, all, { timeout });
-  if (r.code !== 0)
-    throw new Error(
-      r.stderr
-        .trim()
-        .split("\n")
-        .pop()
-        .replace(/^[\w.]*(Error|Exception): /, "") || "That didn't work",
-    );
+  if (r.code !== 0) {
+    const all = r.stderr.trim(),
+      last = all.split("\n").pop(),
+      known = REMOTE.has(file) ? trouble(all) : null; // the others run your own commands, whose errors are about something else
+    throw Object.assign(new Error(known?.words ?? (last.replace(/^[\w.]*(Error|Exception): /, "") || "That didn't work")), {
+      fix: known?.fix,
+      full: all.startsWith("Traceback") ? last : all, // for the Errors tab
+    });
+  }
   return JSON.parse(r.stdout);
 }
 /** Runs a few lines of shell in a folder; they find `args` as $1, $2… */
@@ -55,6 +58,8 @@ export function script(lines, args, options) {
 /** Every worktree of every configured repo, with its repo's path. */
 export const worktrees = () => (kept.local.get()?.repos ?? []).flatMap(r => r.worktrees.map(w => ({ ...w, repo: r.path })));
 
+/** The folders of the repositories in the settings. */
+export const repositories = () => kept.config.get()?.repos ?? [];
 /** What a part of the window says while there is nothing it could show. The viewer has the steps to change that. */
 export const nothingYet = (words = "Files and changes show here once you open a worktree") =>
   kept.config.get()?.repos?.length ? words : "No repositories yet";
@@ -131,6 +136,14 @@ export const recolor = w => kept.colors.set({ ...kept.colors.get(), [w.path]: ne
 export function forgetColor(path) {
   const { [path]: _free, ...rest } = kept.colors.get() ?? {};
   kept.colors.set(rest);
+  for (const what of ["pr", "commit"]) keepUnsent(`${what} ${path}`, null);
+  keepWords(path, null);
+}
+/** What you wrote that a worktree is for, when it was made without a ticket. */
+export const wordsOf = w => kept.words.get()?.[w?.path] ?? null;
+export function keepWords(path, words) {
+  const { [path]: before, ...rest } = kept.words.get() ?? {};
+  if (words || before) kept.words.set(words ? { ...rest, [path]: words } : rest);
 }
 /** Gives every new worktree the least used color, and keeps it. */
 export function assignColors(all) {
@@ -157,6 +170,11 @@ export async function keepTheme(settings) {
 }
 
 export const prs = () => kept.remote.get()?.prs ?? [];
+/** Was its code host asked about pull requests yet? Before that, having none says nothing. */
+export const lookedAt = repo => {
+  const at = kept.remote.get();
+  return Boolean(at) && (at.repos?.includes(repo) ?? true);
+};
 /** The pull request that a worktree's commit is of, while it is on no branch: { number, title, url, branch, author, mine, state }. */
 export const headOf = w => (w && !w.branch && kept.remote.get()?.heads?.find(h => h.repo === w.repo && h.commit === w.head)) || null;
 export const prOf = w => (w && prs().find(p => p.repo === w.repo && (w.branch ? p.branch === w.branch : p.number === headOf(w)?.number))) || null;
@@ -238,8 +256,12 @@ export function tidyAside() {
   const all = kept.aside.get(),
     repos = kept.local.get()?.repos ?? [];
   if (!all || repos.some(r => r.error)) return;
-  const left = pruned(all, worktrees());
-  if (Object.keys(left).length !== Object.keys(all).length) kept.aside.set(left);
+  const left = pruned(
+    all,
+    worktrees(),
+    repos.map(r => r.path),
+  );
+  if (JSON.stringify(left) !== JSON.stringify(all)) kept.aside.set(left);
 }
 /** Since when its chat is finished and waits for your next message, or null. */
 export const turnOf = w => kept.turns.get()?.[w?.path] ?? null;
@@ -289,21 +311,37 @@ export async function chatToOpen(w, asked) {
 }
 export const openAgain = (w, chat, space = null) =>
   openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 520, height: 400, props: { part: "again", path: w.path, chat, space } });
-/** Opens a worktree in a new space, behind a small dialog that shows how far it is. */
-export function startOpening(w, command = argv()) {
-  if (startJob({ kind: "open", path: w.path, name: nameOf(w), argv: command, plain: waitsForYou(w) }))
-    openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 440, height: 248, props: { part: "progress" } });
+/** The small dialog that shows how far the job is. */
+export const showProgress = () =>
+  openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 440, height: job()?.kind === "open" ? 248 : 384, props: { part: "progress" } });
+/** Opens a worktree in a new space, behind a small dialog that shows how far it is. `look`: only to look at it, without an AI tool. */
+export function startOpening(w, command = argv(), look = false) {
+  if (startJob({ kind: "open", path: w.path, name: nameOf(w), argv: command, plain: look || waitsForYou(w) })) showProgress();
 }
 /** The same, with the chat you had there before if you like. The strip does it, see jobs.js: a dialog that asks for it is closed by then, and with it
  *  goes whatever it still waits for. */
 export function openWorktree(w) {
   if (!busy()) kept.openAsk.set({ path: w.path, at: Date.now() });
 }
-/** Goes to a worktree, and opens it first if it has no space yet. */
-export function goTo(w) {
+/** Has Updates show one of its tabs: "details", "todo", "talk" or "errors". */
+export const showUpdates = tab => kept.updates.set(tab);
+/** Goes to a worktree, and opens it first if it has no space yet. `tab`: the one of Updates that you want to see there. */
+export function goTo(w, tab = null) {
+  if (tab) showUpdates(tab);
   const space = spaceOf(w);
   if (space) run("space.select", { id: space.id });
   else openWorktree(w);
+}
+/** Puts the spaces in the order of the cards, so that Herdr's own keys go to them in that order: Alt+1 to the first one that is open. One step at a time. */
+export function lineUp() {
+  const all = worktrees(),
+    local = spaces().filter(s => !s.machine),
+    repos = [...new Set(all.map(w => w.repo))],
+    cards = repos.flatMap(r => inOrder(all.filter(w => w.repo === r && !isHome(w) && !asideOf(w)))),
+    first = cards.map(w => spaceOf(w, all)).filter(Boolean),
+    wanted = [...first, ...local.filter(s => !first.some(f => f.id === s.id))],
+    at = wanted.findIndex((s, i) => s.id !== local[i].id);
+  if (at >= 0 && at < first.length) run("space.move", { id: wanted[at].id, index: at + 1 });
 }
 /** The cards that don't fit in the header: see more.js. `x`: where their button is. */
 export const openMore = (names, x) => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 1, height: 1, props: { part: "more", names, x } });
@@ -376,7 +414,7 @@ export const agentName = () => agentOf().name;
 export const forgetErrors = (id = null) => kept.errors.set(id === null ? [] : (kept.errors.get() ?? []).filter(e => e.id !== id));
 /** Puts what went wrong on the Errors tab, where it stays until you clear it. `w` is the worktree it happened in, if any. */
 export const report = (title, e, w = null) =>
-  kept.errors.set(withError(kept.errors.get() ?? [], { title, text: e?.message ?? e, path: w?.path, branch: w?.branch }, Date.now()));
+  kept.errors.set(withError(kept.errors.get() ?? [], { title, text: e?.full ?? e?.message ?? e, path: w?.path, branch: w?.branch }, Date.now()));
 /** Why the AI tool isn't started in a worktree, or null. See `impostor` in system.py. */
 export const unsafe = w =>
   w?.impostor
@@ -387,7 +425,8 @@ export const warnUnsafe = w => notify({ title: `${agentName()} wasn't started`, 
 export function served(space, ids) {
   const live = new Set(spaces().map(s => s.id)),
     before = Object.entries(kept.served.get() ?? {}).filter(([id]) => live.has(id));
-  kept.served.set({ ...Object.fromEntries(before), [space]: ids });
+  const now = { ...Object.fromEntries(before), [space]: ids };
+  if (JSON.stringify(now) !== JSON.stringify(kept.served.get())) kept.served.set(now);
 }
 /** The command that starts a chat with `text` as its first message, and stays open. */
 export const argvWith = text => [...argv(), ...(agentOf().ask ?? []), text];
@@ -406,7 +445,18 @@ export function showSetting(key, value) {
   return settings;
 }
 
-export const openSetup = () => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 600, height: 760, props: { part: "setup" } });
+/** `start`: the step to begin with right away, "repos", "agent" or "host". */
+export const openSetup = start =>
+  openOverlay({
+    mod: "canopy",
+    kind: "dialog",
+    frame: "none",
+    width: 600,
+    height: 760,
+    props: { part: "setup", ...(typeof start === "string" ? { start } : {}) },
+  });
+/** You don't want to sign in to the code host now: then the guide lets you through. */
+export const skipHost = () => kept.skipped.set(true);
 
 /** The dialog for a new worktree: from a ticket, or for `branch` (a pull request that isn't checked out yet). */
 export const newWorktree = (repo, branch) =>
@@ -434,6 +484,37 @@ export const drafts = () => kept.drafts.get() ?? {};
 export function keepDraft(full, draft) {
   const { [full]: before, ...rest } = drafts();
   if (draft ? before?.text !== draft.text || before.base !== draft.base : before) kept.drafts.set(draft ? { ...rest, [full]: draft } : rest);
+}
+
+/** The files of a worktree with edits that aren't saved, as paths in it. */
+export const unsavedIn = root =>
+  Object.keys(drafts())
+    .filter(full => full.startsWith(`${root}/`))
+    .map(full => full.slice(root.length + 1));
+/** Saves them, from anywhere. The viewer does it for the file it shows, since it knows what was typed last. Throws when a file is no longer what the edits
+ * started from: then the viewer asks which one to keep. */
+export async function saveUnsaved(root, paths = unsavedIn(root)) {
+  const shown = opened(root);
+  for (const path of paths) {
+    const full = `${root}/${path}`,
+      draft = drafts()[full];
+    if (shown?.path === path && shown.mode === "file") kept.saveAsk.set({ path: full, at: Date.now() });
+    else if (draft)
+      try {
+        await writeTextFile(full, draft.text, draft.base);
+        keepDraft(full, null);
+      } catch {
+        openFile(root, path);
+        throw new Error(`${path.split("/").pop()} changed on disk while you were editing it. Choose which one to keep.`);
+      }
+  }
+}
+
+/** What you wrote and didn't use yet, for `what`: "pr <path>", "new" or "commit <path>". It outlives its dialog and a restart. Null forgets it. */
+export const unsent = what => kept.unsent.get()?.[what] ?? null;
+export function keepUnsent(what, words) {
+  const { [what]: before, ...rest } = kept.unsent.get() ?? {};
+  if (JSON.stringify(before ?? null) !== JSON.stringify(words || null)) kept.unsent.set(words ? { ...rest, [what]: words } : rest);
 }
 
 export const zoomed = size => ({ w: size.width / (settings().zoom || 1), h: size.height / (settings().zoom || 1) });

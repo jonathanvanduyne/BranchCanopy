@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { Popover, Textarea, h_flex, v_flex } from "gpui-base";
 
 import { TINT } from "./colors.js";
-import { MARK, agentName, ago, current, endedOf, icon, nothingYet, openPast, ownerOf, press, prOf } from "./data.js";
+import { MARK, agentName, ago, current, endedOf, icon, lookedAt, nothingYet, openPast, openSetup, ownerOf, prOf, press } from "./data.js";
 import { kept } from "./kept.js";
 import { legible } from "./palette.js";
 import { treeRows } from "./parse.js";
@@ -174,7 +174,8 @@ function next(self, d, w, pr, t) {
   if (!home && d.ahead > 0) return button(self, "push", `Push ${d.ahead}`, "push", `Send ${commits(d.ahead)} to the remote`, t, cx => self.push(cx));
   const ended = endedOf(w);
   if (ended && !ended.later) return null; // merged or closed: nothing is left to open
-  if (!home && w && !pr) return button(self, "open-pr", "Open PR", "", "Write the pull request here, and open it", t, () => openPr(w));
+  if (!home && w && !pr && d.own !== 0 && lookedAt(w.repo))
+    return button(self, "open-pr", "Open PR", "", "Write the pull request here, and open it", t, () => openPr(w));
   if (d.behind > 0) return button(self, "update", "Update", "update", `Merges the latest ${d.base} into this branch`, t, cx => self.update(d.base, cx));
   return null;
 }
@@ -621,6 +622,39 @@ function compose(self, d, staged, t) {
     );
 }
 
+/** Edits that aren't saved: git doesn't see them, so they are in no commit and in no push. */
+function unsaved(self, t) {
+  const all = self.unsaved;
+  if (!all.length || !self.mine) return [];
+  return [
+    h_flex()
+      .id("source-unsaved")
+      .flex_none()
+      .mx(10)
+      .mt(8)
+      .pl(9)
+      .pr(5)
+      .py(5)
+      .gap(8)
+      .items_center()
+      .rounded(ROUND.control)
+      .bg(t.warning + TINT.wash)
+      .border_1()
+      .border_color(t.warning + TINT.strong)
+      .text_size(TEXT.small)
+      .tooltip(all.join("\n"))
+      .child(
+        div()
+          .flex_1()
+          .min_w(0)
+          .truncate()
+          .text_color(t.foreground)
+          .child(all.length === 1 ? `${all[0].split("/").pop()} isn't saved yet` : `${all.length} files aren't saved yet`),
+      )
+      .child(button(self, "source-save", all.length === 1 ? "Save" : "Save all", "save", "So that git sees these edits", t, cx => self.save(cx))),
+  ];
+}
+
 /** What just happened, or a question before something is taken away. */
 function notice(self, t) {
   const q = self.asking,
@@ -703,6 +737,9 @@ function notice(self, t) {
               ),
             ),
         ),
+      )
+      .when(n?.help === "sign-in" && !q, el =>
+        el.child(h_flex().child(button(self, "note-sign-in", "Sign in to GitHub", "", "Opens the settings, and the sign-in", t, () => openSetup("host")))),
       )
       .when(Boolean(n?.fix) && !q, el =>
         el.child(
@@ -996,7 +1033,8 @@ export function drawSource(self, t, shown) {
     .flex_1()
     .min_h(0)
     .child(header(self, d, w, pr, t))
-    .children(notice(self, t));
+    .children(notice(self, t))
+    .children(unsaved(self, t));
   if (self.picking) return top.child(branches(self, d, t));
   return top
     .child(
@@ -1020,7 +1058,7 @@ export function drawSource(self, t, shown) {
         .overflow_y_scrollbar()
         .pb(6)
         .when(Boolean(d.error), el => el.child(div().px(12).py(6).text_size(TEXT.body).text_color(t.negative).child(d.error)))
-        .when(!d.files.length && !d.error && (mine || d.merging), el =>
+        .when(!d.files.length && !d.error && !self.unsaved.length && (mine || d.merging), el =>
           el.child(
             h_flex()
               .px(12)
