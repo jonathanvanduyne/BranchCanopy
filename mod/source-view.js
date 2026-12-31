@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { Popover, Textarea, h_flex, v_flex } from "gpui-base";
 
 import { TINT } from "./colors.js";
-import { MARK, agentName, ago, current, endedOf, icon, lookedAt, nothingYet, openPast, openSetup, ownerOf, prOf, press, repoOf } from "./data.js";
+import { CHANGE, MARK, agentName, ago, current, endedOf, icon, lookedAt, nothingYet, openPast, openSetup, ownerOf, prOf, press, repoOf } from "./data.js";
 import { kept } from "./kept.js";
 import { legible } from "./palette.js";
 import { treeRows } from "./parse.js";
@@ -808,9 +808,7 @@ function fileRow(self, f, group, t, shown, depth) {
       .pl(tree ? 14 + depth * 14 : 22)
       .pr(6)
       .gap(5)
-      .tooltip(
-        `${f.path}\n${{ A: "New", M: "Changed", D: "Deleted", U: "Has conflicts" }[f.status]}. Click to see what ${whole ? "the branch " : ""}changed${whole ? " in it" : ""}`,
-      )
+      .tooltip(`${f.path}\n${CHANGE[f.status]}. Click to see what ${whole ? "the branch " : ""}changed${whole ? " in it" : ""}`)
       .on_hover((on, cx) => {
         if (on) self.over = id;
         else if (self.over === id) self.over = null;

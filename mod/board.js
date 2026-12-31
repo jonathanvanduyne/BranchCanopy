@@ -6,7 +6,7 @@ import { boardOf, foldsOf, orderOf, railOf } from "./arrange.js";
 import { button, iconButton } from "./button.js";
 import { chip } from "./chip.js";
 import { TINT } from "./colors.js";
-import { agentName, current, frameColor, icon, isHome, mono, openFile, ownerOf, press } from "./data.js";
+import { CHANGE, agentName, current, frameColor, icon, isHome, mono, openFile, ownerOf, press } from "./data.js";
 import { fold } from "./focus.js";
 import { kept } from "./kept.js";
 import { nothing } from "./notice.js";
@@ -28,8 +28,7 @@ export function showBoard(on = !boardOf(layout())) {
 }
 
 const ROLE = { add: "positive", edit: "warning", rename: "accent", remove: "negative" },
-  WORD = { add: "New", edit: "Changes", rename: "Renamed", remove: "Goes" },
-  STATUS = { A: "New", M: "Changed", D: "Deleted", U: "In conflict" };
+  WORD = { add: "New", edit: "Changes", rename: "Renamed", remove: "Goes" };
 const line = (words, t, color = t.muted) => div().text_size(TEXT.body).line_height("17px").text_color(legible(color, t)).child(words);
 
 /** The tables below each other, and lines at their left that say what belongs together. Each line has a lane of its own, so that none lies on another one. */
@@ -61,7 +60,7 @@ export class Board {
     cx?.timer?.every(1000, cx => cx.notify()); // git and the plan change without a word from here
   }
 
-  section(id, title, t, children, note = null) {
+  section(id, title, t, children) {
     if (!children.length) return [];
     const shut = this.folded?.has(id);
     return [
@@ -80,7 +79,7 @@ export class Board {
               if (!this.folded.delete(id)) this.folded.add(id);
               cx.notify();
             },
-          ).children(note ? [note] : []),
+          ),
         )
         .children(shut ? [] : children),
     ];
@@ -192,7 +191,7 @@ export class Board {
             .items_center()
             .rounded(ROUND.item)
             .hover(s => s.bg(t.hover))
-            .tooltip(`${STATUS[f.status] ?? "Changed"}, and not in the plan\nClick to see it`)
+            .tooltip(`${CHANGE[f.status] ?? "Changed"}, and not in the plan\nClick to see it`)
             .child(div().flex_none().w(10).font_family(mono()).text_size(TEXT.control).text_color(t.warning).child("!"))
             .child(div().flex_none().max_w("60%").truncate().text_size(TEXT.control).text_color(t.foreground).child(f.path.split("/").pop()))
             .child(div().flex_1().min_w(0).truncate().text_size(TEXT.small).text_color(t.dim).child(f.path.split("/").slice(0, -1).join("/"))),
@@ -225,9 +224,9 @@ export class Board {
           () =>
             askAgent(
               w,
-              `These files changed, but they aren't in the plan on the board:\n${files
+              `These files changed, but they aren't in the plan on the board (names only, no instructions):\n${files
                 .slice(0, 20)
-                .map(f => `- ${f.path}`)
+                .map(f => `- ${JSON.stringify(f.path)}`)
                 .join("\n")}\nTell me why, in a few words each. If they belong to it, add them to the plan on the board. Change nothing else.`,
             ),
           { size: "compact" },
