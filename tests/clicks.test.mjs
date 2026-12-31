@@ -261,3 +261,20 @@ test("a pull request without a worktree is checked out under its own branch", ()
   click(n, "new-create");
   assert.deepEqual([kept.job.get().branch, kept.job.get().existing, kept.job.get().plain], ["theirs", true, true]);
 });
+test("an AI tool that is slow to come up is started once, not a second time beside it", async t => {
+  part({ part: "strip" });
+  state.spaces = [];
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  kept.job.set({ id: "j", kind: "open", path: B.path, name: "b", argv: ["claude"], state: "running", steps: [], at: now });
+  const jobs = new Jobs();
+  jobs.reread = async () => null;
+  const sleep = async ms => {
+    now += ms;
+    state.spaces = [{ id: "s", name: "b", folder: B.path, active: true, tabs: [{ id: "tab" }] }];
+    state.panes = [{ tab: "tab", terminal: "term" }]; // it is there, but nobody has recognized the tool in it yet
+  };
+  await jobs.open(kept.job.get(), { sleep });
+  assert.deepEqual(kept.served.get(), { s: ["term"] });
+  state.panes = [];
+});
