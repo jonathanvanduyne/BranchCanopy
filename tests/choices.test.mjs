@@ -59,3 +59,11 @@ test("the dots tell the most pressing thing, and nothing when all is quiet", () 
   assert.equal(hint({ on: CARD_ICONS, stack: ["Stopped", "neutral"] }), null);
   assert.equal(hint({ on: ["pull"], stack, tests: failed, stamp: "a" }), null);
 });
+test("what says Run runs, and what shows something only shows it", () => {
+  const go = more =>
+    choices({ ...all, stack: ["Stopped", "neutral"], ...more })
+      .filter(c => c.go)
+      .map(c => c.id);
+  assert.deepEqual(go({}), ["stack", "tests"]);
+  assert.deepEqual(go({ stack: ["Running", "positive"], tests: { state: "passed", passed: 1 } }), []);
+});

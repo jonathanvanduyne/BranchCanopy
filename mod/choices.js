@@ -2,7 +2,7 @@
 import { stateOf, ticketName } from "./pulls.js";
 import { testState } from "./todo.js";
 
-/** [{id, icon, tone, title, about, url}], in their order. `tone`: a theme color, "hold", or null for the worktree's own. `on`: the ones you want, from the
+/** [{id, icon, tone, title, about, url, go}], in their order. `go`: it runs at once, once it is set up. `tone`: a theme color, "hold", or null for the worktree's own. `on`: the ones you want, from the
  * settings; to put it on hold is always there.
  *  `home`: is it a main checkout. You can go there, and it has no card to put on hold. `doing`: what goes on in it, in words. `others`: the other main
  * checkouts where something does, [{path, title, doing}]. A row with `other` shows the menu of that one.
@@ -54,6 +54,7 @@ export function choices({
       tone: stack[1] === "neutral" ? null : stack[1],
       title: stack[1] === "positive" ? "Your app is running" : "Run the app here",
       about: stack[1] === "positive" ? "Open it, stop it or start it again" : stack[0],
+      go: stack[1] !== "positive",
     });
   if (has("stack") && stack && stoppable) out.push({ id: "stop", icon: "x", tone: "negative", title: "Stop the app", about: "And everything it started" });
   if (has("tests")) {
@@ -64,6 +65,7 @@ export function choices({
       tone: tone === "neutral" ? null : tone,
       title: tests ? "See the tests" : "Run the tests",
       about: tests ? words : "Only those that belong to what changed here",
+      go: !tests,
     });
   }
   if (notes)
