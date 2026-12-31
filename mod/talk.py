@@ -33,7 +33,13 @@ DAY = 86400
 
 def listens(terminal):
     """Does the window show this chat as messages right now? Then it can ask."""
-    now = load(os.path.join(TALK, "listening.json"), {})
+    file = os.path.join(TALK, "listening.json")
+    for _ in range(10):
+        now = load(file, None)
+        if now is not None or not os.path.exists(file):
+            break
+        time.sleep(0.05)  # Windows can't read it in the moment that the window writes it: that isn't a no
+    now = now or {}
     return time.time() - now.get("at", 0) < STALE and terminal in now.get("terminals", [])
 
 

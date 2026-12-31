@@ -104,6 +104,12 @@ class Talk(unittest.TestCase):
             self.assertIsNone(talk.hook(asks, terminal))
         self.assertIsNone(talk.hook("nonsense", "t2"))
 
+    def test_a_file_that_is_being_written_is_not_a_no(self):
+        talk.look({"listen": ["t2"], "show": None})
+        real, seen = talk.load, []
+        with mock.patch.object(talk, "load", lambda file, default: seen.append(file) or (default if len(seen) < 4 else real(file, default))):
+            self.assertTrue(talk.listens("t2"))
+
     def ask(self, question, answer):
         """What Claude Code gets when the window answers `answer`, or, with None, turns to the terminal."""
         talk.look({"listen": ["t2"], "show": None})
