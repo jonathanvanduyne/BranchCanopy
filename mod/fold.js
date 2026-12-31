@@ -1,5 +1,6 @@
-// The header with several repositories, in the three ways to choose from in the settings (REPO_HEADERS in defaults.js). Folded: each has its name and its own brackets, always in the same order. One of them is open and shows its cards. The others
-// are folded to a dot for each worktree, or in a narrow window to a name with one number, so that whatever needs you is always in sight.
+// The header with several repositories, in the three ways to choose from in the settings (REPO_HEADERS in defaults.js).
+// Folded: each has its name and its own brackets, always in the same order. One of them is open and shows its cards. The others are folded to a dot for each
+// worktree, or in a narrow window to a name with one number, so that whatever needs you is always in sight.
 // Two rows: they are all on top, and one's cards below. Next up: only one, and the way to what needs you anywhere.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
@@ -24,8 +25,11 @@ const TOP = (HEIGHT.header - HEIGHT.field) / 2,
 export const SLIM = 156;
 
 const nameWidth = r => Math.min(LONGEST, Math.ceil(r.name.length * LETTER)) + (r.homes.length ? HEIGHT.chip + SPACE.tight : 0);
-const wait = n => `${many(n, "worktree")} there ${n === 1 ? "needs" : "need"} you`;
+const needs = n => `${n} of them ${n === 1 ? "needs" : "need"} you`,
+  wait = n => `${n} there ${n === 1 ? "needs" : "need"} you`;
 const calling = r => r.cards.filter(c => c.calls);
+/** All there is to say about a card, for a tooltip. */
+const told = c => [c.tip, c.words].filter(Boolean).join("\n");
 /** What a number or a sign on a dot says: how much is open there, or that somebody waits. */
 const signOf = c => (c.count ? (c.count > 9 ? "9+" : String(c.count)) : "!");
 
@@ -125,7 +129,7 @@ function dotAt(c, x, t) {
       .rounded(ROUND.item)
       .when(Boolean(c.here), el => el.bg(c.color + TINT.medium))
       .hover(s => s.bg(c.color + TINT.strong))
-      .tooltip(c.tip),
+      .tooltip(told(c)),
     c.go,
   ).child(mark);
 }
@@ -135,19 +139,22 @@ const counted = (r, calls, x, act, t) =>
   press(place(`strip-calls-${r.path}`, x, LARGE).tooltip(`${wait(calls.length)}\n${calls.map(c => c.name).join("\n")}`), () => act.list(calls, x)).child(
     pill(String(calls.length), t.negative),
   );
-const others = (r, rest, x, act, t) =>
-  press(
+const others = (r, rest, x, act, t) => {
+  const n = rest.filter(c => c.calls).length;
+  return press(
     place(`strip-rest-${r.path}`, x, REST)
       .rounded(ROUND.item)
       .hover(s => s.bg(t.hover))
-      .tooltip(many(rest.length, "more worktree")),
+      .tooltip(`${many(rest.length, "more worktree")}${n ? `\n${needs(n)}` : ""}`),
     () => act.list(rest, x),
   ).child(
     div()
       .text_size(TEXT.small)
-      .text_color(legible(t.muted, t, null, { ground: INK.header }))
+      .when(n > 0, el => el.font_bold())
+      .text_color(legible(n ? t.negative : t.muted, t, null, { ground: INK.header }))
       .child(`+${rest.length}`),
   );
+};
 
 /** + in the brackets: a worktree of this repository. */
 const plus = (r, x, make, t) =>
@@ -339,7 +346,7 @@ export function oneByOne({ repos, open, inside, cards, slim }, act, t) {
           .flex_none()
           .h(HEIGHT.small)
           .items_center()
-          .tooltip(`${many(all.length, "worktree")} ${all.length === 1 ? "needs" : "need"} you\nClick to see ${all.length === 1 ? "it" : "them"} in a list`),
+          .tooltip(`${all.length} ${all.length === 1 ? "needs" : "need"} you\nClick to see ${all.length === 1 ? "it" : "them"} in a list`),
         (_e, cx) => {
           cx.stop_propagation();
           act.list(all, x);
@@ -355,7 +362,7 @@ export function oneByOne({ repos, open, inside, cards, slim }, act, t) {
         .border_color(first.color + TINT.heavy)
         .bg(first.color + TINT.wash)
         .hover(s => s.bg(first.color + TINT.medium))
-        .tooltip(`Go to what needs you next\n${first.tip}\nin ${from.name}`),
+        .tooltip(`Go to what needs you next\n${told(first)}\nin ${from.name}`),
       first.go,
     )
       .children(slim ? [] : [quiet("Next up")])

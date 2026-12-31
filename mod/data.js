@@ -161,10 +161,11 @@ export function keepWords(path, words) {
 export function assignColors(all) {
   const colors = { ...(kept.colors.get() ?? {}) };
   let changed = false;
+  const open = spacesOf(all, panes());
   for (const w of all)
     if (colors[w.path] === undefined && !isHome(w)) {
       const n = palette().length,
-        near = all.filter(o => colors[o.path] !== undefined).map(o => ({ at: colors[o.path] % n, cost: o.repo === w.repo ? 1e6 : spaceOf(o, all) ? 1e3 : 0 })),
+        near = all.filter(o => colors[o.path] !== undefined).map(o => ({ at: colors[o.path] % n, cost: o.repo === w.repo ? 1e6 : open.has(o.path) ? 1e3 : 0 })),
         costs = palette().map(
           (_, i) => Object.values(colors).filter(c => c % n === i).length + near.filter(o => o.at === i).reduce((sum, o) => sum + o.cost, 0),
         );
@@ -370,7 +371,8 @@ export function lineUp() {
     local = spaces().filter(s => !s.machine),
     repos = [...new Set(all.map(w => w.repo))],
     cards = repos.flatMap(r => inOrder(all.filter(w => w.repo === r && !isHome(w) && !asideOf(w)))),
-    first = cards.map(w => spaceOf(w, all)).filter(Boolean),
+    open = spacesOf(all, panes()),
+    first = cards.map(w => open.get(w.path)).filter(Boolean),
     wanted = [...first, ...local.filter(s => !first.some(f => f.id === s.id))],
     at = wanted.findIndex((s, i) => s.id !== local[i].id);
   if (at >= 0 && at < first.length) run("space.move", { id: wanted[at].id, index: at + 1 });
@@ -497,7 +499,7 @@ export const newWorktree = (repo, branch) =>
     kind: "dialog",
     modal: true,
     width: 540,
-    height: branch ? 388 : (tracker() === "none" ? 392 : 540) + (repoOf({ repo }) ? 62 : 0),
+    height: branch ? 388 : (tracker() === "none" ? 392 : 540) + (repoHeader() ? 62 : 0),
     props: { part: "new", repo, ...(branch ? { branch } : {}) },
   });
 

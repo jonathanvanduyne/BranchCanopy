@@ -86,6 +86,7 @@ const LIGHTS = 78,
   MORE = 78 /* the button for the cards that don't fit */,
   FEW = 48 /* the same with several repositories, whose names need room, too */,
   ROOMY = 1500 /* and the narrowest header with its name in it then */,
+  ROOMIER = 172 /* the card you are in has room for its uncommitted files from here on */,
   TIGHT = 200 /* a card narrower than this keeps its room for the name */,
   TURN = 60 /* the words "Your turn" on a card */,
   MOST = 440; // LIGHTS clears the Mac's window buttons, which are as large at every zoom
@@ -397,7 +398,7 @@ export class Strip {
         )
         .children(notes ? [notes] : [])
         .child(div().flex_1())
-        .when(w.dirty > 0 && ((selected && width >= TIGHT) || width >= this.want(titleOf(w), null, 23 + (turnOf(w) ? TURN : 0))), el =>
+        .when(w.dirty > 0 && ((selected && width >= ROOMIER) || width >= this.want(titleOf(w), null, 23 + (turnOf(w) ? TURN : 0))), el =>
           el.child(
             div()
               .flex_none()
@@ -445,13 +446,15 @@ export class Strip {
     );
   }
 
+  /** Does it need you, and how much is open there? Whatever puts a number on a card's corner counts. */
+  called(has, w = null) {
+    return { calls: has.count > 0 || Boolean(w && needsYou(w)), count: has.count, words: has.words };
+  }
   /** The same worktree while its repository is folded: see fold.js. */
-  asDot(w, sel, t) {
+  asDot(w, sel) {
     const status = spaceOf(w)?.status,
-      has = openOn(prOf(w), w.tickets ?? [], t),
       said = [
         status === "blocked" && `${agentName()} is asking you something`,
-        has.words,
         turnOf(w) && `${agentName()} is finished: your turn`,
         newOf(sinceOf(w))?.[1],
         status === "working" && `${agentName()} is working`,
@@ -460,22 +463,19 @@ export class Strip {
     return {
       name: titleOf(w),
       color: colorOf(w),
-      count: has.count,
       here: w.path === sel?.path,
       working: status === "working",
       blocked: status === "blocked",
-      tip: [titleOf(w), ...said].filter(Boolean).join("\n"),
+      tip: [titleOf(w), ...said].filter(Boolean).join("\n"), // fold.js adds what is open there
       go: () => goTo(w),
     };
   }
   asGhostDot(p, t) {
-    const has = openOn(p, p.tickets ?? [], t);
     return {
       name: p.branch,
       color: t.muted,
-      count: has.count,
       loose: true,
-      tip: [p.branch, "Yours, without a worktree", has.words].filter(Boolean).join("\n"),
+      tip: `${p.branch}\nYours, without a worktree`,
       go: () => newWorktree(p.repo, p.branch),
     };
   }
@@ -620,8 +620,8 @@ export class Strip {
       ...all.map(w => ({
         repo: w.repo,
         path: w.path,
-        calls: needsYou(w) || openOn(prOf(w), w.tickets ?? [], t).count > 0, // whatever puts a number on its corner
-        ...(several ? this.asDot(w, sel, t) : {}),
+        ...this.called(openOn(prOf(w), w.tickets ?? [], t), w),
+        ...(several ? this.asDot(w, sel) : {}),
         want: this.want(
           titleOf(w),
           null,
@@ -638,7 +638,7 @@ export class Strip {
       ...loose.map(p => ({
         ...(several ? { repo: p.repo, ...this.asGhostDot(p, t) } : {}),
         url: p.url,
-        calls: openOn(p, p.tickets ?? [], t).count > 0,
+        ...this.called(openOn(p, p.tickets ?? [], t)),
         want: Math.min(300, this.want(p.branch, p, 0)),
         draw: (x, width) => this.ghost(p, x, width, t),
       })),

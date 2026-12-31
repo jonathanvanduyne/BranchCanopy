@@ -98,6 +98,13 @@ test("whatever needs you is in sight, in every way and at every width", () => {
       assert.doesNotMatch(html, /NaN|undefined/);
     }
 });
+test("a number behind which one needs you says so", () => {
+  const zoo = Array.from({ length: 12 }, (_, i) => `z${String(i).padStart(2, "0")}`);
+  set("rows", { repos: { zoo, cafe: ["milk"] }, asking: zoo.map(b => `/w/zoo/${b}`) });
+  assert.match(strip(1800).render().html(), /4 more worktrees\n4 of them need you/);
+  set("rows", { repos: { zoo, cafe: ["milk"] } });
+  assert.doesNotMatch(strip(1800).render().html(), /of them need/);
+});
 test("two rows: the names never move, and the header is as high as they need", () => {
   set("rows");
   assert.equal(headerHeight(), 93);
