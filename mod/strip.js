@@ -21,6 +21,7 @@ import {
   inOrder,
   isHome,
   job,
+  lineUp,
   loosePrs,
   needsOf,
   needsYou,
@@ -49,6 +50,7 @@ import {
   worktrees,
   zoomed,
 } from "./data.js";
+import { COMMANDS, listen } from "./commands.js";
 import { dots } from "./dots.js";
 import { kept } from "./kept.js";
 import { logo, logoWidth } from "./logo.js";
@@ -57,7 +59,7 @@ import { anyCalls, nameFor } from "./more.js";
 import { noteRoom, noteTabs } from "./notes.js";
 import { endOf, newOf } from "./order.js";
 import { BRACE, brace, origin, originOf } from "./origin.js";
-import { legible } from "./palette.js";
+import { legible, over } from "./palette.js";
 import { HEIGHT, ROUND, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
 import { many } from "./words.js";
@@ -81,14 +83,13 @@ const LIGHTS = 78,
 const COMING = "coming"; // in place of a path, for the worktree being made
 const STATUS = { working: "working", blocked: "blocked", done: "done", idle: "idle" };
 
-/** [the cards that show, the others]. `room`: how many fit beside the button for the others, `all`: how many without it. The one that is called `show` is
- * always there, in the last place if it would be hidden. */
+/** [the cards that show, the others], each in the order they came in. `room`: how many fit beside the button for the others, `all`: how many without it. The one
+ * that is called `show` is always there, then come those that `call` for you, and then the first ones. */
 export function fitting(cards, room, all, show) {
   if (cards.length <= Math.max(1, all)) return [cards, []];
-  const n = Math.max(1, room),
-    at = cards.findIndex(c => c.path && c.path === show),
-    seen = at < n ? cards.slice(0, n) : [...cards.slice(0, n - 1), cards[at]];
-  return [seen, cards.filter(c => !seen.includes(c))];
+  const rank = c => (c.path && c.path === show ? 0 : c.calls ? 1 : 2),
+    seen = new Set([...cards].sort((a, b) => rank(a) - rank(b)).slice(0, Math.max(1, room)));
+  return [cards.filter(c => seen.has(c)), cards.filter(c => !seen.has(c))];
 }
 
 /** How wide the cards get in `room`: as they would like to be, or else each less by the same share, but none under LEAST. The one at `mine`, the card you are in, takes
@@ -120,6 +121,8 @@ export class Strip {
     this.background = new Background();
     this.background.start(cx);
     cx.timer.every(60, cx => this.menus(cx));
+    cx.timer.every(1000, () => lineUp());
+    listen(cx, COMMANDS);
   }
 
   /** A small badge that opens something of its own: the card under it must not get the click. */
@@ -257,15 +260,15 @@ export class Strip {
         go(w);
       },
       close = () => closeX(`remove-${w.path}`, 17, w.main ? "Done with this branch…" : "Remove this worktree…", t, () => leave(removeWorktree));
-    const over = endOf(endedOf(w)),
+    const ended = endOf(endedOf(w)),
       fresh = newOf(sinceOf(w)),
-      ground = selected ? color + TINT.soft : t.background;
+      ground = selected ? over(color + TINT.soft, INK.header) : t.background; // what is on the card has to be read on this, so it can't be see-through
     const about = [
       w.branch ?? `${titleOf(w)}\nOn no branch (detached HEAD)`,
       owner && `${owner}'s work, here for your review`,
       ...tickets.map(k => ticketOf(k)?.summary),
       pr && `#${pr.number} ${stateOf(pr)[0]}`,
-      over?.[1],
+      ended?.[1],
       fresh?.[1],
       w.path,
       has.words,
@@ -346,11 +349,11 @@ export class Strip {
               .max_w(110)
               .truncate()
               .text_size(TEXT.note)
-              .text_color(legible(INK.review, t, selected ? color + TINT.soft : null))
+              .text_color(legible(INK.review, t, null, { ground }))
               .child(owner),
           ),
         )
-        .children(over ? [chip(over[0], endedOf(w).state === "merged" ? INK.pull : t.muted, t, ground)] : fresh ? [chip(fresh[0], t.accent, t, ground)] : [])
+        .children(ended ? [chip(ended[0], endedOf(w).state === "merged" ? INK.pull : t.muted, t, ground)] : fresh ? [chip(fresh[0], t.accent, t, ground)] : [])
         .children(
           turnOf(w)
             ? [
@@ -359,7 +362,7 @@ export class Strip {
                     .id(`turn-${w.path}`)
                     .flex_none()
                     .tooltip(`${agentName()} is finished: your turn\nThis goes away when you reply, or with a click`)
-                    .child(chip("Your turn", t.positive, t, selected ? color + TINT.soft : t.background)),
+                    .child(chip("Your turn", t.positive, t, ground)),
                   (_e, cx) => {
                     cx.stop_propagation();
                     dropTurn(w.path);
@@ -370,12 +373,12 @@ export class Strip {
         )
         .children(notes ? [notes] : [])
         .child(div().flex_1())
-        .when(w.dirty > 0, el =>
+        .when(w.dirty > 0 && (selected || width >= this.want(titleOf(w), null, 23 + (turnOf(w) ? TURN : 0))), el =>
           el.child(
             div()
               .flex_none()
               .text_size(TEXT.badge)
-              .text_color(selected ? legible(t.warning, t, color + TINT.soft, { ground: INK.header }) : t.warning)
+              .text_color(legible(t.warning, t, null, { ground }))
               .child(`±${w.dirty}`),
           ),
         )
@@ -534,6 +537,7 @@ export class Strip {
       ...all.map(w => ({
         repo: w.repo,
         path: w.path,
+        calls: needsYou(w) || openOn(prOf(w), w.tickets ?? [], t).count > 0, // whatever puts a number on its corner
         want: this.want(
           titleOf(w),
           null,
@@ -546,7 +550,12 @@ export class Strip {
         ),
         draw: (x, width) => this.card(w, x, width, w.path === sel?.path, t),
       })),
-      ...loose.map(p => ({ url: p.url, want: Math.min(300, this.want(p.branch, p, 0)), draw: (x, width) => this.ghost(p, x, width, t) })),
+      ...loose.map(p => ({
+        url: p.url,
+        calls: openOn(p, p.tickets ?? [], t).count > 0,
+        want: Math.min(300, this.want(p.branch, p, 0)),
+        draw: (x, width) => this.ghost(p, x, width, t),
+      })),
       ...(coming ? [{ repo: coming.repo, path: COMING, want: this.want(coming.branch, null, 0), draw: (x, width) => this.coming(coming, x, width, t) }] : []),
     ];
     this.left = LEFT;

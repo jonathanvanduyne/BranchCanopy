@@ -79,7 +79,7 @@ export const kept = {
   /** Whether the changes are shown as a tree of folders */
   tree: part("tree", ["source-view.js"]),
   /** Which tab of the summary is open */
-  updates: part("updates", ["status.js"]),
+  updates: part("updates", ["data.js"]),
   /** What went wrong lately, for the Errors tab: see mistakes.js */
   errors: part("errors", ["data.js"]),
   /** What is signed in and set up, as setup.py prints it */

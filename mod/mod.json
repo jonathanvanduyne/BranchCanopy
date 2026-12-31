@@ -1,1 +1,15 @@
-{ "place": "none" }
+{
+  "place": "none",
+  "palette": [
+    { "title": "New worktree", "command": "canopy.new", "group": "BranchCanopy", "words": "branch ticket start" },
+    { "title": "Next worktree that needs you", "command": "canopy.next", "group": "BranchCanopy", "words": "to do comments" },
+    { "title": "Reviews", "command": "canopy.reviews", "group": "BranchCanopy", "words": "pull requests teammates" },
+    { "title": "Worktrees on hold", "command": "canopy.hold", "group": "BranchCanopy", "words": "aside" },
+    { "title": "Go to file", "command": "canopy.files", "group": "BranchCanopy", "words": "open explorer" },
+    { "title": "Search in this worktree", "command": "canopy.search", "group": "BranchCanopy", "words": "find text" },
+    { "title": "Source Control", "command": "canopy.changes", "group": "BranchCanopy", "words": "git commit push diff" },
+    { "title": "Run the app of this worktree", "command": "canopy.app", "group": "BranchCanopy", "words": "start stop server" },
+    { "title": "Run the tests of this worktree", "command": "canopy.tests", "group": "BranchCanopy", "words": "check" },
+    { "title": "BranchCanopy settings", "command": "canopy.settings", "group": "BranchCanopy", "words": "setup sign in" }
+  ]
+}

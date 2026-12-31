@@ -4,19 +4,23 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, notify, props } from "herdr";
+import { button } from "./button.js";
 import { dot } from "./chip.js";
 import { choices } from "./choices.js";
 import { INK, TINT } from "./colors.js";
 import {
   colorOf,
+  endedOf,
   hold,
   hostName,
+  isDefault,
   isHome,
   nameOf,
   openNotes,
   openStack,
   openTests,
   openUrl,
+  ownerOf,
   prOf,
   prefers,
   removeWorktree,
@@ -38,6 +42,7 @@ import { tile } from "./row.js";
 import { ROUND, TEXT } from "./sizes.js";
 import { askStop, stackState, stackTab } from "./stack.js";
 import { theme } from "./theme.js";
+import { openPr } from "./work.js";
 
 const HEADER = 49 /* layout.json's strip */,
   WIDTH = 336,
@@ -65,6 +70,8 @@ export function about(w) {
     on: prefers("card_icons"),
     tickets: keys.map(k => [k, ticketOf(k)]),
     pr,
+    ended: endedOf(w),
+    canOpen: Boolean(w.branch) && !isDefault(w) && !ownerOf(w) && hostName(w.repo) !== "the remote",
     ...app,
     tests: testsOf(w),
     stamp: w.stamp,
@@ -130,7 +137,7 @@ export class Menu {
     }
     if (row.id === "go") return this.close(cx, () => goHome(w));
     if (row.id === "stack") return this.close(cx, () => openStack(w));
-    if (row.id === "stop") askStop(w);
+    if (row.id === "pull" && !row.url) return this.close(cx, () => openPr(w));
     if (row.id === "notes") return this.close(cx, () => openNotes(w));
     if (row.id === "remove") return this.close(cx, () => removeWorktree(w));
     if (row.id === "tests") return this.close(cx, () => openTests(w));
@@ -141,13 +148,23 @@ export class Menu {
     }
     this.close(cx);
   }
+  /** The button in the app's row. */
+  stop(cx) {
+    askStop(this.w);
+    this.close(cx);
+  }
   key(e, cx) {
     const rows = this.rows,
       step = { down: 1, up: -1 }[e.key];
     if (e.key === "escape") this.close(cx);
     else if (step) this.at = (this.at + step + (this.at < 0 && step < 0 ? 1 : 0) + rows.length) % rows.length;
     else if (e.key === "enter") this.pick(rows[this.at], cx);
-    else if (/^[1-9]$/.test(e.key)) this.pick(rows[Number(e.key) - 1], cx);
+    else if (/^[1-9]$/.test(e.key))
+      this.pick(
+        rows.find(r => r.key === Number(e.key)),
+        cx,
+      );
+    else if (e.key === "s" && rows.some(r => r.stop)) this.stop(cx);
     else return;
     cx.notify();
     cx.stop_propagation();
@@ -189,9 +206,25 @@ export class Menu {
               .child(r.about),
           ),
       )
+      .when(Boolean(r.stop), el =>
+        el.child(
+          button(
+            "menu-stop",
+            "Stop",
+            "danger",
+            t,
+            (_e, cx) => {
+              cx.stop_propagation();
+              this.stop(cx);
+            },
+            { size: "compact", tip: "Stops the app and everything it started (S)" },
+          ),
+        ),
+      )
       .child(
         h_flex()
           .flex_none()
+          .opacity(r.key ? 1 : 0)
           .w(18)
           .h(18)
           .items_center()
@@ -201,7 +234,7 @@ export class Menu {
           .border_color(t.input)
           .text_size(TEXT.badge)
           .text_color(t.muted)
-          .child(String(i + 1)),
+          .child(String(r.key ?? "")),
       );
   }
 

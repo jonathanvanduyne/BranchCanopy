@@ -134,7 +134,7 @@ test("the menu says what goes on at home, and leads to the other main checkouts 
   const m = open(main.path);
   assert.match(m.render().html(), /shop develop.*api main.*Its app is running/s);
   click(m, "menu-other-/api");
-  assert.deepEqual([state.shared.get("canopy.menu").path, m.rows.map(r => r.id)], ["/api", ["go", "stack", "stop", `other-${main.path}`]]);
+  assert.deepEqual([state.shared.get("canopy.menu").path, m.rows.map(r => r.id)], ["/api", ["go", "stack", `other-${main.path}`]]);
   const s = strip();
   s.menuOf = main.path;
   s.menus(cx);
