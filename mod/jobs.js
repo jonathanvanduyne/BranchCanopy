@@ -163,7 +163,16 @@ export class Jobs {
       if (up && kept.git.get()?.folder === j.path) return;
     }
     // A slow agent isn't an error: its terminal is on screen, and it may be asking something.
-    if (!spaceOf(w)) throw new Error("Herdr didn't open a space for it");
+    const space = spaceOf(w);
+    if (!space) throw new Error("Herdr didn't open a space for it");
+    const tabs = new Set(space.tabs.map(t => t.id));
+    if (!there)
+      served(
+        space.id,
+        panes()
+          .filter(p => tabs.has(p.tab) && p.terminal)
+          .map(p => p.terminal),
+      ); // it was started, so chat.js doesn't start a second one beside it
   }
 
   async remove(j, cx) {
