@@ -218,6 +218,17 @@
                                     }
                                   },
                                   "background": "chrome"
+                                },
+                                {
+                                  "id": "talk",
+                                  "type": "block",
+                                  "content": {
+                                    "mod": "canopy",
+                                    "props": {
+                                      "part": "talk"
+                                    }
+                                  },
+                                  "background": "chrome"
                                 }
                               ]
                             },

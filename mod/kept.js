@@ -93,6 +93,15 @@ export const kept = {
   asked: part("asked", ["past.js"]),
   /** When undo.py last noted or changed something */
   undone: part("undone", ["past.js"]),
+  /** { file, chats, asks }: the settings that a chat is started with, the terminals whose chat can show as messages, and what Claude Code asks in them. See
+   *  talks.js */
+  talk: part("talk", ["talks.js"]),
+  /** { terminal, read, stamp, sent }: the chat that shows. `stamp` is another one when its messages changed, `sent`: when you wrote last */
+  messages: part("messages", ["talks.js"]),
+  /** { items, more }: its messages. They are many: whoever wants them looks at the `stamp` first */
+  said: part("said", ["talks.js"]),
+  /** { terminal: "messages" or "terminal", last: the same for new ones } */
+  talkViews: part("talkViews", ["talks.js"]),
   /** { worktree's path: the plan on its board }, as plan.py keeps them */
   plans: part("plans", ["plans.js"]),
   /** { dark, still }: how the system looks, as system.py's `looks` prints it. Only while a setting follows it */

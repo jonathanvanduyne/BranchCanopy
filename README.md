@@ -308,6 +308,18 @@ To give one of BranchCanopy's commands a key of its own, add it to `keys.json` i
 
 The commands are `canopy.new`, `next` (the next worktree that needs you), `reviews`, `hold`, `files`, `search`, `changes`, `app`, `tests`, `focus`, `plan` and `settings`.
 
+## The chat as messages
+
+With Claude Code, the chat shows as messages: what you wrote, what Claude wrote, and in between one line for what it did ("Read 4 files, ran 2 commands"), which opens with a click. A file that it changed opens its diff.
+
+When Claude asks something, it comes with buttons. A click answers a question, or the number of an option and Enter. A plan has `Go ahead` and `Keep planning`. A permission shows the command, or the lines that would change. Whatever you write beside the buttons goes along with a no. Nothing is ever allowed without your click.
+
+Below the messages are a few things you may want to say next, from what is going on in the worktree. A click only writes the words: change them if you like, and press Enter.
+
+It is still Claude Code in its terminal, signed in as you are. The terminal icon beside the tabs shows it, and a chat that you began there goes on as messages. A few menus, such as `/model`, open in the terminal by themselves. BranchCanopy reads the file that Claude Code keeps of each chat, and gets the questions through [hooks](https://code.claude.com/docs/en/hooks), in a settings file that only the chats it starts are given. Your own settings and hooks stay as they are. If BranchCanopy is closed or shows the terminal, Claude Code asks there.
+
+Other AI tools show in their terminal, and so do chats that began before this was on. You can turn it off in the settings: `Chat as messages`.
+
 ## The plan board
 
 `Plan` beside the chat's tabs opens a board with what is going to be built: the files that are added, changed, renamed or removed, the steps, and the tables with how they belong together. Your AI tool writes it while you plan. Once it builds, the board compares the plan with git: a file that is done gets a tick, and one that changed without being planned stands apart.
@@ -354,6 +366,7 @@ Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` 
 | `density` | the rows in lists: `"roomy"`, `"normal"` or `"compact"` |
 | `motion` | what moves: `"system"` (as your system is set), `"all"` or `"less"` |
 | `sound` | with a notification: `"done"`, `"blocked"` or `"none"` |
+| `messages` | `false`: chats with Claude Code always show in their terminal |
 | `open_with` | the islands when BranchCanopy opens: `"last"` (as you left them), `"all"` or `"focus"` |
 | `font`, `code_font`, `chat_size` | the font of the window, the one for code, the chat and the terminals, and the chat's text size. Empty and 0: as Herdr has them |
 | `stuck_labels` | labels that hold a pull request up (`"do not merge"`, `"dnm"`, `"blocked"`, `"on hold"`). Capitals and dashes don't matter |

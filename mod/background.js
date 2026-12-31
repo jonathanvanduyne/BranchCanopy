@@ -4,6 +4,7 @@
 import { notify, readTextFile, window, writeTextFile } from "herdr";
 import { Asks } from "./asks.js";
 import { Plans } from "./plans.js";
+import { Talks } from "./talks.js";
 import { Bell } from "./bell.js";
 import {
   CONFIG,
@@ -40,6 +41,7 @@ export class Background {
     this.requests = new Requests();
     this.asks = new Asks();
     this.plans = new Plans();
+    this.talks = new Talks();
     this.testing = new Set(); // paths whose tests run right now
   }
 
@@ -64,6 +66,7 @@ export class Background {
     every(1000, cx => this.stacks(cx));
     every(1000, cx => this.asks.look(cx));
     every(1000, cx => this.plans.look(cx));
+    every(250, cx => this.talks.look(cx));
     every(1000, cx => this.looks(cx));
     every(1000, () => {
       this.bell.chats();

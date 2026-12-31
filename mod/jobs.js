@@ -39,6 +39,7 @@ import { TEXT } from "./sizes.js";
 import { leaveHome } from "./home.js";
 import { cleanStack, stopStack } from "./stack.js";
 import { steps } from "./steps.js";
+import { heard } from "./talks.js";
 import { theme } from "./theme.js";
 
 export const ask = (...args) => tool("worktree.py", args, 600000, { config: true, data: false });
@@ -203,7 +204,7 @@ export class Jobs {
     else if (unsafe(w)) {
       run("space.new", { name: j.name, folder: j.path, focus: true });
       warnUnsafe(w);
-    } else run("space.new", { name: j.name, folder: j.path, ...(waits ? {} : { argv: j.argv }), focus: true });
+    } else run("space.new", { name: j.name, folder: j.path, ...(waits ? {} : { argv: heard(j.argv) }), focus: true });
     for (const until = Date.now() + 20000; Date.now() < until; await cx.sleep(150)) {
       goesOn();
       const space = spaceOf(w),

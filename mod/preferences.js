@@ -608,6 +608,7 @@ const pages = (dialog, t) => ({
       row("What moves", "Menus that slide, dots that glide", t, choice(dialog, "motion", MOTION, t), "motion animation less"),
       setting(dialog, "logo", "Logo in the corner", "Off, your worktrees get its room", t),
       setting(dialog, "colored_frames", "Frames in the worktree's color", "Shows at a glance which worktree you are in", t),
+      setting(dialog, "messages", "Chat as messages", "With buttons for what Claude Code asks. Its terminal stays one click away", t),
       setting(
         dialog,
         "plan_board",
