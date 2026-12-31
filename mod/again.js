@@ -19,6 +19,11 @@ export class Again {
   close() {
     closeOverlay(props().overlay);
   }
+  /** Only to look: no chat at all, until you start one. */
+  look(w) {
+    this.close();
+    if (!props().space) startOpening(w, argv(), true);
+  }
   /** `on`: go on with the earlier chat. In a space that is open already it gets a tab, else the worktree is opened with it. */
   go(w, on, cx) {
     const { chat, space } = props(),
@@ -105,6 +110,7 @@ export class Again {
               ),
             ),
           foot: h_flex()
+            .child(button("again-look", "Just look", "quiet", t, () => this.look(w), { tip: "Opens it without a chat. You can start one there when you like" }))
             .child(div().flex_1())
             .child(button("again-new", "New chat", "quiet", t, (_e, cx) => this.go(w, false, cx)))
             .child(button("again-go", "Continue the last chat", "main", t, (_e, cx) => this.go(w, true, cx))),

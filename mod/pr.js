@@ -5,7 +5,7 @@ import { checking, closeOverlay, notify, props } from "herdr";
 import { button } from "./button.js";
 import { icon, lookAgain, press, ticketOf, worktrees } from "./data.js";
 import { area, field } from "./field.js";
-import { looking, wrong } from "./notice.js";
+import { looking, wrongAndNow } from "./notice.js";
 import { TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
 import { tick } from "./toggle.js";
@@ -113,7 +113,7 @@ export class Pull {
       .when(!d && !this.error, el => el.child(looking("Reading the commits and the template…", t)))
       .when(Boolean(d), el => el.child(field("pr-title", this.title, this.titling, t)).child(area("pr-body", this.body, this.writing, t).flex_1().min_h(0)))
       .when(Boolean(say), el => el.child(div().flex_none().text_size(TEXT.body).text_color(t.warning).child(say)))
-      .when(Boolean(this.error), el => el.child(wrong(this.error ?? "", t)))
+      .when(Boolean(this.error), el => el.child(wrongAndNow("pr", this.error ?? "", t)))
       .child(
         h_flex()
           .flex_none()

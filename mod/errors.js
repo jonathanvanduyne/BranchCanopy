@@ -3,15 +3,17 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 
-import { closeX } from "./button.js";
+import { button, closeX } from "./button.js";
 import { TINT } from "./colors.js";
-import { agentOf, ago, colorOf, current, forgetErrors, icon, mono, press, worktrees } from "./data.js";
+import { agentOf, ago, colorOf, current, forgetErrors, icon, lookAgain, mono, openSetup, press, worktrees } from "./data.js";
 import { kept } from "./kept.js";
-import { errorPrompt, errorText, gist } from "./mistakes.js";
+import { errorPrompt, errorText, fixFor, gist } from "./mistakes.js";
 import { ROUND, TEXT } from "./sizes.js";
 import { askAgent } from "./work.js";
 
 export const mistakes = () => kept.errors.get() ?? [];
+/** How many there are, with the one that is going on now: the code host can't be read. */
+export const howMany = () => mistakes().length + (kept.remote.get()?.error ? 1 : 0);
 
 export class Errors {
   constructor() {
@@ -169,7 +171,33 @@ export class Errors {
 
   /** The tab's rows. */
   list(t) {
-    const all = mistakes();
+    const all = mistakes(),
+      now = kept.remote.get()?.error;
+    const look = now
+      ? [
+          h_flex()
+            .id("errors-remote")
+            .mx(6)
+            .px(8)
+            .py(5)
+            .gap(8)
+            .items_center()
+            .child(icon("mods/canopy/alert.svg", 13, t.negative))
+            .child(
+              v_flex()
+                .flex_1()
+                .min_w(0)
+                .child(div().text_size(TEXT.body).font_semibold().child("Couldn't refresh"))
+                .child(div().text_size(TEXT.note).text_color(t.dim).child(gist(now))),
+            )
+            .child(
+              fixFor(gist(now)) === "sign-in"
+                ? button("errors-sign-in", "Sign in", "quiet", t, () => openSetup("host"), { size: "compact" })
+                : button("errors-again", "Look again", "quiet", t, () => lookAgain(), { size: "compact" }),
+            ),
+        ]
+      : [];
+    if (!all.length && look.length) return look;
     if (!all.length)
       return [
         h_flex()
@@ -183,6 +211,7 @@ export class Errors {
           .child("No errors"),
       ];
     return [
+      ...look,
       h_flex()
         .flex_none()
         .h(24)

@@ -26,6 +26,7 @@ import {
   press,
   report,
   setupColor,
+  skipHost,
   tool,
   worktrees,
 } from "./data.js";
@@ -53,6 +54,9 @@ const when = at =>
       ? "just now"
       : `${ago(at)} ago`;
 
+/** Can you work, with what is set up and what you skipped? */
+const able = now => ready(now, kept.skipped.get() === true);
+
 export class Viewer {
   init(_props, cx) {
     this.list = VirtualListScrollHandle.new();
@@ -78,7 +82,7 @@ export class Viewer {
   /** Without a file it shows the steps to get going, unless a worktree is chosen and nothing is known to be missing. */
   get guiding() {
     const now = kept.setup.get();
-    return !this.open && !(current() && (!now || ready(now)));
+    return !this.open && !(current() && (!now || able(now)));
   }
   /** Asks how far the setup is: once, and while the guide is on screen again every half minute or when the settings change. The setup dialog tells it too. */
   check(cx) {
@@ -664,7 +668,7 @@ export class Viewer {
   guide(t) {
     const now = kept.setup.get(),
       all = steps(now, kept.config.get()),
-      fit = ready(now);
+      fit = able(now);
     const link = (id, words) =>
       press(
         div()
@@ -785,7 +789,11 @@ export class Viewer {
                       el.child(div().text_size(TEXT.body).line_height("17px").text_color(t.muted).child(s.about)).child(
                         h_flex()
                           .pt(4)
-                          .child(button(`guide-${s.id}`, s.action, "main", t, openSetup)),
+                          .gap(8)
+                          .child(button(`guide-${s.id}`, s.action, "main", t, () => openSetup(s.id)))
+                          .when(Boolean(s.skip), el =>
+                            el.child(button("guide-skip", "Not now", "quiet", t, () => skipHost(), { tip: "Worktrees, chats and commits work without it" })),
+                          ),
                       ),
                     ),
                 ),
@@ -850,7 +858,7 @@ export class Viewer {
       });
     const all = worktrees(),
       set = kept.setup.get();
-    if (!open && all.length && all.every(isHome) && (!set || ready(set)) && (current(all) || !anythingNext(t)))
+    if (!open && all.length && all.every(isHome) && (!set || able(set)) && (current(all) || !anythingNext(t)))
       return root.child(
         this.empty(
           t,
@@ -861,7 +869,7 @@ export class Viewer {
             .child(button("viewer-new", "New Worktree", "main", t, () => newWorktree((current(all) ?? all[0]).repo), { mark: "plus" })),
         ),
       );
-    if (this.guiding) return root.child(ready(kept.setup.get()) && anythingNext(t) ? nextPage(t) : this.guide(t));
+    if (this.guiding) return root.child(able(kept.setup.get()) && anythingNext(t) ? nextPage(t) : this.guide(t));
     if (!open) return root.child(this.empty(t, "No file open", "Pick a file, a search result or a change on the left"));
     const editor = prefers("editor") === "other" ? "your editor" : (EDITORS[prefers("editor")] ?? "your editor");
     const at = open.path.lastIndexOf("/"),

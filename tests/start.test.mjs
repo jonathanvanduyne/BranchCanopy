@@ -73,3 +73,13 @@ test("the settings only say that Claude's look at Jira works when it did", () =>
   assert.equal(claudeReads({ asking: false, error: "no connector" }, ["A-1"], { "A-1": { status: "Done" } }), "failed");
   assert.equal(claudeReads({ asking: true, error: null }, [], {}), "reading");
 });
+test("the sign-in to the code host can wait", () => {
+  const now = progress(on("github", { github: { signed: false } }), {});
+  assert.equal(ready(now), false);
+  assert.equal(ready(now, true), true);
+  assert.equal(ready({ ...now, agent: false }, true), false, "the AI tool can't");
+});
+test("no repository on GitHub: its issues aren't offered as tickets", () => {
+  assert.deepEqual(trackersFor("none", {}), ["jira", "none"]);
+  assert.deepEqual(trackersFor("none", { tickets: "github" }), ["jira", "github", "none"]);
+});

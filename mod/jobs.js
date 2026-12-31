@@ -2,12 +2,11 @@
 // what is going on is shared as `kept.job`, and every dialog and card only shows that.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, closeOverlay, notify, panes, props, readTextFile, run, spaces, terminals } from "herdr";
+import { closeOverlay, notify, panes, props, readTextFile, run, spaces, terminals } from "herdr";
 import { button } from "./button.js";
 import { dot } from "./chip.js";
 import { endPrograms, terminalsOf } from "./close.js";
 import {
-  AGENTS,
   DATA,
   agentName,
   argv,
@@ -18,7 +17,6 @@ import {
   holding,
   job,
   openAgain,
-  programName,
   report,
   resume,
   served,
@@ -82,16 +80,17 @@ export class Jobs {
         await this[j.kind](j, cx);
         kept.job.set(null);
       } catch (e) {
-        this.fail(job() ?? j, String(e.message ?? e), e.made);
+        this.fail(job() ?? j, String(e.message ?? e), e.made, e.full);
       }
     });
   }
 
-  fail({ argv: _prompt, ...j }, error, made = null) {
+  fail({ argv: _prompt, ...j }, error, made = null, full = null) {
     kept.job.set({ ...j, state: "failed", error, made });
+    if (/can't be a branch name$/.test(error)) return; // a slip of the hand: the form says it, and nothing else is wrong
     report(
       `Couldn't ${j.kind} ${j.name ?? "the worktree"}`,
-      error,
+      full ?? error,
       worktrees().find(w => w.path === j.path),
     );
   }
@@ -134,7 +133,7 @@ export class Jobs {
     await this.open({ ...j, path: made.path }, cx);
   }
 
-  /** Over when the window shows it: the agent is up, and the files are listed. */
+  /** Over when the files are listed. The AI tool may still be starting in its terminal then, but everything else can be used, so it isn't waited for. */
   async open(j, cx) {
     this.say(j.plain ? "Opening a terminal" : `Starting ${agentName()}`);
     await this.reread(cx); // so its card and color are there first
@@ -142,8 +141,7 @@ export class Jobs {
     if (!w) throw new Error("Its folder is no longer a worktree of this repository");
     const waits = j.plain || waitsForYou(w); // a teammate's: the AI tool starts there when you say so, see allow.js
     kept.job.set({ ...job(), path: j.path });
-    const there = spaceOf(w),
-      plain = waits || Boolean(unsafe(w)) || !AGENTS[programName(argv()[0])]; // Herdr may not know another tool as an agent: then its terminal is all to wait for
+    const there = spaceOf(w);
     if (there) run("space.select", { id: there.id });
     else if (unsafe(w)) {
       run("space.new", { name: j.name, folder: j.path, focus: true });
@@ -153,16 +151,17 @@ export class Jobs {
       const space = spaceOf(w),
         tabs = new Set(space?.tabs.map(t => t.id)),
         own = panes().filter(p => tabs.has(p.tab) && p.terminal);
-      const up = agents().some(a => a.space === space?.id) || own.some(p => plain || p.program?.agent);
-      if (up) this.say("Loading the files");
-      if (up && plain && !there)
+      if (own.length) this.say("Loading the files");
+      if (own.length && !there)
         served(
           space.id,
           own.map(p => p.terminal),
         ); // else chat.js would open another one beside it
-      if (up && kept.git.get()?.folder === j.path) return;
+      if (own.length && kept.git.get()?.folder === j.path) {
+        if (!there && !waits && !unsafe(w)) kept.starting.set({ space: space.id, at: Date.now() });
+        return;
+      }
     }
-    // A slow agent isn't an error: its terminal is on screen, and it may be asking something.
     const space = spaceOf(w);
     if (!space) throw new Error("Herdr didn't open a space for it");
     const tabs = new Set(space.tabs.map(t => t.id));
@@ -279,7 +278,7 @@ export class Progress {
             div()
               .text_size(TEXT.title)
               .font_semibold()
-              .child(failed ? "Couldn't open it" : "Opening worktree"),
+              .child(failed ? "That didn't work" : ({ create: "New worktree", remove: "Removing worktree" }[j?.kind] ?? "Opening worktree")),
           ),
       )
       .child(failed ? wrong(j.error ?? "", t) : progress(t))

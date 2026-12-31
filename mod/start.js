@@ -10,9 +10,10 @@ export const trackerOf = set => (["jira", "github", "azure", "none"].includes(se
 /** Whether somebody chose that, also if it was "none". */
 export const chosen = set => Boolean(set?.tickets) || hasSite(set);
 
-/** The trackers to choose from. Another code host's own is left out, unless it is what you chose. */
+/** The trackers to choose from. Another code host's own is left out, unless it is what you chose. `host`: null while there is no repository, "none" when none of
+ * them is on one. */
 export const trackersFor = (host, set) =>
-  ["jira", "github", "azure", "none"].filter(id => id === trackerOf(set) || !host || !["github", "azure"].includes(id) || id === host);
+  ["jira", "github", "azure", "none"].filter(id => (chosen(set) && id === trackerOf(set)) || !host || !["github", "azure"].includes(id) || id === host);
 
 /** How often Claude looks at your tickets. */
 export const ticketMinutes = set => Math.max(5, set?.jira_minutes ?? 15);
@@ -62,6 +63,7 @@ export function steps(now, set) {
       title: "Sign in to your code host",
       about: some ? "So that pull requests, reviews and checks show here." : "GitHub or Azure DevOps. It is found from your repositories.",
       action: "Sign in",
+      skip: some,
       done: some ? now?.host : false,
     },
     {
@@ -76,5 +78,5 @@ export function steps(now, set) {
   const next = all.find(s => s.done === false);
   return all.map(({ done, ...s }) => ({ ...s, state: done ? "done" : done === undefined ? "checking" : s.id === next?.id ? "next" : "later" }));
 }
-/** Can you work? Tickets are optional. */
-export const ready = now => Boolean(now?.repos && now.agent && now.host);
+/** Can you work? Tickets are optional, and so is the sign-in to the code host when you `skipped` it: everything on this computer works without. */
+export const ready = (now, skipped = false) => Boolean(now?.repos && now.agent && (now.host || skipped));

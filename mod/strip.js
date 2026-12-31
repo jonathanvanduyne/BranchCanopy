@@ -434,6 +434,7 @@ export class Strip {
         .items_center()
         .justify_center()
         .rounded(ROUND.card)
+        .opacity(busy() ? 0.4 : 1)
         .bg(fill)
         .border_1()
         .border_color(color + TINT.line)

@@ -1,7 +1,7 @@
 // Run: node --test tests/*.mjs
 import assert from "node:assert/strict";
 import test from "node:test";
-import { errorPrompt, errorText, gist, withError } from "../mod/mistakes.js";
+import { errorPrompt, errorText, fixFor, gist, trouble, withError } from "../mod/mistakes.js";
 
 test("the newest error comes first, and the same one again only counts up", () => {
   let list = withError([], { title: "Couldn't push", text: "rejected", path: "/a", branch: "a" }, 1);
@@ -39,4 +39,20 @@ test("the line that says why is picked out of a program's output", () => {
   assert.equal(gist("hint: x\nfatal: not a git repository"), "not a git repository");
   assert.equal(gist("\nThe folder is in use\nmore"), "The folder is in use");
   assert.equal(gist(""), "");
+});
+test("errors that you can do something about are said in plain words, with what helps", () => {
+  const kind = text => trouble(text)?.fix;
+  assert.equal(kind("ssh: connect to host github.com port 22: Network is unreachable\nfatal: Could not read from remote repository."), "again");
+  assert.equal(kind("error connecting to api.github.com\ncheck your internet connection"), "again");
+  assert.equal(kind("To get started with GitHub CLI, please run:  gh auth login"), "sign-in");
+  assert.equal(kind("fatal: could not read Username for 'https://github.com': terminal prompts disabled"), "sign-in");
+  assert.equal(kind("remote: Permission to moon/zoo.git denied to someone."), null);
+  assert.match(trouble("git@github.com: Permission denied (publickey).").words, /SSH key/);
+  assert.equal(trouble("Commit or stash your changes first (2 files)"), null);
+  assert.equal(trouble(null), null);
+});
+test("the words on screen still tell what helps", () => {
+  assert.equal(fixFor(trouble("gh auth login").words), "sign-in");
+  assert.equal(fixFor(`GitHub: ${trouble("Could not resolve host: github.com").words}`), "again");
+  assert.equal(fixFor("Something else"), null);
 });

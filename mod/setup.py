@@ -206,7 +206,9 @@ def under(folder):
 
 def find(cfg, folder):
     """{folder, repos: [{path, name, host, slug}], all}: what `add` could add here. `name`: where it is in the folder. `all`: whether it looked everywhere."""
-    folder = system.tidy(folder)
+    folder = system.tidy(os.path.expanduser(folder.strip().strip("\"'")))  # it may be typed by hand
+    if not os.path.isdir(folder):
+        raise SystemExit(f"There is no folder {folder}")
     folder = folder if os.path.dirname(folder) == folder else folder.rstrip("/")  # a whole disk keeps its /
     paths, everywhere = under(folder)
     try:
