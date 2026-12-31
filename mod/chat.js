@@ -46,6 +46,9 @@ function startAgent(space) {
   return startIn(w, { space: space.id, folder, name: agentName(), argv: argv() });
 }
 
+/** What the buttons at the right take with their words, and the space around them. */
+const ROOM = 345;
+
 export class Chat {
   drag = new Drag(["columns", "rows"]);
   init(_props, cx) {
@@ -118,10 +121,10 @@ export class Chat {
   }
 
   /** Working and waiting show by color; a quiet agent needs no words. */
-  tab(tab, space, agent, t) {
+  tab(tab, space, agent, starts, t) {
     const program = panes().find(p => p.tab === tab.id && p.program)?.program,
       tone = agent && agent.status !== "idle" ? t[agent.status] : null;
-    const name = tab.named ? tab.name : agent ? agentName() : "Terminal",
+    const name = starts ? `Starting ${agentName()}…` : tab.named ? tab.name : agent ? agentName() : "Terminal",
       face = tab.active ? t.foreground : t.muted;
     return press(
       h_flex()
@@ -142,9 +145,11 @@ export class Chat {
       () => run("tab.select", { id: tab.id }),
     )
       .child(
-        program?.icon && !program.tint
-          ? image(program.icon).w(14).h(14).flex_none()
-          : icon(program?.icon ?? (agent ? agentOf().icon : "icons/shell.svg"), 14, agent ? agentOf().color : INK.shell),
+        starts
+          ? icon("spinner", 12, t.accent).spin(900)
+          : program?.icon && !program.tint
+            ? image(program.icon).w(14).h(14).flex_none()
+            : icon(program?.icon ?? (agent ? agentOf().icon : "icons/shell.svg"), 14, agent ? agentOf().color : INK.shell),
       )
       .child(div().min_w(0).truncate().child(name))
       .when(Boolean(tone), el =>
@@ -179,7 +184,7 @@ export class Chat {
       begins = Boolean(space) && !up && starting?.space === space.id && Date.now() - starting.at < 30000;
     const owner = ownerOf(w),
       waits = waitsForYou(w) && !live.some(a => a.space === space.id);
-    const roomy = (this.width ?? 600) - 260 >= (space?.tabs.length ?? 0) * 105; // else the buttons keep to their icons, so that the tabs can be read
+    const roomy = (this.width ?? 600) - ROOM >= (space?.tabs.length ?? 0) * (begins ? 150 : 115); // else the buttons keep to their icons, so that the tabs can be read
     const button = (id, label, name, color, tip, fn) =>
       press(
         h_flex()
@@ -236,6 +241,7 @@ export class Chat {
                 tab,
                 space,
                 live.find(a => a.tab === tab.id),
+                begins && tab.id === starting.tab,
                 t,
               ),
             ),
@@ -265,18 +271,6 @@ export class Chat {
             )
             .child(icon(EYE, 14, INK.review))
             .child(`${agentName()} waits`),
-        ),
-      )
-      .when(begins, el =>
-        el.child(
-          h_flex()
-            .flex_none()
-            .gap(6)
-            .items_center()
-            .text_size(TEXT.body)
-            .text_color(t.muted)
-            .child(icon("spinner", 12, t.accent).spin(900))
-            .when(roomy, el => el.child(`Starting ${agentName()}…`)),
         ),
       )
       .when(Boolean(space), el =>

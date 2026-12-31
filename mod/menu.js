@@ -53,7 +53,12 @@ const OUT = 160; // how long it takes to go
 /** What a worktree's menu is made from. Nobody works in a main checkout, so its menu is only about what goes on there, and leads to the other ones. */
 export function about(w) {
   const s = stackOf(w),
-    app = { stack: s && stackState(s, stackTab(w)), stoppable: Boolean(s?.running && !s.stopping), stopping: Boolean(s?.stopping) };
+    app = {
+      stack: s && stackState(s, stackTab(w)),
+      stoppable: Boolean(s?.running && !s.stopping),
+      stopping: Boolean(s?.stopping),
+      starting: Boolean(s?.alive && !s.running && !s.stopping),
+    };
   if (isHome(w)) {
     const others = busyHomes().filter(o => o.path !== w.path);
     return {

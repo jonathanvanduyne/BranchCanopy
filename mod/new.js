@@ -95,7 +95,12 @@ export class New {
         cx.notify();
       });
     }
-    this.paste.on("change", (_e, cx) => this.read(cx));
+    this.paste.on("change", (_e, cx) => {
+      if (!this.tabbed()) this.read(cx);
+    });
+    this.paste.on("submit", (e, cx) => {
+      if (e.secondary) this.create(cx);
+    }); // Enter alone starts a new line
     this.name.on("change", (_e, cx) => {
       if (this.name.value() !== this.given) {
         this.edited = Boolean(this.name.value());
@@ -120,6 +125,20 @@ export class New {
     this.based?.load(this.repo, cx);
     this.mine?.load(this.repo, cx);
   }
+  /** Was that the Tab key? A text of several lines would keep it, and nobody could go on to the branch's name without a mouse. */
+  tabbed() {
+    const before = this.typed ?? "",
+      now = this.paste.value();
+    this.typed = now;
+    let at = 0;
+    while (at < before.length && before[at] === now[at]) at++;
+    const more = now.slice(at, at + now.length - before.length);
+    if (!/^(\t| {2,})$/.test(more) || now.slice(at + more.length) !== before.slice(at)) return false;
+    this.typed = before;
+    this.paste.set_value(before);
+    this.name.focus();
+    return true;
+  }
   /** Fills in one of your tickets, as if you had pasted its link. Its title is known, so it isn't looked up again. */
   pick(ticket, cx) {
     this.picked = { text: ticketUrl(ticket.key), found: ticket };
@@ -139,7 +158,7 @@ export class New {
     if (this.there)
       return `You are working on this already, in ${nameOf(this.there)}. Go there, or give the branch another name to start a second one beside it.`;
     const { chosen } = this.based;
-    return `You get a branch and a folder of its own${prefers("push_new") ? ", and the branch is pushed" : ". The branch stays on this computer until you publish it"}${chosen ? `. Its pull request goes to ${chosen}` : ""}. Then ${agentName()} reads ${tracker() === "none" ? "the code" : "the ticket"} and proposes a plan. No code changes before you agree.`;
+    return `You get a branch and a folder of its own${prefers("push_new") ? ", and the branch is pushed" : ". The branch stays on this computer until you publish it"}${chosen ? `. Its pull request goes to ${chosen}` : ""}. Then ${agentName()} reads ${tracker() === "none" ? "the code" : this.found && !this.found.key ? "what you wrote" : "the ticket"} and proposes a plan. No code changes before you agree.`;
   }
 
   /** Remembers what you typed, for when you come back. Once it is being made that is up to the job: it forgets it when that worked. */
@@ -151,6 +170,7 @@ export class New {
   read(cx) {
     const id = ++this.look,
       text = this.paste.value().trim();
+    this.wanted = false;
     this.error = null;
     this.made = null;
     if (!text) {
@@ -181,7 +201,11 @@ export class New {
           this.error = String(e.message ?? e);
         }
       } finally {
-        if (id === this.look) this.reading = false;
+        if (id === this.look) {
+          this.reading = false;
+          if (this.wanted && !this.error && !this.there) this.create(cx); // you pressed it already
+          this.wanted = false;
+        }
         cx.notify();
       }
     });
@@ -215,7 +239,7 @@ export class New {
     return Boolean(this.pr?.author && this.pr.mine !== true);
   }
   get ready() {
-    return Boolean(this.repo && this.name.value().trim() && !busy() && !this.reading);
+    return Boolean(this.repo && !busy() && (this.reading ? this.paste.value().trim() : this.name.value().trim()));
   }
 
   prompt() {
@@ -225,6 +249,10 @@ export class New {
 
   create(cx) {
     if (!this.ready) return;
+    if (this.reading) {
+      this.wanted = true; // it goes on by itself once the text is read
+      return cx.notify();
+    }
     if (this.there) {
       const { there } = this;
       this.close();
@@ -265,7 +293,7 @@ export class New {
       this.close();
     } else if (now.state === "cancelled") {
       this.job = null; // everything is as it was before, with what you typed still here
-      this.handle.focus();
+      (this.branch ? this.handle : this.paste).focus();
       cx.notify();
     } else if (now.state === "failed") {
       this.job = null;
@@ -310,7 +338,9 @@ export class New {
               .flex_1()
               .text_size(TEXT.title)
               .font_semibold()
-              .child(this.branch ? (theirs ? `Review ${pr.author}'s pull request` : "Check out a pull request") : "New worktree"),
+              .child(
+                this.branch ? (theirs ? `Review ${pr.author}'s pull request` : "Check out a pull request") : working ? "Planting your branch" : "New worktree",
+              ),
           )
           .children(
             repos.length > 1 && !this.branch && !working
@@ -375,7 +405,9 @@ export class New {
               .items_center()
               .text_size(TEXT.body)
               .text_color(t.dim)
-              .when(this.reading, el => el.child(icon("spinner", 13, t.accent).spin(900)).child("Reading the ticket…"))
+              .when(this.reading, el =>
+                el.child(icon("spinner", 13, t.accent).spin(900)).child(/https?:|\d/.test(this.paste.value()) ? "Reading the ticket…" : "Naming the branch…"),
+              )
               .when(!this.reading && Boolean(f), el =>
                 el
                   .child(icon(f.title ? "circle-check" : "clock", 13, f.title ? t.positive : t.warning))
@@ -445,7 +477,7 @@ export class New {
                 "main",
                 t,
                 (_e, cx) => this.create(cx),
-                { on: this.ready },
+                { on: this.ready, busy: Boolean(this.wanted), tip: "Cmd or Ctrl + Enter" },
               ),
             ),
         ),

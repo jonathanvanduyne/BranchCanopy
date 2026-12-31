@@ -1022,7 +1022,8 @@ export class Viewer {
           )
           .when(Boolean(counts?.add) && wide > 440, el => el.child(chip(`+${counts.add}`, t.positive, t)))
           .when(Boolean(counts?.del) && wide > 440, el => el.child(chip(`−${counts.del}`, t.negative, t)))
-          .when(this.unsaved, el =>
+          .when(this.unsaved && !this.outside, el =>
+            // else the bar under this asks which one to keep
             el.child(
               button("viewer-save", this.saving ? "Saving…" : wide > 640 ? `Save  ${key}` : "Save", "main", t, (_e, cx) => this.save(cx), {
                 size: "compact",
