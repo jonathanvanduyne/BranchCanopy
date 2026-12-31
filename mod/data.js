@@ -4,7 +4,7 @@ import { appHome, exec, notify, openOverlay, panes, readTextFile, run, settings,
 import { INK, themeOf } from "./colors.js";
 import { DEFAULTS, NOTE_FONTS } from "./defaults.js";
 import { kept } from "./kept.js";
-import { withError } from "./mistakes.js";
+import { trouble, withError } from "./mistakes.js";
 import { ordered } from "./order.js";
 import { themeWith, worktreeColors } from "./palette.js";
 import { ago, checksOf, forGitSh, holding, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "./pulls.js";
@@ -31,19 +31,22 @@ export function inNoteFont(el, id = prefers("note_font")) {
 
 /** The command that runs one of BranchCanopy's Python files. utf8: Windows would read and print in a code page of its own. */
 export const python = (file, args) => [PYTHON, "-X", "utf8", `${HERE()}/${file}`, ...args];
+/** The ones that talk to the code host. */
+const REMOTE = new Set(["status.py", "branch.py", "worktree.py", "source.py", "issues.py", "history.py"]);
 /** Runs one: `file mode [config] [data] ...`. Returns what it prints; what it complains about is thrown. */
 export async function tool(file, args, timeout, { config = false, data = config } = {}) {
   const [mode, ...rest] = args,
     [program, ...all] = python(file, [mode, ...(config ? [CONFIG()] : []), ...(data ? [DATA()] : []), ...rest]);
   const r = await exec(program, all, { timeout });
-  if (r.code !== 0)
-    throw new Error(
-      r.stderr
-        .trim()
-        .split("\n")
-        .pop()
-        .replace(/^[\w.]*(Error|Exception): /, "") || "That didn't work",
-    );
+  if (r.code !== 0) {
+    const all = r.stderr.trim(),
+      last = all.split("\n").pop(),
+      known = REMOTE.has(file) ? trouble(all) : null; // the others run your own commands, whose errors are about something else
+    throw Object.assign(new Error(known?.words ?? (last.replace(/^[\w.]*(Error|Exception): /, "") || "That didn't work")), {
+      fix: known?.fix,
+      full: all.startsWith("Traceback") ? last : all, // for the Errors tab
+    });
+  }
   return JSON.parse(r.stdout);
 }
 /** Runs a few lines of shell in a folder; they find `args` as $1, $2… */
@@ -55,6 +58,8 @@ export function script(lines, args, options) {
 /** Every worktree of every configured repo, with its repo's path. */
 export const worktrees = () => (kept.local.get()?.repos ?? []).flatMap(r => r.worktrees.map(w => ({ ...w, repo: r.path })));
 
+/** The folders of the repositories in the settings. */
+export const repositories = () => kept.config.get()?.repos ?? [];
 /** What a part of the window says while there is nothing it could show. The viewer has the steps to change that. */
 export const nothingYet = (words = "Files and changes show here once you open a worktree") =>
   kept.config.get()?.repos?.length ? words : "No repositories yet";
@@ -306,10 +311,12 @@ export async function chatToOpen(w, asked) {
 }
 export const openAgain = (w, chat, space = null) =>
   openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 520, height: 400, props: { part: "again", path: w.path, chat, space } });
-/** Opens a worktree in a new space, behind a small dialog that shows how far it is. */
-export function startOpening(w, command = argv()) {
-  if (startJob({ kind: "open", path: w.path, name: nameOf(w), argv: command, plain: waitsForYou(w) }))
-    openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 440, height: 248, props: { part: "progress" } });
+/** The small dialog that shows how far the job is. */
+export const showProgress = () =>
+  openOverlay({ mod: "canopy", kind: "dialog", modal: true, width: 440, height: job()?.kind === "open" ? 248 : 384, props: { part: "progress" } });
+/** Opens a worktree in a new space, behind a small dialog that shows how far it is. `look`: only to look at it, without an AI tool. */
+export function startOpening(w, command = argv(), look = false) {
+  if (startJob({ kind: "open", path: w.path, name: nameOf(w), argv: command, plain: look || waitsForYou(w) })) showProgress();
 }
 /** The same, with the chat you had there before if you like. The strip does it, see jobs.js: a dialog that asks for it is closed by then, and with it
  *  goes whatever it still waits for. */
@@ -404,7 +411,7 @@ export const agentName = () => agentOf().name;
 export const forgetErrors = (id = null) => kept.errors.set(id === null ? [] : (kept.errors.get() ?? []).filter(e => e.id !== id));
 /** Puts what went wrong on the Errors tab, where it stays until you clear it. `w` is the worktree it happened in, if any. */
 export const report = (title, e, w = null) =>
-  kept.errors.set(withError(kept.errors.get() ?? [], { title, text: e?.message ?? e, path: w?.path, branch: w?.branch }, Date.now()));
+  kept.errors.set(withError(kept.errors.get() ?? [], { title, text: e?.full ?? e?.message ?? e, path: w?.path, branch: w?.branch }, Date.now()));
 /** Why the AI tool isn't started in a worktree, or null. See `impostor` in system.py. */
 export const unsafe = w =>
   w?.impostor
@@ -415,7 +422,8 @@ export const warnUnsafe = w => notify({ title: `${agentName()} wasn't started`, 
 export function served(space, ids) {
   const live = new Set(spaces().map(s => s.id)),
     before = Object.entries(kept.served.get() ?? {}).filter(([id]) => live.has(id));
-  kept.served.set({ ...Object.fromEntries(before), [space]: ids });
+  const now = { ...Object.fromEntries(before), [space]: ids };
+  if (JSON.stringify(now) !== JSON.stringify(kept.served.get())) kept.served.set(now);
 }
 /** The command that starts a chat with `text` as its first message, and stays open. */
 export const argvWith = text => [...argv(), ...(agentOf().ask ?? []), text];
@@ -434,7 +442,18 @@ export function showSetting(key, value) {
   return settings;
 }
 
-export const openSetup = () => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 600, height: 760, props: { part: "setup" } });
+/** `start`: the step to begin with right away, "repos", "agent" or "host". */
+export const openSetup = start =>
+  openOverlay({
+    mod: "canopy",
+    kind: "dialog",
+    frame: "none",
+    width: 600,
+    height: 760,
+    props: { part: "setup", ...(typeof start === "string" ? { start } : {}) },
+  });
+/** You don't want to sign in to the code host now: then the guide lets you through. */
+export const skipHost = () => kept.skipped.set(true);
 
 /** The dialog for a new worktree: from a ticket, or for `branch` (a pull request that isn't checked out yet). */
 export const newWorktree = (repo, branch) =>

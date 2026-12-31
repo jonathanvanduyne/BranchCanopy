@@ -64,9 +64,9 @@ Your repositories, worktrees and branches stay as they are, and so does Herdr. T
 
 BranchCanopy opens and asks for four things:
 
-1. **Repositories.** Choose the folder you cloned one into. If it holds several, tick the ones you want. Each keeps its own card and its own remote. Submodules are left out.
+1. **Repositories.** Choose the folder you cloned one into. If it holds several, tick the ones you want. `Type a path` takes it by hand. Each keeps its own card and its own remote. Submodules are left out.
 2. **AI tool.** Pick one. If it isn't installed or signed in, a button does that.
-3. **Code host.** Found from your repositories. `Sign in` opens your browser.
+3. **Code host.** Found from your repositories. `Sign in` opens your browser. `Not now` in the guide lets you begin without pull requests.
 4. **Tickets.** Pick where yours are, or go without. GitHub Issues uses the sign-in from step 3. Azure DevOps reads the work items of the repository's own project; if yours are in another one, paste that project's address.
 
 You work with **one code host at a time**, so you never see GitHub's settings while you are on Azure DevOps, or the other way around. If your repositories are on both, a switch appears.
@@ -212,7 +212,7 @@ The clock above the chat has two lists:
 - **Undo a request**: every request to the AI tool with the files it changed. *Go back to before this* restores them, and you can undo that too. Commits stay as they are, and files that git ignores are never touched. Kept for 14 days.
 - **Past chats**: earlier chats of this worktree with Claude Code, Codex or Gemini CLI. Click one to carry on.
 
-When you open a worktree that has an earlier chat, also after a restart, you are asked whether to go on with it. Tick *Don't ask again*, or choose under `Look` in the settings.
+When you open a worktree that has an earlier chat, also after a restart, you are asked whether to go on with it. `Just look` opens it with a plain terminal, and no chat starts. Tick *Don't ask again*, or choose under `Look` in the settings.
 
 ### Sticky notes
 

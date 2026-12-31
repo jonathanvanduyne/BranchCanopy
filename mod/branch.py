@@ -25,7 +25,7 @@ NOISE = re.compile(r"^(To |hint:|Everything up-to-date|remote:\s*$|\s*$)")
 def said(text):
     """The lines of a failed command that say why, without git's hints."""
     lines = [l.strip() for l in text.strip().split("\n") if not NOISE.match(l)]
-    telling = [l for l in lines if re.search(r"error|fatal|reject|denied|fail|remote:", l, re.I)]
+    telling = [l for l in lines if re.search(r"error|fatal|reject|denied|fail|remote:|unreachable|resolve|timed out|refused|connect", l, re.I)]
     return "\n".join((telling or lines)[:4])[:400]
 
 

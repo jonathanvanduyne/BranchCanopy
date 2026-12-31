@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { Popover, Textarea, h_flex, v_flex } from "gpui-base";
 
 import { TINT } from "./colors.js";
-import { MARK, agentName, ago, current, endedOf, icon, lookedAt, nothingYet, openPast, ownerOf, press, prOf } from "./data.js";
+import { MARK, agentName, ago, current, endedOf, icon, lookedAt, nothingYet, openPast, openSetup, ownerOf, prOf, press } from "./data.js";
 import { kept } from "./kept.js";
 import { legible } from "./palette.js";
 import { treeRows } from "./parse.js";
@@ -737,6 +737,9 @@ function notice(self, t) {
               ),
             ),
         ),
+      )
+      .when(n?.help === "sign-in" && !q, el =>
+        el.child(h_flex().child(button(self, "note-sign-in", "Sign in to GitHub", "", "Opens the settings, and the sign-in", t, () => openSetup("host")))),
       )
       .when(Boolean(n?.fix) && !q, el =>
         el.child(

@@ -1,7 +1,7 @@
 // The left column's lower island: the tabs over the chat. Keeps Claude there: a space that only has plain terminals gets a Claude tab of its own.
 import { div, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, checking, panes, run, spaces } from "herdr";
+import { agents, checking, layout, panes, run, spaces } from "herdr";
 import { startIn } from "./allow.js";
 import { closeX } from "./button.js";
 import { closeTab } from "./close.js";
@@ -53,9 +53,19 @@ export class Chat {
     this.closing = new Set(); // tabs whose programs are being ended
     this.since = new Map(); // when each space was first seen shown without an agent
     this.known = null; // the spaces that were there before this layout opened
-    cx.timer.every(500, () => this.keep());
+    cx.timer.every(500, () => {
+      this.keep();
+      this.fill();
+    });
   }
 
+  /** While no space is open, the way to one is in the chat's place: see idle.js. */
+  fill() {
+    const want = spaces().some(s => s.active) ? "chat" : "no-chat",
+      find = node => (node?.id === "chat-stack" ? node : (node?.children ?? []).reduce((found, child) => found ?? find(child), null)),
+      stack = find(layout());
+    if (stack && (stack.active ?? "chat") !== want) run("layout.select", { stack: "chat-stack", child: want });
+  }
   /** A space without a chat, as after a restart: the last one there goes on, or you are asked, or a new one starts. */
   async begin(space) {
     const w = worktreeOf(space, worktrees()),
@@ -70,7 +80,8 @@ export class Chat {
       space = all.find(s => s.active);
     if (!space || space.machine || !kept.config.get() || busy()) return;
     this.known ??= new Set(all.map(s => s.id));
-    if (homeSpace(space)) return; // nobody works in a main checkout, so no AI tool starts there by itself
+    if (!worktreeOf(space, worktrees())) return; // a terminal somewhere else, like in your home folder: no AI tool starts there by itself
+    if (homeSpace(space)) return; // nobody works in a main checkout, so none starts there either
     const tabs = new Set(space.tabs.map(t => t.id)),
       terminals = panes()
         .filter(p => tabs.has(p.tab) && p.terminal)
@@ -148,7 +159,8 @@ export class Chat {
             .child(WORDS[agent.status] ?? agent.status),
         ),
       )
-      .when(space.tabs.length > 1, el =>
+      .when(space.tabs.length > 1 || !worktreeOf(space, worktrees()), el =>
+        // one that has no card can be closed here, or nowhere
         el.child(
           this.closing.has(tab.id)
             ? icon("spinner", 12, t.dim).spin(900)
@@ -162,6 +174,9 @@ export class Chat {
       space = spaces().find(s => s.active),
       live = agents(),
       w = space && worktreeOf(space, worktrees());
+    const starting = kept.starting.get(),
+      up = live.some(a => a.space === space?.id) || panes().some(p => p.program?.agent && space?.tabs.some(tab => tab.id === p.tab)),
+      begins = Boolean(space) && !up && starting?.space === space.id && Date.now() - starting.at < 30000;
     const owner = ownerOf(w),
       waits = waitsForYou(w) && !live.some(a => a.space === space.id);
     const roomy = (this.width ?? 600) - 260 >= (space?.tabs.length ?? 0) * 105; // else the buttons keep to their icons, so that the tabs can be read
@@ -250,6 +265,18 @@ export class Chat {
             )
             .child(icon(EYE, 14, INK.review))
             .child(`${agentName()} waits`),
+        ),
+      )
+      .when(begins, el =>
+        el.child(
+          h_flex()
+            .flex_none()
+            .gap(6)
+            .items_center()
+            .text_size(TEXT.body)
+            .text_color(t.muted)
+            .child(icon("spinner", 12, t.accent).spin(900))
+            .when(roomy, el => el.child(`Starting ${agentName()}…`)),
         ),
       )
       .when(Boolean(space), el =>

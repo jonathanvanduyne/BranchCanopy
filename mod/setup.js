@@ -58,6 +58,16 @@ export class Setup {
     this.project = InputState.new({ placeholder: "dev.azure.com/organization/project", value: "" });
     this.other = InputState.new({ placeholder: "The command that starts it", value: "" });
     this.opener = InputState.new({ placeholder: "myeditor --line $LINE $FILE", value: "" });
+    this.path = InputState.new({ placeholder: "~/code/my-project", value: "" });
+    this.path.on("focus", (_e, cx) => {
+      this.pathing = true;
+      cx.notify();
+    });
+    this.path.on("blur", (_e, cx) => {
+      this.pathing = false;
+      cx.notify();
+    });
+    this.path.on("submit", (_e, cx) => this.addTyped(cx));
     for (const [field, flag, save] of [
       [this.site, "siting", cx => this.saveSite(cx)],
       [this.own, "owning", cx => this.saveOwn(cx)],
@@ -82,6 +92,11 @@ export class Setup {
     this.opener.set_value(prefers("editor_command"));
     this.site.set_value((kept.config.get()?.jira?.site ?? "").replace(/^https:\/\//, ""));
     this.project.set_value(kept.config.get()?.azure?.project ?? "");
+    this.start = props()?.start ?? null;
+    if (this.start === "repos") {
+      this.start = null;
+      cx.timer.after(200, cx => this.choose(cx));
+    }
     this.look(cx);
     cx.timer.every(3000, cx => this.look(cx)); // a sign-in in the terminal shows here by itself
   }
@@ -108,6 +123,7 @@ export class Setup {
         const state = await this.tool("state");
         await this.reread();
         if (before === this.changes) this.take(state);
+        this.begin(cx);
       } catch (e) {
         if (!this.error) this.error = String(e.message ?? e);
       } finally {
@@ -115,6 +131,20 @@ export class Setup {
         cx.notify();
       }
     });
+  }
+  /** The button that led here named a step: that one begins at once, once it is known what it needs. */
+  begin(cx) {
+    const { start, state: s } = this;
+    if (!start || !s) return;
+    this.start = null;
+    const name = programName(argv()[0]),
+      what =
+        start === "agent"
+          ? s.agents?.[name] && !(s.agents[name].installed && s.agents[name].signed) && name
+          : s.host === "github"
+            ? !s.github?.signed && "github"
+            : s.host === "azure" && Object.values(s.azure ?? {}).some(a => a.ok === false) && "azure";
+    if (what) this.act(cx, what, "open", what);
   }
   /** The guide in the main window shows the same steps. Only what is done goes there, no account names. */
   take(state) {
@@ -192,17 +222,23 @@ export class Setup {
     this.prefer(cx, "theme", theme);
   }
   /** The system's own folder picker. The folder may be anywhere in a repository, or hold several: then you say which. */
-  choose(cx) {
+  choose(cx, typed = null) {
     if (this.choosing) return;
     this.choosing = true;
     cx.spawn(async cx => {
       try {
-        const path = await pickFolder({ prompt: "Add" });
-        if (!path) return;
+        const asked = Date.now(),
+          path = typed ?? (await pickFolder({ prompt: "Add" }));
+        if (!path) {
+          // Nobody closes a folder picker that fast: this computer has none.
+          if (Date.now() - asked < 400) this.type(cx, "The folder picker of this computer didn't open. Type or paste the folder's path instead.");
+          return;
+        }
         this.finding = true;
         this.error = null;
         cx.notify();
         const found = await this.tool("find", path);
+        this.typing = false;
         if (found.repos.length > 1) this.found = { ...found, off: new Set() };
         else if (found.repos.length) this.act(cx, "repos", "add", found.repos[0].path);
         else notify({ title: `Nothing new in ${found.folder}`, body: "Its repositories are on the list already.", timeout: 6000 });
@@ -214,11 +250,22 @@ export class Setup {
       }
     });
   }
+  /** A field for the path, in place of the picker. */
+  type(cx, why = null) {
+    this.typing = true;
+    this.error = why;
+    this.path.focus();
+    cx.notify();
+  }
   addFound(cx) {
     const paths = this.found.repos.map(r => r.path).filter(p => !this.found.off.has(p));
     if (!paths.length) return;
     this.found = null;
     this.act(cx, "repos", "add", ...paths);
+  }
+  addTyped(cx) {
+    const path = this.path.value().trim();
+    if (path) this.choose(cx, path);
   }
   /** Brings in a palette, from a file or from what was copied. */
   chooseColors(cx) {
@@ -574,18 +621,31 @@ export class Setup {
           ),
       this.found
         ? this.several(t)
-        : h_flex()
-            .gap(10)
-            .items_center()
-            .child(
-              button("repo-add", list.length ? "Add another" : "Choose a folder", list.length || !s ? "quiet" : "main", t, (_e, cx) => this.choose(cx), {
-                mark: "folder-plus",
-                busy: this.busy === "repos" || Boolean(this.finding),
-              }),
-            )
-            .when(s && !list.length, el =>
-              el.child(div().flex_1().min_w(0).text_size(TEXT.body).text_color(t.dim).child("A repository, or a workspace that holds several")),
-            ),
+        : this.typing
+          ? h_flex()
+              .gap(8)
+              .items_center()
+              .child(field("repo-path", this.path, this.pathing, t).flex_1())
+              .child(button("repo-typed", "Add", "main", t, (_e, cx) => this.addTyped(cx), { busy: Boolean(this.finding) }))
+              .child(
+                button("repo-pick", "Cancel", "quiet", t, () => {
+                  this.typing = false;
+                  this.error = null;
+                }),
+              )
+          : h_flex()
+              .gap(10)
+              .items_center()
+              .child(
+                button("repo-add", list.length ? "Add another" : "Choose a folder", list.length || !s ? "quiet" : "main", t, (_e, cx) => this.choose(cx), {
+                  mark: "folder-plus",
+                  busy: this.busy === "repos" || Boolean(this.finding),
+                }),
+              )
+              .when(s && !list.length, el =>
+                el.child(div().flex_1().min_w(0).text_size(TEXT.body).text_color(t.dim).child("A repository, or a workspace that holds several")),
+              )
+              .child(button("repo-type", "Type a path", "quiet", t, (_e, cx) => this.type(cx))),
     );
   }
 
@@ -840,7 +900,7 @@ export class Setup {
         .flex_wrap()
         .gap(6)
         .children(
-          trackersFor(s?.host, set).map(id =>
+          trackersFor(s?.repos?.length ? (s.host ?? "none") : s?.host, set).map(id =>
             this.pick(id, TRACKERS[id], null, INK.ticket, kind === id, t, (_e, cx) => this.act(cx, "tickets", "set", "tickets", JSON.stringify(id))),
           ),
         ),

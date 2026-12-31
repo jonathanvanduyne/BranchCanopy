@@ -84,6 +84,10 @@ export const kept = {
   errors: part("errors", ["data.js"]),
   /** What is signed in and set up, as setup.py prints it */
   setup: part("setup", ["setup.js", "viewer.js"]),
+  /** True when you didn't want to sign in to the code host */
+  skipped: part("skipped", ["data.js"]),
+  /** { space, at }: where the AI tool was started, until it shows */
+  starting: part("starting", ["jobs.js"]),
   /** Palettes that you gave a name */
   palettes: part("palettes", ["setup.js"]),
   /** How wide the window is, in pixels of the screen, for dragging the lines between the islands */

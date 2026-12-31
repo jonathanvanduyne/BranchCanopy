@@ -43,7 +43,8 @@ import {
   wordsOf,
   zoomed,
 } from "./data.js";
-import { Errors, mistakes } from "./errors.js";
+import { Errors, howMany } from "./errors.js";
+import { trouble } from "./mistakes.js";
 import { kept } from "./kept.js";
 import { endOf } from "./order.js";
 import { legible } from "./palette.js";
@@ -490,6 +491,21 @@ export class Status {
       );
   }
 
+  /** Why the pull requests aren't there, with what helps. */
+  unread(error, t) {
+    const why = trouble(error);
+    return ["again", "wait"].includes(why?.fix)
+      ? this.empty("no-pr", PR, why.fix === "wait" ? "GitHub was asked too often" : "Can't reach the code host", "Look again", () => lookAgain(), t)
+      : this.empty(
+          "no-pr",
+          PR,
+          why?.fix === "sign-in" ? "You aren't signed in" : "Couldn't read pull requests",
+          why?.fix === "sign-in" ? "Sign in" : "Check the sign-in",
+          () => openSetup(why?.fix === "sign-in" ? "host" : undefined),
+          t,
+        );
+  }
+
   /** Has it no commit yet that its base doesn't have? Then there is nothing to open a pull request with. */
   bare(w) {
     const now = kept.git.get();
@@ -746,7 +762,7 @@ export class Status {
     if (!sel)
       return root
         .child(div().p(14).text_size(TEXT.body).text_color(t.muted).child(nothingYet("The ticket and pull request show here once you open a worktree")))
-        .when(mistakes().length > 0, el => el.child(div().id("canopy-errors").flex_1().min_h(0).overflow_y_scrollbar().children(this.errors.list(t))));
+        .when(howMany() > 0, el => el.child(div().id("canopy-errors").flex_1().min_h(0).overflow_y_scrollbar().children(this.errors.list(t))));
     const tab = this.tab;
     const unplaced = tracker() === "azure" && !kept.config.get()?.azure?.project && hostName(sel.repo) !== HOSTS.azure;
     const looking = Boolean(jira?.asking) || kept.looking.get() === true;
@@ -829,7 +845,7 @@ export class Status {
               : !lookedAt(sel.repo)
                 ? this.empty("no-pr", PR, "Loading…", "", null, t)
                 : data.failed?.includes(sel.repo)
-                  ? this.empty("no-pr", PR, "Couldn't read pull requests", "Check the sign-in", openSetup, t)
+                  ? this.unread(data.error, t)
                   : over
                     ? this.empty("over-pr", PR, endOf(over)[1], `See it on ${hostName(sel.repo)}`, (_e, cx) => openUrl(cx, over.url), t)
                     : at
@@ -863,7 +879,7 @@ export class Status {
           .child(pick("details", "Details", 0, t.dim))
           .child(pick("todo", "To do", rows.length, todoColor(rows, t)))
           .child(pick("talk", this.width < 520 ? "Comments" : "Unresolved comments", open.length, INK.talk))
-          .child(pick("errors", "Errors", mistakes().length, t.negative))
+          .child(pick("errors", "Errors", howMany(), t.negative))
           .child(div().flex_1())
           .child(
             press(
