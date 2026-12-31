@@ -118,13 +118,18 @@ export class New {
       cx.timer.after(100, () => this.paste.focus());
       const words = unsent("new");
       if (words) {
-        this.paste.set_value(words);
+        this.fill(words);
         this.read(cx);
       }
       cx.timer.every(500, () => this.keep()); // Herdr can close it too
     }
     this.based?.load(this.repo, cx);
     this.mine?.load(this.repo, cx);
+  }
+  /** Puts a text there. It is known from then on, so that a Tab after it is seen as one: see `tabbed`. */
+  fill(text) {
+    this.typed = text;
+    this.paste.set_value(text);
   }
   /** Was that the Tab key? A text of several lines would keep it, and nobody could go on to the branch's name without a mouse. */
   tabbed() {
@@ -135,8 +140,7 @@ export class New {
     while (at < before.length && before[at] === now[at]) at++;
     const more = now.slice(at, at + now.length - before.length);
     if (!/^(\t| {2,})$/.test(more) || now.slice(at + more.length) !== before.slice(at)) return false;
-    this.typed = before;
-    this.paste.set_value(before);
+    this.fill(before);
     this.name.focus();
     return true;
   }
@@ -144,7 +148,7 @@ export class New {
   pick(ticket, cx) {
     this.picked = { text: ticketUrl(ticket.key), found: ticket };
     this.edited = false;
-    this.paste.set_value(this.picked.text);
+    this.fill(this.picked.text);
     this.read(cx);
   }
 

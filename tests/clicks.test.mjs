@@ -150,6 +150,9 @@ test("Create can be pressed while your words are still being read, and Tab goes 
     assert.equal(n.tabbed(), tab, text);
   }
   assert.equal(went, 1);
+  n.pick({ key: "moon/zoo#42", title: "Penguins", branch: "42-penguins" }, cx);
+  n.paste.set_value(`${n.paste.value()}\t`);
+  assert.ok(n.tabbed(), "also right after a ticket was picked");
   state.exec = null;
 });
 test("a new worktree can be made once it has a name, and only one at a time", () => {
