@@ -123,6 +123,9 @@ export class Background {
           this.placed = true;
           leaveHome();
         }
+        const repos = data.repos.map(r => r.path).join("\n");
+        if (this.repos !== undefined && repos !== this.repos) this.remoteNow = true; // one was added: look for its pull requests now
+        this.repos = repos;
         if (
           branches &&
           branches !==

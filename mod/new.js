@@ -5,7 +5,25 @@ import { InputState, TextareaState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props } from "herdr";
 import { button, closeX } from "./button.js";
 import { Based } from "./based.js";
-import { agentName, argv, argvWith, busy, icon, job, press, prefers, prs, reviews, startJob, ticketName, ticketUrl, ticketWord, tracker } from "./data.js";
+import {
+  agentName,
+  argv,
+  argvWith,
+  busy,
+  icon,
+  job,
+  keepUnsent,
+  press,
+  prefers,
+  prs,
+  reviews,
+  startJob,
+  ticketName,
+  ticketUrl,
+  ticketWord,
+  tracker,
+  unsent,
+} from "./data.js";
 import { area, field, labeled } from "./field.js";
 import { ask, progress } from "./jobs.js";
 import { atRest } from "./keys.js";
@@ -84,7 +102,15 @@ export class New {
     if (checking()) return;
     this.handle.focus();
     cx.timer.every(150, cx => this.follow(cx));
-    if (!this.branch) cx.timer.after(100, () => this.paste.focus());
+    if (!this.branch) {
+      cx.timer.after(100, () => this.paste.focus());
+      const words = unsent("new");
+      if (words) {
+        this.paste.set_value(words);
+        this.read(cx);
+      }
+      cx.timer.every(500, () => this.keep()); // Herdr can close it too
+    }
     this.based?.load(this.repo, cx);
     this.mine?.load(this.repo, cx);
   }
@@ -102,6 +128,11 @@ export class New {
       return this.mine ? "Pick a ticket to begin. The branch gets its name from it." : "Say what you want to do to begin. The first line names the branch.";
     const { chosen } = this.based;
     return `You get a branch and a folder of its own${prefers("push_new") ? ", and the branch is pushed" : ". The branch stays on this computer until you publish it"}${chosen ? `. Its pull request goes to ${chosen}` : ""}. Then ${agentName()} reads ${tracker() === "none" ? "the code" : "the ticket"} and proposes a plan. No code changes before you agree.`;
+  }
+
+  /** Remembers what you typed, for when you come back. */
+  keep() {
+    if (!this.branch && !this.done) keepUnsent("new", this.paste.value().trim());
   }
 
   /** Looks the pasted ticket up, and names the branch after it unless you already did. */
@@ -195,6 +226,8 @@ export class New {
     const now = job();
     if (now?.id !== this.job) {
       this.job = null;
+      this.done = true;
+      if (!this.branch) keepUnsent("new", null);
       this.close();
     } else if (now.state === "failed") {
       this.job = null;
@@ -204,6 +237,7 @@ export class New {
     }
   }
   close() {
+    this.keep();
     closeOverlay(props().overlay);
   }
 

@@ -13,7 +13,8 @@ export const kept = {
   config: part("config", ["data.js"]),
   /** { repos }: the worktrees of every repository, as status.py's `local` prints them */
   local: part("local", ["background.js"]),
-  /** { prs, reviews, error, … }: pull requests and what waits for your review, as status.py's `remote` prints them, put together by look.js */
+  /** { prs, reviews, repos, error, … }: pull requests and what waits for your review, as status.py's `remote` prints them, put together by look.js. `repos`:
+   *  the ones that were asked about */
   remote: part("remote", ["background.js"]),
   /** { ticket's key: the ticket, with `at`, when it was read } */
   tickets: part("tickets", ["background.js"]),
@@ -67,6 +68,10 @@ export const kept = {
   open: part("open", ["data.js"]),
   /** { file: { text, base } }, edits that aren't saved */
   drafts: part("drafts", ["data.js"]),
+  /** { path, at }: the file that somebody asked to save, while the viewer has it open */
+  saveAsk: part("saveAsk", ["data.js"]),
+  /** { what it is for: … }, what you wrote in a dialog or as a commit message and didn't use yet: see `unsent` in data.js */
+  unsent: part("unsent", ["data.js"]),
   /** Which tab of the explorer is open */
   tab: part("tab", ["explorer.js"]),
   /** Whether the changes are shown as a tree of folders */
