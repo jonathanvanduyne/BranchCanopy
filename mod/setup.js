@@ -160,7 +160,7 @@ export class Setup {
         if (mode === "prefer" && !this.queue.some(q => q[2] === args[0])) delete this.preferred[args[0]];
         await this.reread();
         if (state) this.take(state);
-        if (mode === "leave") lookAgain(); // Esc closes the dialog without `close`
+        if (["leave", "add", "drop"].includes(mode)) lookAgain(); // Esc closes the dialog without `close`
         if (mode === "open")
           notify({ title: "Continue in the terminal window", body: "BranchCanopy notices by itself when you are signed in.", timeout: 8000 });
       } catch (e) {
@@ -418,12 +418,13 @@ export class Setup {
       .child(
         button(
           `${id}-leave`,
-          "Sign out",
+          out.yes ?? "Sign out",
           "danger",
           t,
           (_e, cx) => {
             this.leaving = null;
-            this.act(cx, `leave ${out.what}`, "leave", out.what);
+            if (out.go) out.go(cx);
+            else this.act(cx, `leave ${out.what}`, "leave", out.what);
           },
           { size: "compact" },
         ),
@@ -530,30 +531,45 @@ export class Setup {
           .gap(4)
           .children(
             list.map(r =>
-              h_flex()
-                .id(`repo-${r.path}`)
-                .h(32)
-                .pl(10)
-                .pr(4)
-                .gap(8)
-                .items_center()
-                .rounded(ROUND.control)
-                .bg(t.background)
-                .text_size(TEXT.control)
-                .child(icon("folder", 14, r.error ? t.negative : setupColor(t)))
-                .child(div().flex_none().font_medium().child(r.name))
-                .child(
-                  div()
-                    .flex_1()
-                    .min_w(0)
-                    .truncate()
-                    .text_size(TEXT.small)
-                    .text_color(r.error ? t.negative : t.dim)
+              this.leaving === `repo ${r.path}`
+                ? this.confirm(
+                    `drop-${r.path}`,
+                    {
+                      note: `Take ${r.name} off the list? Its cards go away. Nothing on disk changes, and what is on hold comes back when you add it again.`,
+                      yes: "Take it off",
+                      go: cx => this.act(cx, "repos", "drop", r.path),
+                    },
+                    t,
+                  )
+                : h_flex()
+                    .id(`repo-${r.path}`)
+                    .h(32)
+                    .pl(10)
+                    .pr(4)
+                    .gap(8)
+                    .items_center()
+                    .rounded(ROUND.control)
+                    .bg(t.background)
+                    .text_size(TEXT.control)
+                    .child(icon("folder", 14, r.error ? t.negative : setupColor(t)))
+                    .child(div().flex_none().font_medium().child(r.name))
                     .child(
-                      r.error ?? (r.host ? `${HOSTS[r.host]}  ${r.slug}` : !s ? "" : "Its remote isn't on GitHub or Azure DevOps, so no pull requests show"),
+                      div()
+                        .flex_1()
+                        .min_w(0)
+                        .truncate()
+                        .text_size(TEXT.small)
+                        .text_color(r.error ? t.negative : t.dim)
+                        .child(
+                          r.error ??
+                            (r.host ? `${HOSTS[r.host]}  ${r.slug}` : !s ? "" : "Its remote isn't on GitHub or Azure DevOps, so no pull requests show"),
+                        ),
+                    )
+                    .child(
+                      closeX(`drop-${r.path}`, 22, "Take it off the list…", t, () => {
+                        this.leaving = `repo ${r.path}`;
+                      }),
                     ),
-                )
-                .child(closeX(`drop-${r.path}`, 22, "Take it off the list. Nothing on disk changes.", t, (_e, cx) => this.act(cx, "repos", "drop", r.path))),
             ),
           ),
       this.found

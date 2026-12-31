@@ -94,6 +94,7 @@ export class Explorer {
     );
     cx.timer.every(300, cx => {
       if (this.tab === "changes") this.source.look(cx);
+      this.source.keep();
     });
     listen(cx, {
       files: () => this.show("files"),
@@ -420,7 +421,9 @@ export class Explorer {
       })
       .text_color(t.foreground)
       .on_key_down((e, cx) => {
-        if (e.key === "escape" && this.source.picking && tab === "changes") this.source.pick(cx);
+        if (e.keystroke === "cmd-s" || e.keystroke === "ctrl-s") {
+          if (this.source.unsaved.length) this.source.save(cx);
+        } else if (e.key === "escape" && this.source.picking && tab === "changes") this.source.pick(cx);
         else if (!shortcut(e)) return;
         cx.stop_propagation();
       })

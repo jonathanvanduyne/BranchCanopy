@@ -165,7 +165,9 @@ Whatever you discard can come back: see *Looking back*. BranchCanopy never force
 
 ### Code
 
-Click into a file and type. `⌘S` or `Ctrl+S` saves, and the `×` beside its name, or `Ctrl+W`, closes it. Edits you didn't save are still there when you open it again. If the AI changed the same file meanwhile, you choose which version to keep.
+Click into a file and type. `⌘S` or `Ctrl+S` saves, and the `×` beside its name, or `Ctrl+W`, closes it. Edits you didn't save are still there when you open it again. If the AI changed the same file meanwhile, `Compare` shows the difference, and you choose which version to keep. Source Control tells you which files aren't saved: git doesn't see those edits.
+
+What you write isn't lost either: the text of a pull request, a commit message and what you typed for a new worktree are there again when you come back.
 
 `Diff` shows what you changed, and `History` every commit that touched the file. Put the cursor on a line to see who last changed it, and why.
 
@@ -218,7 +220,7 @@ Choose `Write a sticky note` in the menu on a card, and the drawer comes down. P
 
 ### Worktrees from tickets
 
-`+ New Worktree` takes a link, a key or number, or the ticket's text. The branch starts from the latest default branch and is named like `ABC-123-three-telling-words`, or `123-three-telling-words` for an issue. Under *Starts from* you can choose another branch, for a release or for work that builds on work: its pull request goes there too, and *Update* merges that one in. Once that branch is merged and deleted, the default branch takes its place.
+`+ New Worktree` takes a link, a key or number, or the ticket's text. Without a ticket, what you write shows where the ticket would be, and becomes the title of the pull request. A ticket that has a worktree already leads there. The branch starts from the latest default branch and is named like `ABC-123-three-telling-words`, or `123-three-telling-words` for an issue. Under *Starts from* you can choose another branch, for a release or for work that builds on work: its pull request goes there too, and *Update* merges that one in. Once that branch is merged and deleted, the default branch takes its place.
 
 A ticket belongs to a worktree by its branch name: the key for Jira, the number at the start for GitHub Issues and Azure DevOps.
 

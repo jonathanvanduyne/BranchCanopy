@@ -131,6 +131,14 @@ export const recolor = w => kept.colors.set({ ...kept.colors.get(), [w.path]: ne
 export function forgetColor(path) {
   const { [path]: _free, ...rest } = kept.colors.get() ?? {};
   kept.colors.set(rest);
+  for (const what of ["pr", "commit"]) keepUnsent(`${what} ${path}`, null);
+  keepWords(path, null);
+}
+/** What you wrote that a worktree is for, when it was made without a ticket. */
+export const wordsOf = w => kept.words.get()?.[w?.path] ?? null;
+export function keepWords(path, words) {
+  const { [path]: before, ...rest } = kept.words.get() ?? {};
+  if (words || before) kept.words.set(words ? { ...rest, [path]: words } : rest);
 }
 /** Gives every new worktree the least used color, and keeps it. */
 export function assignColors(all) {
@@ -157,6 +165,11 @@ export async function keepTheme(settings) {
 }
 
 export const prs = () => kept.remote.get()?.prs ?? [];
+/** Was its code host asked about pull requests yet? Before that, having none says nothing. */
+export const lookedAt = repo => {
+  const at = kept.remote.get();
+  return Boolean(at) && (at.repos?.includes(repo) ?? true);
+};
 /** The pull request that a worktree's commit is of, while it is on no branch: { number, title, url, branch, author, mine, state }. */
 export const headOf = w => (w && !w.branch && kept.remote.get()?.heads?.find(h => h.repo === w.repo && h.commit === w.head)) || null;
 export const prOf = w => (w && prs().find(p => p.repo === w.repo && (w.branch ? p.branch === w.branch : p.number === headOf(w)?.number))) || null;
@@ -238,8 +251,12 @@ export function tidyAside() {
   const all = kept.aside.get(),
     repos = kept.local.get()?.repos ?? [];
   if (!all || repos.some(r => r.error)) return;
-  const left = pruned(all, worktrees());
-  if (Object.keys(left).length !== Object.keys(all).length) kept.aside.set(left);
+  const left = pruned(
+    all,
+    worktrees(),
+    repos.map(r => r.path),
+  );
+  if (JSON.stringify(left) !== JSON.stringify(all)) kept.aside.set(left);
 }
 /** Since when its chat is finished and waits for your next message, or null. */
 export const turnOf = w => kept.turns.get()?.[w?.path] ?? null;
@@ -445,6 +462,37 @@ export const drafts = () => kept.drafts.get() ?? {};
 export function keepDraft(full, draft) {
   const { [full]: before, ...rest } = drafts();
   if (draft ? before?.text !== draft.text || before.base !== draft.base : before) kept.drafts.set(draft ? { ...rest, [full]: draft } : rest);
+}
+
+/** The files of a worktree with edits that aren't saved, as paths in it. */
+export const unsavedIn = root =>
+  Object.keys(drafts())
+    .filter(full => full.startsWith(`${root}/`))
+    .map(full => full.slice(root.length + 1));
+/** Saves them, from anywhere. The viewer does it for the file it shows, since it knows what was typed last. Throws when a file is no longer what the edits
+ * started from: then the viewer asks which one to keep. */
+export async function saveUnsaved(root, paths = unsavedIn(root)) {
+  const shown = opened(root);
+  for (const path of paths) {
+    const full = `${root}/${path}`,
+      draft = drafts()[full];
+    if (shown?.path === path && shown.mode === "file") kept.saveAsk.set({ path: full, at: Date.now() });
+    else if (draft)
+      try {
+        await writeTextFile(full, draft.text, draft.base);
+        keepDraft(full, null);
+      } catch {
+        openFile(root, path);
+        throw new Error(`${path.split("/").pop()} changed on disk while you were editing it. Choose which one to keep.`);
+      }
+  }
+}
+
+/** What you wrote and didn't use yet, for `what`: "pr <path>", "new" or "commit <path>". It outlives its dialog and a restart. Null forgets it. */
+export const unsent = what => kept.unsent.get()?.[what] ?? null;
+export function keepUnsent(what, words) {
+  const { [what]: before, ...rest } = kept.unsent.get() ?? {};
+  if (JSON.stringify(before ?? null) !== JSON.stringify(words || null)) kept.unsent.set(words ? { ...rest, [what]: words } : rest);
 }
 
 export const zoomed = size => ({ w: size.width / (settings().zoom || 1), h: size.height / (settings().zoom || 1) });
