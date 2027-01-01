@@ -3,6 +3,7 @@
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { layout, panes, readTextFile, settings, spaces, terminalRows } from "herdr";
+import { find } from "./arrange.js";
 import { Board } from "./board.js";
 import { Chat } from "./chat.js";
 import { wear } from "./colors.js";
@@ -11,6 +12,7 @@ import { Explorer } from "./explorer.js";
 import { drawing, kept } from "./kept.js";
 import { quietly } from "./keys.js";
 import { dress } from "./palette.js";
+import { ancestors } from "./parse.js";
 import { Status } from "./status.js";
 import { colors, firstLineOf, highlightJob, highlightStep, langOf, renderLine } from "./syntax.js";
 import { theme } from "./theme.js";
@@ -19,7 +21,6 @@ import { Viewer } from "./viewer.js";
 const PARTS = { summary: [Status], plan: [Board], files: [Explorer, Viewer], chat: [Chat] };
 const LINES = 64, // of a file, and of the chat: more than a window is high
   HEAD = 42; // above the chat's terminal
-const find = (node, id) => (node?.id === id ? node : (node?.children ?? []).reduce((found, child) => found ?? find(child, id), null));
 
 /** What the terminal says that shows in the chat. Without its colors: Herdr doesn't tell them. */
 function said() {
@@ -48,12 +49,18 @@ export class Copy extends View {
       sleep: async () => {},
       timer: { every() {}, after() {} },
     };
-    this.parts = PARTS[id].map(Part => {
-      const part = new Part();
-      part.init?.(null, still);
-      if (part.repo) part.repo.data = kept.git.get(); // the one that looks is the island's own
-      return part;
-    });
+    try {
+      this.parts = quietly(() =>
+        PARTS[id].map(Part => {
+          const part = new Part();
+          part.init?.(null, still);
+          if (part.repo) part.repo.data = kept.git.get(); // the one that looks is the island's own
+          return part;
+        }),
+      );
+    } catch {
+      return; // the card stays empty, and can be moved like the others
+    }
     if (id === "chat") this.said = said();
     if (id === "files") cx.spawn(cx => this.read(cx));
   }
@@ -63,10 +70,10 @@ export class Copy extends View {
       open = root && opened(root),
       [explorer] = this.parts;
     if (!root) return;
-    explorer.source.look(cx);
-    explorer.folders = new Set((open?.path ?? "").split("/").slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join("/"))); // prettier-ignore
+    if (kept.tab.get() === "changes") explorer.source.look(cx);
+    explorer.folders = new Set(ancestors(open?.path ?? ""));
     explorer.reload(cx).then(() => cx.notify());
-    if (!open || open.mode === "diff") return;
+    if (!open) return;
     try {
       const full = `${root}/${open.path}`,
         text = drafts()[full]?.text ?? (await readTextFile(full)) ?? "",
@@ -129,6 +136,14 @@ export class Copy extends View {
     );
   }
   render(cx) {
+    if (!this.parts) return div();
+    try {
+      return this.draw(cx);
+    } catch {
+      return div();
+    }
+  }
+  draw(cx) {
     return drawing(() =>
       quietly(() => {
         wear(kept.config.get());

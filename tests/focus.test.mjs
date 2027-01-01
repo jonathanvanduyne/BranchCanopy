@@ -127,13 +127,18 @@ test("dragged too small to use, an island goes when you let go, and not if you t
     on = { ...cx, stop_propagation() {} },
     at = x => ({ position: { x, y: 0 }, pressed_button: "left" }),
     before = arrangement(),
-    leaving = () => state.shared.get("canopy.leaving") ?? [];
+    leaving = () => state.shared.get("canopy.leaving")?.ids ?? [];
   const share = arr => arr.columns[1].size.weight / (arr.columns[0].size.weight + arr.columns[1].size.weight);
   drag.start(at(0), on);
   for (const x of [300, 480, 700]) drag.move(at(x), on);
   assert.deepEqual([drag.on, leaving()], [true, ["files"]]);
   state.props = { part: "explorer" };
-  assert.match(new Explorer().render.call(Object.assign(new Explorer(), { draw: () => div() }), cx).html(), /Let go to put Files away/);
+  assert.match(
+    Object.assign(new Explorer(), { draw: () => div() })
+      .render(cx)
+      .html(),
+    /Let go to put Files away/,
+  );
   drag.move(at(100), on);
   assert.deepEqual(leaving(), []);
   drag.end(on);
@@ -231,7 +236,7 @@ test("things move over the islands only when they may move at all", async () => 
   assert.deepEqual(state.overlays.map(o => [o.kind, o.props.mode]), [["window", "glide"]]); // prettier-ignore
   startDrag("chat", { x: 5, y: 5 });
   openArranger();
-  assert.deepEqual(state.overlays.slice(1).map(o => [o.kind, o.props.mode]), [["window", "drag"], ["window", "edit"]]); // prettier-ignore
+  assert.deepEqual(state.overlays.slice(1).map(o => [o.kind, o.props.mode]), [["window", "drag"], ["dialog", "edit"]]); // prettier-ignore
   state.shared.delete("canopy.wide");
   state.overlays = [];
   startDrag("chat", { x: 5, y: 5 });
@@ -466,7 +471,12 @@ test("the handle opens once the mouse rests on it, and two quick drags are no do
   await herdr();
   assert.match(html(), /Undo the last change/);
   const got = {},
-    el = { on_mouse_down: (_b, fn) => ((got.down = fn), el), when: () => el },
+    el = {
+      on_mouse_down: (_b, fn) => ((got.down = fn), el),
+      on_window_mouse_up: (_b, fn) => ((got.up = fn), el),
+      on_window_mouse_move: fn => ((got.move = fn), el),
+      when: (yes, fn) => (yes ? fn(el) : el),
+    },
     press = click_count => got.down({ click_count, position: { x: 1, y: 1 } }, { ...cx, stop_propagation() {} });
   state.overlays = [];
   holds(self.grip, "summary", el);
@@ -476,4 +486,48 @@ test("the handle opens once the mouse rests on it, and two quick drags are no do
   self.grip.dragged = 0;
   press(2);
   assert.equal(state.overlays[0].props.mode, "edit");
+  assert.ok(state.overlays[0].modal, "a click beside it doesn't close it");
+  state.overlays = [];
+  press(1);
+  holds(self.grip, "summary", el);
+  got.move({ position: { x: 90, y: 90 }, pressed_button: "left" }, cx);
+  assert.equal(state.overlays[0].props.mode, "drag");
+  got.up();
+  assert.ok(state.shared.get("canopy.released") >= state.overlays[0].props.at, "the cards hear that you let go");
+});
+test("what a line says goes with it, also when it never hears that it was let go", async () => {
+  const { grip } = await import("../mod/grip.js"),
+    { theme } = await import("../mod/theme.js"),
+    html = () => grip({}, "files", theme()).html();
+  start();
+  const on = { ...cx, stop_propagation() {} },
+    drag = new Drag([{ col: 1 }]);
+  drag.start({ position: { x: 0, y: 0 } }, on);
+  drag.move({ position: { x: 700, y: 0 }, pressed_button: "left" }, on);
+  assert.match(html(), /Let go to put Files away/);
+  nextLayout();
+  await herdr();
+  assert.doesNotMatch(html(), /Let go/);
+});
+test("undo passes over what came to nothing, and never hides what only waited for room", async () => {
+  start({ wide: 740 });
+  await wide();
+  turn({ col: 0, row: 1 });
+  await herdr();
+  assert.equal(now(), "chat / summary | (files)");
+  await wide(1440);
+  undo();
+  await herdr();
+  assert.equal(await wide(), "summary / chat | files");
+  state.shared.set("canopy.steps", [arrangement(), arrangement()]);
+  undo();
+  await herdr();
+  assert.ok(untouched() && !undoable());
+});
+test("while a worktree is being made, nothing moves and there is nothing to undo", async () => {
+  start();
+  state.shared.set("canopy.job", { state: "running" });
+  for (const does of [() => putAway(["summary"]), () => turn({ col: 1 }), nextLayout]) does();
+  await herdr();
+  assert.deepEqual([now(), undoable()], ["summary / chat | files", false]);
 });

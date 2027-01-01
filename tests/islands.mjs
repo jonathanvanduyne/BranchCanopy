@@ -16,6 +16,7 @@ export function begin(layout = own(), hidden = []) {
   loaded = JSON.stringify(layout);
   state.files = { [FILE]: loaded };
   state.ran = [];
+  state.asked = []; // all that was asked of Herdr since
   state.overlays = [];
   clicks = new Map(hidden.map(id => [id, { hidden: true }]));
   show();
@@ -36,7 +37,10 @@ function show() {
 export async function herdr() {
   await new Promise(done => setTimeout(done));
   const click = (id, what) => clicks.set(id, { ...clicks.get(id), ...what });
-  for (const [command, { id, stack, child, ...size }] of state.ran.splice(0)) {
+  const ran = state.ran.splice(0);
+  state.asked.push(...ran);
+  for (const [command, { id, stack, child, ...size }] of ran) {
+    if (!command.startsWith("layout.")) continue;
     if (!find(JSON.parse(loaded), id ?? stack)) throw Error(`There is no ${id ?? stack} for ${command}`);
     if (command === "layout.resize") click(id, { size });
     else if (command === "layout.select") click(stack, { active: child });

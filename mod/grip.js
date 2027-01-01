@@ -2,8 +2,8 @@
 // has the buttons to arrange all of them, to undo the last change, and to put the island away. And the names over a place that several islands share.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { props, run } from "herdr";
-import { ISLANDS } from "./arrange.js";
+import { layout, props, run } from "herdr";
+import { ISLANDS, nameOf } from "./arrange.js";
 import { iconButton } from "./button.js";
 import { badge } from "./chip.js";
 import { icon, press } from "./data.js";
@@ -16,15 +16,17 @@ import { theme } from "./theme.js";
 
 const FAR = 5, // so many pixels, and it isn't a click anymore
   TWICE = 700, // two drags right after each other are no double click
+  SOON = 1000, // until then the cards are there, and hear it themselves
   DWELL = 120, // the mouse stays for a moment before the handle opens: what is below it can be reached past it
   OPEN = 22;
 /** Makes `el` what an island is dragged by. `self` remembers where the button went down. `twice`: does a double click arrange all of them? */
 export function holds(self, id, el, twice = true) {
+  const since = () => Date.now() - (self.dragged ?? 0);
   return (
     el
       .on_mouse_down("left", (e, cx) => {
         cx.stop_propagation();
-        if (twice && e.click_count === 2 && Date.now() - (self.dragged ?? 0) > TWICE) {
+        if (twice && e.click_count === 2 && since() > TWICE) {
           self.held = null; // of the first of the two clicks
           return openArranger();
         }
@@ -32,9 +34,9 @@ export function holds(self, id, el, twice = true) {
         cx.notify();
       })
       // Let go before the cards are there, nobody else would hear of it.
-      .when(Boolean(self.held) || Date.now() - (self.dragged ?? 0) < 1000, el =>
+      .when(Boolean(self.held) || since() < SOON, el =>
         el.on_window_mouse_up("left", () => {
-          if (Date.now() - (self.dragged ?? 0) < 1000) kept.released.set(Date.now());
+          if (since() < SOON) kept.released.set(Date.now());
         }),
       )
       .when(self.held?.id === id, el =>
@@ -59,7 +61,8 @@ export function grip(self, id, t) {
   self.grip ??= {};
   const g = self.grip,
     over = g.over && !isQuiet(),
-    leaving = kept.leaving.get()?.includes(id) && !isQuiet(),
+    going = kept.leaving.get(),
+    leaving = going?.in === nameOf(layout()) && going.ids.includes(id) && !isQuiet(),
     alone = (arrangement()?.columns.flatMap(c => c.places) ?? []).length < 2,
     small = (name, mark, tip, fn) => iconButton(`${name}-${id}`, mark, tip, t, fn, { size: HEIGHT.chip, color: t.muted, over: t.hover });
   const whole = h_flex().absolute().top(0).left(0).right(0).items_start().justify_center();
@@ -111,7 +114,7 @@ export function grip(self, id, t) {
         }),
       )
       .children(over ? [small("arrange", "mods/canopy/islands.svg", "Arrange all islands", () => openArranger())] : [])
-      .children(over && undoable() ? [small("undo", "mods/canopy/undo.svg", "Undo the last change of the islands", () => undo())] : [])
+      .children(over && undoable() ? [small("undo", "mods/canopy/back.svg", "Undo the last change of the islands", () => undo())] : [])
       .child(
         holds(
           g,

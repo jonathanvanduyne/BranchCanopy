@@ -9,6 +9,7 @@ import { TINT } from "./colors.js";
 import { CHANGE, agentName, current, frameColor, icon, isHome, mono, openFile, ownerOf, press } from "./data.js";
 import { grip } from "./grip.js";
 import { bring, putAway } from "./islands.js";
+import { isQuiet } from "./keys.js";
 import { kept } from "./kept.js";
 import { inset, mark } from "./map-view.js";
 import { nothing } from "./notice.js";
@@ -407,7 +408,7 @@ export class Board {
   render() {
     const t = theme(),
       tree = layout();
-    if (!boardOf(tree)) return div(); // hidden: nothing has to be worked out
+    if (!boardOf(tree) && !isQuiet()) return div(); // hidden: nothing has to be worked out
     const at = current(),
       w = at && !isHome(at) ? at : null,
       plan = planOf(w),

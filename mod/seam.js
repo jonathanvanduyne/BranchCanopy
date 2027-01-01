@@ -33,12 +33,14 @@ export class Drag {
     this.zoom = zoom();
     this.at = e.position;
     this.last = "";
+    if (kept.leaving.get()) kept.leaving.set(null);
     this.from = r
       ? this.lines.flatMap(line => {
           const from = lineAt(now, line, r.w, r.h);
           return from ? [{ from, down: line.row !== undefined }] : [];
         })
       : null;
+    this.first = JSON.stringify((this.from ?? []).flatMap(line => dragged(line.from, 0)));
     cx.notify();
   }
   move(e, cx) {
@@ -51,7 +53,7 @@ export class Drag {
       away = this.from.map(line => squeezed(line.from, by(line))).find(Boolean) ?? null;
     if (String(away) !== String(this.away)) {
       this.away = away;
-      kept.leaving.set(away ?? []); // the island says it itself: see grip.js
+      kept.leaving.set(away && { in: this.name, ids: away }); // the island says it itself: see grip.js
     }
     const sizes = this.from.flatMap(line => dragged(line.from, by(line))),
       now = JSON.stringify(sizes);
@@ -64,11 +66,11 @@ export class Drag {
     if (!this.from) return;
     const { away, before } = this;
     this.from = this.away = null;
-    if (away) kept.leaving.set([]);
+    if (away) kept.leaving.set(null);
     if (nameOf(layout()) !== this.name) return cx.notify();
     if (away)
       putAway(away, before); // with the sizes from before you began, so that it can be used when it comes back
-    else if (this.last) step(before);
+    else if (this.last && this.last !== this.first) step(before);
     cx.notify();
   }
   /** Makes an element what is dragged. */

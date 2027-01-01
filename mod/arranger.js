@@ -10,7 +10,7 @@
 import { div } from "gpui-kit";
 import { InputState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, focused, pickFiles, pickFolder, props, readTextFile, run, writeTextFile } from "herdr";
-import { ISLANDS, RAIL, TABS, barOf, hiding, nearest, nudged, placesFor, rectsOf, removed, sound, visible, whereIs } from "./arrange.js";
+import { ISLANDS, RAIL, TABS, alike, barOf, hiding, nearest, nudged, placesFor, rectsOf, removed, sound, visible, whereIs } from "./arrange.js";
 import { button, closeX, iconButton } from "./button.js";
 import { TINT } from "./colors.js";
 import { Copy } from "./copies.js";
@@ -31,11 +31,13 @@ import {
   possible,
   remember,
   room,
+  same,
   save,
   showing,
   step,
   topOf,
   unused,
+  want,
   withIsland,
   withoutIsland,
   zoom,
@@ -56,7 +58,9 @@ const LIFT = 0.88, // how large the one on the mouse is, of its place
   DOCK = 112, // what the view to arrange in has below the cards
   TILE = { w: 74, h: 42 }; // a layout as a picture
 const ENDING = ".canopy-layout.json";
-const copy = arr => JSON.parse(JSON.stringify(arr));
+
+/** Where a point of the window is among the islands, in the frame `f`. */
+const within = (f, x, y) => ({ x: (x - f.left) / f.scale, y: (y - f.top) / f.scale });
 
 export class Arranger {
   init(_props, cx) {
@@ -71,7 +75,11 @@ export class Arranger {
     this.typed = this.mode === "glide" ? null : focused()?.terminal; // who had the keyboard gets it back
     if (this.mode !== "glide") holdKeys(this, cx);
     if (checking()) return;
-    this.copies = Object.fromEntries(Object.keys(ISLANDS).map(id => [id, cx.new(Copy, { id })]));
+    this.copies = Object.fromEntries(
+      Object.keys(ISLANDS)
+        .filter(id => this.mode === "edit" || p.id === id || [this.now, p.to].some(a => a && whereIs(a, id)))
+        .map(id => [id, cx.new(Copy, { id })]),
+    );
     if (this.mode === "drag") {
       this.lift(p.id, p.grab.x, p.grab.y);
       for (const ms of [60, 200, 500])
@@ -92,7 +100,8 @@ export class Arranger {
   }
   close() {
     closeOverlay(props().overlay);
-    if (this.typed) run("pane.focus", { terminal: this.typed });
+    // Not if you went to another worktree in the meantime: that would take you back.
+    if (this.typed && focused()?.terminal === this.typed) run("pane.focus", { terminal: this.typed });
   }
 
   /** The cards go to their last places, and this goes away once the real islands are there. `to`: what `keep` said, or without `n` what there is already. */
@@ -123,8 +132,7 @@ export class Arranger {
   /** Lets go of everything, and keeps the arrangement that shows. */
   finish(cx) {
     if (this.landing) return;
-    const same = JSON.stringify(sound(this.now)) === JSON.stringify(sound(this.was));
-    if (same) return this.land({ arr: arrangement() }, cx);
+    if (same(this.now, this.mode === "edit" ? hiding(this.was) : this.was)) return this.cancel(cx);
     step(this.was);
     this.land(keep(this.now), cx);
   }
@@ -134,8 +142,8 @@ export class Arranger {
   }
 
   /** The room that the islands have, in this window's own pixels, and how much smaller it is drawn in the view to arrange in. */
-  frame(arr = this.now) {
-    const r = room(arr) ?? { x: 10, w: 1420, h: 820 },
+  frame() {
+    const r = room(this.now) ?? { x: 10, w: 1420, h: 820 },
       top = topOf(),
       scale = this.spread ? (r.h - DOCK) / r.h : 1;
     return { ...r, top, scale, left: r.x + (r.w * (1 - scale)) / 2 };
@@ -146,11 +154,11 @@ export class Arranger {
   /** Takes an island up. From here on, `base` is how they lay then: every place where it could go is worked out from that. */
   lift(id, x, y) {
     const f = this.frame(),
-      at = { x: (x - f.left) / f.scale, y: (y - f.top) / f.scale },
-      own = visible(this.now, id) && rectsOf(this.now, f.w, f.h).find(r => r.p.islands.includes(id));
+      at = within(f, x, y);
     this.base = this.now;
     this.f = f;
     this.places = placesFor(this.base, id, f.w, f.h);
+    const own = visible(this.base, id) && this.places[0];
     this.shares = placesFor(this.base, id, f.w, f.h, true);
     this.held = {
       id,
@@ -166,7 +174,7 @@ export class Arranger {
   aim() {
     const { id, x, y, from, to } = this.held,
       f = this.f,
-      at = { x: (x - f.left) / f.scale, y: (y - f.top) / f.scale },
+      at = within(f, x, y),
       counts = Math.max(0, 1 - Math.hypot(at.x - from.x, at.y - from.y) / LOOSE),
       bar = this.mode === "drag" && barOf(this.base);
     this.off = this.mode === "edit" ? at.y > f.h + SPACE.page / f.scale : bar === "left" ? at.x < -SPACE.normal : bar === "right" && at.x > f.w + SPACE.normal;
@@ -192,17 +200,21 @@ export class Arranger {
   /** The mouse goes down on a card: once it moves, the card is on it. */
   takes(id, e, cx) {
     cx.stop_propagation();
+    this.handle.focus();
     this.press = { id, x: e.position.x / zoom(), y: e.position.y / zoom() };
     cx.notify();
   }
   drop(cx) {
     if (!this.held) return;
     const { id } = this.held,
-      { base } = this;
+      { base } = this,
+      at = whereIs(base, id);
     this.held = null;
-    if (this.off) this.now = whereIs(base, id) && !whereIs(base, id).p.hidden ? withoutIsland(base, id) : base; // so that it knows its place
-    if (this.mode === "drag") this.finish(cx);
-    else if (this.now !== base) {
+    if (this.off) this.now = at && !at.p.hidden ? withoutIsland(base, id) : base; // so that it knows its place
+    if (this.mode === "drag") {
+      if (at?.p.hidden && !this.off) want(id);
+      this.finish(cx);
+    } else if (this.now !== base) {
       this.steps.push(base);
       if (this.off) this.picked = null;
     }
@@ -231,6 +243,10 @@ export class Arranger {
       if (key === "escape") this.unname();
       else if (key === "enter") this.keepName();
       else return;
+    } else if (key === "escape" && this.held && this.spread) {
+      this.now = this.base;
+      this.held = this.press = null;
+      this.off = false;
     } else if (key === "escape") this.cancel(cx);
     else if (this.mode !== "edit" || this.held) return;
     else if (/^(?:cmd|ctrl)-z$/.test(e.keystroke ?? "")) this.undo();
@@ -255,7 +271,7 @@ export class Arranger {
     this.picked = whereIs(this.now, id) ? id : null;
   }
   front(id) {
-    const to = copy(this.now);
+    const to = hiding(this.now);
     whereIs(to, id).p.shown = id;
     this.now = to;
     this.picked = id;
@@ -307,11 +323,11 @@ export class Arranger {
   // --- drawing ---------------------------------------------------------------------------------
 
   glides(el) {
-    return this.still ? el : ["left", "top", "width", "height"].reduce((el, what) => el.spring(what, GLIDE), el);
+    return this.still ? el : ["left", "top", "width", "height"].reduce((el, what) => el.spring(what, GLIDE), el.transition("opacity", FADES));
   }
   /** An island as a card. `r`: where it is, `back`: behind another one in the same place. */
   card(id, r, { held = false, gone = false, back = false }, t) {
-    const edit = this.mode === "edit" && this.spread,
+    const edit = this.spread,
       free = edit && !held && !gone && !back,
       on = free && this.picked === id;
     const el = div()
@@ -329,10 +345,11 @@ export class Arranger {
       .opacity(gone || back ? 0 : 1)
       .when(held, el => el.shadow_lg())
       .children(this.copies ? [div().absolute().left(-2).top(-2).w(Math.max(1, r.w)).h(Math.max(1, r.h)).child(this.copies[id])] : []); // prettier-ignore
-    if (back || gone) return this.glides(this.still ? el : el.transition("opacity", FADES));
+    if (back || gone) return this.glides(el);
     // Over what is on it: nothing of that can be clicked, and in the view to arrange in the name is what counts.
     const cover = h_flex()
       .id(`cover-${id}`)
+      .on_mouse_down("right", (_e, cx) => cx.stop_propagation())
       .absolute()
       .inset_0()
       .items_center()
@@ -348,14 +365,14 @@ export class Arranger {
           )
           .child(this.label(id, held || on, t)),
       );
-    return this.glides(this.still ? el : el.transition("opacity", FADES))
+    return this.glides(el)
       .child(
         free
           ? (this.press ? cover : cover.tooltip(ABOUT[id].words)).cursor_grab().on_mouse_down("left", (e, cx) => {
               this.picked = id;
               this.takes(id, e, cx);
             })
-          : cover,
+          : cover.on_mouse_down("left", (_e, cx) => cx.stop_propagation()),
       )
       .children(
         free
@@ -419,7 +436,7 @@ export class Arranger {
   }
   /** The names over a place that several share. In the view to arrange in, a click brings one to the front, and each can be dragged out. */
   names(r, at, t) {
-    const edit = this.mode === "edit" && this.spread;
+    const edit = this.spread;
     return h_flex()
       .id(`names-${r.p.islands.join("-")}`)
       .absolute()
@@ -577,7 +594,7 @@ export class Arranger {
           remember(this.gone.one, this.gone.at);
           this.gone = null;
         },
-        [middle(icon("mods/canopy/undo.svg", ICON.normal, quiet))],
+        [middle(icon("mods/canopy/back.svg", ICON.normal, quiet))],
         "Bring back",
       );
     const stamps = all.map(stamp);
@@ -638,7 +655,7 @@ export class Arranger {
           .gap(SPACE.normal)
           .items_center()
           .child(
-            iconButton("arrange-undo", "mods/canopy/undo.svg", this.steps.length ? "Undo" : "Nothing to undo yet", t, () => this.undo(), {
+            iconButton("arrange-undo", "mods/canopy/back.svg", this.steps.length ? "Undo" : "Nothing to undo yet", t, () => this.undo(), {
               size: HEIGHT.control,
               color: this.steps.length ? t.foreground : t.dim,
               over: t.hover,
@@ -650,11 +667,15 @@ export class Arranger {
   }
   /** What can be done now. */
   get words() {
-    if (this.off) return `Let go to put ${ABOUT[this.held.id].name} away`;
+    if (this.off) {
+      const at = whereIs(this.base, this.held.id),
+        goes = at && !at.p.hidden && this.now !== this.base; // the last one stays
+      return goes ? `Let go to put ${ABOUT[this.held.id].name} away` : "Let go to leave it as it was";
+    }
     if (this.held) {
       if (this.shift) return "Let go to share this place";
       const share = this.shares.length ? "Hold Shift to share a place" : null,
-        none = this.places.length < 2 ? "There is no room for it anywhere else in this window" : null;
+        none = this.places.every(p => alike(p.arr, this.base)) ? "There is no room for it anywhere else in this window" : null;
       return [none ?? share, "Escape leaves it where it was"].filter(Boolean).join("   ·   ");
     }
     return this.picked
@@ -704,6 +725,7 @@ export class Arranger {
       .when(this.leaving && !this.still, el => el.transition("opacity", FADES))
       .on_mouse_down("left", (_e, cx) => {
         this.picked = null;
+        if (this.mode !== "glide") this.handle.focus();
         cx.stop_propagation();
         cx.notify();
       })
@@ -742,7 +764,7 @@ export class Arranger {
       // First, so that Tab goes from here to the buttons.
       .children(this.mode === "glide" ? [] : before(this))
       .children(this.cards(f, t))
-      .children(this.mode === "edit" && this.spread ? [this.hint(f, t), this.dock(f, t)] : this.held ? [this.hint(f, t)] : []);
+      .children(this.spread ? [this.hint(f, t), this.dock(f, t)] : this.held ? [this.hint(f, t)] : []);
     if (this.mode === "glide") return root;
     return root
       .on_key_down((e, cx) => this.key(e, cx))

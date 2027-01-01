@@ -1,4 +1,5 @@
 // How the Source Control tab looks, from top to bottom: the branch with its next step, the message and Commit, then what changed. What it does is in source.js.
+import { isQuiet } from "./keys.js";
 import { div } from "gpui-kit";
 import { Popover, Textarea, h_flex, v_flex } from "gpui-base";
 
@@ -90,6 +91,7 @@ const small = (id, mark, tip, t, fn, color = t.muted) =>
 
 /** A menu in plain sections: [title, [{id, text, about, danger, fn}]]. Entries that make no sense right now are left out, and so are empty sections. */
 function menu(self, id, trigger, sections, t) {
+  if (isQuiet()) return trigger;
   const show = (open, cx) => {
     self.menu = open ? id : null;
     cx.notify();

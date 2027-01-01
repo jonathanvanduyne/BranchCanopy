@@ -1,29 +1,48 @@
 // The keyboard and screen readers. In a dialog, Tab goes from one button to the next, and Enter or Space presses it.
 // Outside dialogs nothing is on Tab's way: there it belongs to the terminal and the editor.
 import { div } from "gpui-kit";
+import { Input, InputState, Textarea, TextareaState } from "gpui-base";
 import { checking, props } from "herdr";
 import { TINT } from "./colors.js";
 
 let quiet = false;
 export const isQuiet = () => quiet;
-const REACTS = ["tooltip", "hover", "active", "on_hover", "on_click", "on_mouse_down", "on_mouse_up", "on_window_mouse_move", "on_window_mouse_up", "cursor_pointer", "cursor_grab", "tab_index"]; // prettier-ignore
+// What an element does when it is used. `tab_index` and `track_focus` put it on Tab's way.
+const REACTS = ["tooltip", "hover", "on_hover", "on_click", "on_item_click", "on_mouse_down", "on_mouse_up", "on_window_mouse_move", "on_window_mouse_up", "on_key_down", "cursor_pointer", "cursor_grab", "cursor_text", "tab_index", "track_focus"]; // prettier-ignore
 function stay() {
   return this;
 }
-/** Draws something that only looks like it: nothing in it answers the mouse, and none of its buttons is on Tab's way. Herdr has nothing that keeps the mouse from
- * what lies below an element. */
+/** A field that holds its text, and nothing else: whatever is asked of it, it does nothing. */
+const held = ({ value = "", placeholder = "" } = {}) => {
+  const own = { value: () => value, set_value: v => void (value = v), placeholder };
+  return new Proxy(own, { get: (_, name) => (name in own ? own[name] : () => null) });
+};
+const shown = state =>
+  div()
+    .truncate()
+    .child(state.value() || state.placeholder || "");
+/** Makes or draws something that only looks like it: nothing in it answers the mouse or the keyboard, and its fields can't be written in. Herdr has nothing that
+ * keeps them from what lies below an element. If one of them can't be taken out of use, it throws: then there is no picture, rather than one that works. */
 export function quietly(draw) {
-  const all = Object.getPrototypeOf(div()),
-    were = REACTS.filter(name => typeof all?.[name] === "function").map(name => [name, Object.getOwnPropertyDescriptor(all, name)]);
-  quiet = true;
+  const all = Object.getPrototypeOf(div());
+  const swaps = [
+    ...REACTS.filter(name => typeof all[name] === "function").map(name => [all, name, stay]),
+    ...[InputState, TextareaState].map(kind => [kind, "new", held]),
+    ...[Input, Textarea].map(kind => [kind, "new", shown]),
+  ].map(([on, name, now]) => [on, name, now, Object.getOwnPropertyDescriptor(on, name)]);
+  const before = quiet;
   try {
-    for (const [name] of were) Object.defineProperty(all, name, { value: stay, configurable: true, writable: true });
+    quiet = true;
+    for (const [on, name, value] of swaps) {
+      Object.defineProperty(on, name, { value, configurable: true, writable: true });
+      if (on[name] !== value) throw Error(`${name} still works`);
+    }
     return draw();
   } finally {
-    quiet = false;
-    for (const [name, was] of were) {
-      if (was) Object.defineProperty(all, name, was);
-      else delete all[name];
+    quiet = before;
+    for (const [on, name, , was] of swaps.reverse()) {
+      if (was) Object.defineProperty(on, name, was);
+      else delete on[name];
     }
   }
 }

@@ -16,7 +16,8 @@ export const GAP = 10, // between two islands, and around all of them
   TABS = 30, // the row of names over a place that several share
   RAIL = 44;
 
-const find = (node, id) => (node?.id === id ? node : (node?.children ?? []).reduce((found, child) => found ?? find(child, id), null));
+/** A node of the tree. */
+export const find = (node, id) => (node?.id === id ? node : (node?.children ?? []).reduce((found, child) => found ?? find(child, id), null));
 const copy = value => JSON.parse(JSON.stringify(value)),
   sum = (list, of) => list.reduce((n, x) => n + of(x), 0),
   clamp = (n, low, high) => Math.max(low, Math.min(n, Math.max(low, high)));
@@ -57,9 +58,9 @@ export function sound(arr, may = Object.keys(ISLANDS)) {
   const kept = columns.filter(c => c.places.length);
   return kept.length ? { columns: kept, away: Object.keys(ISLANDS).filter(id => !seen.has(id)) } : null;
 }
+const looks = arr => JSON.stringify(arr.columns.map(c => c.places.map(p => p.islands)));
 /** Do two of them look the same, apart from sizes? */
-export const alike = (a, b) =>
-  JSON.stringify(a.columns.map(c => c.places.map(p => p.islands))) === JSON.stringify(b.columns.map(c => c.places.map(p => p.islands)));
+export const alike = (a, b) => looks(a) === looks(b);
 
 const placesOf = arr => arr.columns.flatMap((c, col) => c.places.map((p, row) => ({ c, p, col, row })));
 /** Where an island is: { c, p, col, row }, or undefined while it is put away. */
@@ -206,6 +207,8 @@ export function moved(arr, id, to, wide, high) {
 /** Every place where an island can go: [{ arr, x, y, w, h }], the arrangement with it there and its rectangle in that. The first one is where it is now. Only those
  * in which nobody gets too small. `share`: the places of the others instead, to share one of them. */
 export function placesFor(arr, id, wide, high, share = false) {
+  // One that is hidden for now can have its own place back.
+  if (whereIs(arr, id)?.p.hidden) arr = hiding(arr, p => p.hidden && !p.islands.includes(id));
   const from = whereIs(arr, id),
     there = a => rectsOf(a, wide, high).find(r => r.p.islands.includes(id));
   const ways = share
@@ -215,8 +218,8 @@ export function placesFor(arr, id, wide, high, share = false) {
         ...arr.columns.flatMap((c, col) => Array.from({ length: c.places.length + 1 }, (_, row) => ({ kind: "row", col, row }))),
       ];
   const seen = new Set();
-  return [...(from && !from.p.hidden && !share ? [arr] : []), ...ways.map(to => moved(arr, id, to, wide, high))].flatMap(a => {
-    const key = JSON.stringify(a.columns.map(c => c.places.map(p => p.islands)));
+  return [...(from && !share ? [arr] : []), ...ways.map(to => moved(arr, id, to, wide, high))].flatMap(a => {
+    const key = looks(a);
     if (seen.has(key) || (a !== arr && !fits(a, wide, high))) return [];
     seen.add(key);
     const { x, y, w, h, c } = there(a);

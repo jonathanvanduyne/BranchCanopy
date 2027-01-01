@@ -149,17 +149,16 @@ export function keep(arr) {
   write(to, n);
   return { n, arr: to };
 }
-/** The cards, all over the window. Herdr calls that a window of its own: it doesn't darken what is below, as a dialog would, and leaves the keyboard where it is unless
- * the cards take it. One with the same key takes the place of the one before: two quick changes don't lie over each other. */
+/** The cards, all over the window, also when that changes its size. For a movement Herdr calls it a window of its own: that doesn't darken what is below. One with the
+ * same key takes the place of the one before, so two quick changes don't lie over each other. The view to arrange in is a dialog, because only to that the keyboard
+ * comes back after the command palette or another window, instead of to the chat below. */
 const overlay = props =>
   openOverlay({
     mod: "canopy",
-    kind: "window",
-    key: "canopy-cards",
+    ...(props.mode === "edit" ? { kind: "dialog", modal: true } : { kind: "window", key: "canopy-cards", at: { x: 0, y: 0 } }),
     frame: "none",
-    at: { x: 0, y: 0 },
-    width: Math.round(kept.wide.get() / zoom()),
-    height: Math.round(room(arrangement()).h + topOf() + GAP),
+    width: 1,
+    height: 1,
     props: { part: "arranger", ...props },
   });
 /** Goes to another arrangement: the islands glide there, as cards, while Herdr moves the real ones behind them. `still`: at once. */
@@ -169,16 +168,35 @@ export function rearrange(to, still = false) {
   const { n, arr } = keep(to);
   if (!still && moves() && room(now)) overlay({ mode: "glide", from: now, to: arr, n });
 }
+/** Are they the same to look at, with their sizes and what is hidden? */
+export const same = (a, b) => {
+  const all = arr => JSON.stringify([sound(arr), arr.columns.map(c => c.places.map(p => Boolean(p.hidden)))]);
+  return all(a) === all(b);
+};
+/** In a narrow window, this one stays and others make room: see `crowd`. */
+export const want = id => kept.wanted.set(id);
 const STEPS = 20;
 /** Keeps how it was, before you change it: `undo` goes back there. */
-export const step = (was = arrangement()) => was && kept.steps.set([...(kept.steps.get() ?? []), was].slice(-STEPS));
+export function step(was) {
+  const waits = kept.crowd.get() ?? [], // what only waits for a wider window isn't hidden by you
+    arr = hiding(was, p => p.hidden && !p.islands.some(id => waits.includes(id)));
+  kept.steps.set([...(kept.steps.get() ?? []), arr].slice(-STEPS));
+}
+/** Goes to another arrangement because you want it so: that can be undone. */
+function change(to, from = arrangement()) {
+  if (busy()) return;
+  step(from);
+  rearrange(to);
+}
 export const undoable = () => Boolean(kept.steps.get()?.length);
 /** Takes the last change back, whatever it was: a move, a size, one that you put away. */
 export function undo() {
-  const steps = kept.steps.get() ?? [];
-  if (!steps.length || busy()) return;
+  const now = arrangement();
+  if (!now || busy()) return;
+  let steps = kept.steps.get() ?? [];
+  while (steps.length && same(steps.at(-1), now)) steps = steps.slice(0, -1); // it came to nothing
   kept.steps.set(steps.slice(0, -1));
-  rearrange(steps.at(-1));
+  if (steps.length) rearrange(steps.at(-1));
 }
 /** One island less. */
 export function withoutIsland(arr, id) {
@@ -192,22 +210,21 @@ export const withIsland = (arr, id) => added(arr, id, ...size({ ...arr, away: ar
 export function putAway(ids, from = arrangement()) {
   if (!from) return;
   const to = ids.reduce(withoutIsland, from);
-  if (alike(to, from)) return;
-  step(from);
-  rearrange(to);
+  if (!alike(to, from)) change(to, from);
 }
 /** Shows an island, wherever it is: put away, behind another one, or hidden by the focus. `instead`: one that is hidden for it, if it has a place of its own. */
 export function bring(id, instead = null) {
   const now = arrangement();
   if (!now || visible(now, id)) return;
   kept.wanted.set(id);
-  if (!whereIs(now, id)) step(now);
-  const to = whereIs(now, id) ? hiding(now, p => p.hidden) : withIsland(now, id),
+  const there = whereIs(now, id),
+    to = there ? hiding(now, p => p.hidden) : withIsland(now, id),
     { p } = whereIs(to, id),
     other = instead && whereIs(to, instead)?.p;
   Object.assign(p, { hidden: false, shown: id });
   if (other?.islands.length === 1) other.hidden = true;
-  rearrange(to);
+  if (there) rearrange(to);
+  else change(to);
 }
 /** Hides places for a while, and shows others: `keeps` says for each whether it is there. */
 export function fold(keeps, still = false) {
@@ -226,9 +243,7 @@ export function mend() {
 /** The two at a line, the other way around. */
 export function turn(line) {
   const now = arrangement();
-  if (!now) return;
-  step(now);
-  rearrange(turned(now, line));
+  if (now) change(turned(now, line));
 }
 /** An island is dragged by its top: from here on the cards show where it would go. `grab`: where the mouse is, in the window. */
 export function startDrag(id, grab) {
@@ -295,7 +310,6 @@ export function nextLayout() {
     all = layouts().flatMap(s => (possible(s.arr) ? [{ name: s.name, arr: possible(s.arr) }] : []));
   if (!now) return;
   const { name, arr } = all[(showing(all, now) + 1) % all.length];
-  kept.chosen.set(name);
-  step(now);
-  rearrange(arr);
+  chose(name);
+  change(arr);
 }

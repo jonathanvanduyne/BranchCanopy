@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
-import { arrangementOf, treeWith } from "../mod/arrange.js";
+import { arrangementOf, treeWith, visible } from "../mod/arrange.js";
 import { begin, from, herdr, lies, own, untouched } from "./islands.mjs";
 const { Arranger } = await import("../mod/arranger.js"),
   { READY, arrangement, keep, save, saved, undo, undoable } = await import("../mod/islands.js");
@@ -20,7 +20,11 @@ function opened(props, config = {}, { wide = 1440, high = 820, lay } = {}) {
     todo = [],
     clock = { ...cx, stop_propagation() {}, notify() {}, spawn: fn => fn(clock), timer: { every() {}, after: (ms, fn) => todo.push([ms, fn]) } };
   let gone = false;
-  view.close = () => (gone = true);
+  const close = view.close.bind(view);
+  view.close = () => {
+    close();
+    gone = true;
+  };
   view.init(null, clock);
   const step = () => todo.shift()?.[1](clock);
   step();
@@ -127,13 +131,13 @@ test("there is no place for it where the others would get too small, and it says
   let o = opened({ mode: "drag", id: "summary", grab: { x: 290, y: 70 } }, {}, { wide: 820 });
   o.move(800, 400);
   assert.match(o.now(), /^chat \| (summary \/ files|files \/ summary)$/, "three columns don't fit");
-  o = opened({ mode: "drag", id: "files", grab: { x: 290, y: 70 } }, {}, { wide: 820, high: 250, lay: "chat | files" });
+  o = opened({ mode: "drag", id: "files", grab: { x: 290, y: 70 } }, {}, { wide: 760, high: 250, lay: "chat | files" });
   o.move(200, 150);
-  assert.match(o.html(), /There is no room for it anywhere else|Hold Shift/);
+  assert.match(o.html(), /There is no room for it anywhere else/);
 });
 test("an island comes out of the bar, and goes onto it", async () => {
   let o = opened({ mode: "drag", id: "files", grab: { x: 1420, y: 100 } }, {}, { lay: "summary / chat" });
-  assert.match(o.html(), /Let go to put Files away/);
+  assert.match(o.html(), /Let go to leave it as it was/);
   o.move(1200, 400);
   assert.equal(o.now(), "summary / chat | files");
   o.move(1200, 400, null);
@@ -142,6 +146,7 @@ test("an island comes out of the bar, and goes onto it", async () => {
   o = opened({ mode: "drag", id: "summary", grab: { x: 700, y: 70 } }, {}, { lay: "summary / chat" });
   o.move(1425, 300);
   assert.equal(o.now(), "chat");
+  assert.match(o.html(), /Let go to put Summary away/);
   o.move(1425, 300, null);
   await o.wait();
   assert.equal(shows(), "chat");
@@ -216,9 +221,7 @@ test("adding, putting away, saving and going back are a click each", async () =>
   assert.deepEqual([o.gone, shows(), undoable()], [true, "summary / chat | files", false]);
 });
 test("of two that share a place you take the one that you see, and a name brings the other one to the front", () => {
-  const o = opened({ mode: "edit" }, {}, { lay: "chat | files*+summary" }),
-    order = [...o.html().matchAll(/(?:Files|Summary)(?=<)/g)];
-  assert.ok(order.length);
+  const o = opened({ mode: "edit" }, {}, { lay: "chat | files*+summary" });
   state.clicks = new Map();
   o.view.render(cx);
   assert.ok(state.clicks.has("card-away-files") && !state.clicks.has("card-away-summary"), "nothing of the one behind can be used");
@@ -242,17 +245,10 @@ test("dragged below the cards, an island is put away", () => {
   assert.equal(o.now(), "summary / chat | files", "and comes back to its place");
 });
 test("Tab goes from the view to its buttons: what keeps the keyboard there comes before the first and after the last", () => {
-  const o = opened({ mode: "edit" }),
-    ids = [],
-    root = o.view.render(cx);
-  const was = state.kit.div;
-  assert.ok(root.html().length && was);
-  const text = readFileSync(new URL("../mod/arranger.js", import.meta.url), "utf8");
-  for (const mark of ["before(this)", "this.cards(f, t)", "this.dock(f, t)", "behind(this)"]) ids.push(text.lastIndexOf(mark));
-  assert.deepEqual(
-    ids,
-    [...ids].sort((a, b) => a - b),
-  );
+  const ids = opened({ mode: "edit" }).view.render(cx).ids(),
+    at = id => ids.indexOf(id);
+  assert.ok(at("keys-before") >= 0 && at("keys-before") < at("card-away-files") && at("card-away-files") < at("island-files"));
+  assert.equal(ids.at(-1), "keys-behind");
 });
 test("the cards show what is in the islands", () => {
   const o = opened({ mode: "drag", id: "summary", grab: { x: 290, y: 70 } });
@@ -267,7 +263,9 @@ test("the cards show what is in the islands", () => {
 });
 test("without the plan board, no layout brings it", () => {
   const o = opened({ mode: "edit" }, { plan_board: false });
-  assert.ok(!o.html().includes("add-plan"));
+  state.clicks = new Map();
+  o.html();
+  assert.ok(state.clicks.has("island-files") && !state.clicks.has("island-plan"));
   o.key("2");
   assert.equal(o.now(), "chat");
 });
@@ -338,4 +336,102 @@ test("let go before the cards were there, it lands all the same", async () => {
   assert.equal(late.view.held, null);
   await late.wait();
   assert.equal(shows(), "chat | files / summary");
+});
+test("nothing on a card is alive: no click, no key, no field", async () => {
+  const { Copy } = await import("../mod/copies.js"),
+    { InputState } = state.base,
+    made = [],
+    make = InputState.new;
+  state.spaces = [{ id: "a", name: "a", folder: "/w/a", active: true, tabs: [] }];
+  state.exec = () => assert.fail("nothing is run");
+  InputState.new = (...given) => (made.push(given), make(...given));
+  try {
+    for (const id of ["files", "summary", "plan", "chat"]) {
+      opened({ mode: "edit" });
+      for (const [key, value] of Object.entries({
+        "canopy.tab": "files",
+        "canopy.config": { repos: ["/shop"] },
+        "canopy.local": { repos: [{ path: "/shop", name: "shop", default: "main", worktrees: [{ path: "/w/a", branch: "a", tickets: ["#1"], dirty: 1 }] }] },
+        "canopy.git": { root: "/w/a", repo: true, files: [{ path: "a.js", status: "M" }], all: [] },
+      }))
+        state.shared.set(key, value);
+      const before = new Map(state.shared),
+        view = new Copy();
+      view.init({ id }, { ...cx, spawn() {} });
+      made.length = 0;
+      state.clicks = new Map();
+      assert.ok(view.render(cx).html().length > 200, id);
+      assert.deepEqual([[...state.clicks.keys()], made], [[], []], id);
+      assert.deepEqual(state.shared, before, id);
+    }
+  } finally {
+    InputState.new = make;
+    state.exec = null;
+    state.spaces = [];
+  }
+  const again = state.base.InputState.new({ value: "x" });
+  assert.equal(again.value(), "x", "and everywhere else all is as it was");
+});
+test("Escape puts back the island on the mouse, and not what you did before", () => {
+  const o = opened({ mode: "edit" });
+  o.view.toggle("plan");
+  const lay = o.now();
+  o.view.lift("summary", 290, 90);
+  o.move(290, 700);
+  assert.notEqual(o.now(), lay);
+  o.key("escape");
+  assert.deepEqual([o.now(), o.view.held, o.view.landing], [lay, null, undefined]);
+  o.move(290, 700, null);
+  assert.equal(o.now(), lay);
+});
+test("one that waits for room, or that the focus hides, can be dragged out", async () => {
+  for (const [lay, wide] of [
+    ["summary / chat | (files)", 760],
+    ["chat | (files)", 1000],
+    ["(files*+summary) | chat", 1200],
+    ["chat | (files)", 420],
+  ]) {
+    // prettier-ignore
+    const o = opened({ mode: "drag", id: "files", grab: { x: wide - 20, y: 100 } }, {}, { lay, wide });
+    o.move(wide / 2, 400);
+    o.html();
+    assert.ok(visible(o.view.now, "files"), `${lay} at ${wide}: ${o.now()}`);
+    o.move(wide / 2, 400, null);
+    await o.wait();
+    assert.ok(visible(arrangement(), "files"), `${lay} at ${wide}: ${shows()}`);
+  }
+});
+test("the last island can't be put away, and it doesn't say so", () => {
+  const o = opened({ mode: "edit" }, {}, { lay: "chat" });
+  o.view.lift("chat", 500, 90);
+  o.move(500, 810);
+  assert.match(o.html(), /Let go to leave it as it was/);
+});
+test("the keyboard goes back to the chat, but doesn't take you back to another worktree", async () => {
+  for (const [later, want] of [
+    ["t1", 1],
+    ["t2", 0],
+  ]) {
+    // prettier-ignore
+    state.focused = { terminal: "t1" };
+    const o = opened({ mode: "drag", id: "summary", grab: { x: 290, y: 70 } });
+    state.focused = { terminal: later };
+    o.key("escape");
+    await o.wait();
+    assert.equal([...state.asked, ...state.ran].filter(([command]) => command === "pane.focus").length, want);
+    assert.equal(state.closed, "o1");
+    state.closed = null;
+  }
+  state.focused = null;
+});
+test("last, as it can't be taken back here: if something on a card can't be taken out of use, there is no picture", async () => {
+  const { quietly, isQuiet } = await import("../mod/keys.js"),
+    { Input } = state.base,
+    was = Object.getOwnPropertyDescriptor(Input, "new");
+  Object.defineProperty(Input, "new", { value: was.value, configurable: false, writable: false });
+  assert.throws(() => quietly(() => assert.fail("drawn")));
+  assert.equal(isQuiet(), false);
+  const o = opened({ mode: "drag", id: "summary", grab: { x: 290, y: 70 } });
+  o.move(1420, 500);
+  assert.equal(o.now(), "chat | files | summary", "and the card moves all the same");
 });

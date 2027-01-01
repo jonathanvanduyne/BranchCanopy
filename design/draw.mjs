@@ -107,51 +107,62 @@ const STYLE = {
   opacity: v => ({ opacity: v }),
   shadow_lg: () => ({ "box-shadow": "0 8px 24px #00000040" }),
 };
+/** What all elements have in common, as in Herdr: who replaces one of these replaces it for all of them. */
+const COMMON = Object.fromEntries(
+  ["tooltip", "hover", "on_hover", "on_click", "on_item_click", "on_mouse_down", "on_mouse_up", "on_window_mouse_move", "on_window_mouse_up", "on_key_down", "cursor_pointer", "cursor_grab", "cursor_text", "tab_index", "track_focus"] // prettier-ignore
+    .map(name => [
+      name,
+      function (...given) {
+        return this.does(name, ...given);
+      },
+    ]),
+);
 /** One element. What isn't in STYLE has no look of its own. */
 function element(style = {}, inside = "") {
   const kids = [];
   let tip = null,
     own = null;
-  const self = new Proxy(
-    {},
-    {
-      get(_, name) {
-        if (name === "then" || typeof name === "symbol") return undefined;
-        if (name === "html")
-          return () =>
-            `<div${tip ? ` title="${text(tip)}"` : ""} style="${text(
-              Object.entries(style)
-                .map(e => e.join(":"))
-                .join(";"),
-            )}">${inside}${kids.map(k => (k?.html ? k.html() : text(k))).join("")}</div>`;
-        if (name === "texts")
-          return (ground, ink = null, faded = false) => {
-            // every text in it, with its color and what it lies on: [{ text, ink, ground }]. What is faded can't be used right now
-            const own = style.background ? over(style.background, ground) : ground,
-              color = style.color ?? ink,
-              off = faded || style.opacity < 1;
-            return kids.flatMap(k =>
-              k?.texts ? k.texts(own, color, off) : off || !String(k).trim() ? [] : [{ text: String(k), ink: over(color, own), ground: own }],
-            );
-          };
-        return (...given) => {
-          if (name === "map") return given[0](self);
-          if (name === "when") return given[0] ? given[1](self) : self;
-          if (given.some(v => v === undefined || Number.isNaN(v))) throw new Error(`${name} was given ${given}`);
-          if (name === "id") own = given[0];
-          if (name === "on_click") state.clicks.set(own, given[0]);
-          if (name === "tooltip") tip = given[0];
-          if (name === "child" || name === "children" || name === "content" || name === "trigger")
-            for (const k of name === "children" ? given[0] : given) {
-              if (k === null || k === undefined) throw new Error(`${name} was given nothing`);
-              if (name !== "content" || state.unfolded) kids.push(k);
-            }
-          Object.assign(style, STYLE[name]?.(...given));
-          return self;
+  const self = new Proxy(Object.create(COMMON), {
+    get(_, called) {
+      if (Object.hasOwn(COMMON, called)) return COMMON[called];
+      if (called === "does") return (name, ...given) => self[`its_${name}`](...given);
+      const name = typeof called === "string" ? called.replace(/^its_/, "") : called;
+      if (name === "then" || typeof name === "symbol") return undefined;
+      if (name === "html")
+        return () =>
+          `<div${tip ? ` title="${text(tip)}"` : ""} style="${text(
+            Object.entries(style)
+              .map(e => e.join(":"))
+              .join(";"),
+          )}">${inside}${kids.map(k => (k?.html ? k.html() : text(k))).join("")}</div>`;
+      if (name === "ids") return () => [own, ...kids.flatMap(k => k?.ids?.() ?? [])].filter(Boolean); // of all that is in it, in Tab's order
+      if (name === "texts")
+        return (ground, ink = null, faded = false) => {
+          // every text in it, with its color and what it lies on: [{ text, ink, ground }]. What is faded can't be used right now
+          const own = style.background ? over(style.background, ground) : ground,
+            color = style.color ?? ink,
+            off = faded || style.opacity < 1;
+          return kids.flatMap(k =>
+            k?.texts ? k.texts(own, color, off) : off || !String(k).trim() ? [] : [{ text: String(k), ink: over(color, own), ground: own }],
+          );
         };
-      },
+      return (...given) => {
+        if (name === "map") return given[0](self);
+        if (name === "when") return given[0] ? given[1](self) : self;
+        if (given.some(v => v === undefined || Number.isNaN(v))) throw new Error(`${name} was given ${given}`);
+        if (name === "id") own = given[0];
+        if (name === "on_click") state.clicks.set(own, given[0]);
+        if (name === "tooltip") tip = given[0];
+        if (name === "child" || name === "children" || name === "content" || name === "trigger")
+          for (const k of name === "children" ? given[0] : given) {
+            if (k === null || k === undefined) throw new Error(`${name} was given nothing`);
+            if (name !== "content" || state.unfolded) kids.push(k);
+          }
+        Object.assign(style, STYLE[name]?.(...given));
+        return self;
+      };
     },
-  );
+  });
   return self;
 }
 function svg(file) {
@@ -224,11 +235,13 @@ state.herdr = {
   terminals: () => [],
   terminalRows: () => state.rows ?? null,
   fonts: () => ["Inter", "Hack"],
-  focused: none,
+  focused: () => state.focused ?? null,
   window: () => ({ platform: state.platform, active: true, buttons: false, fullscreen: state.fullscreen }),
   settings: () => ({ zoom: state.zoom }),
   appHome: () => "/app",
-  closeOverlay: none,
+  closeOverlay: id => {
+    state.closed = id;
+  },
   openOverlay: spec => {
     state.overlays.push(spec);
   },
