@@ -503,6 +503,10 @@ export async function saveUnsaved(root, paths = unsavedIn(root)) {
   for (const path of paths) {
     const full = `${root}/${path}`,
       draft = drafts()[full];
+    if (draft && (await readTextFile(full).catch(() => null)) !== draft.base) {
+      openFile(root, path);
+      throw Object.assign(new Error(`${path.split("/").pop()} also changed on disk. Choose which one to keep, at the top of the file.`), { yours: true });
+    }
     if (shown?.path === path && shown.mode === "file") kept.saveAsk.set({ path: full, at: Date.now() });
     else if (draft)
       try {

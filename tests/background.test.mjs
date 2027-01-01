@@ -285,3 +285,13 @@ test("your AI tool is told about the apps once one can start, and again when the
   await window.pass(20000);
   assert.equal(times("app.py teach"), 2);
 });
+test("a repository that is taken off the list takes its cards along right away", async () => {
+  const { pass } = await open();
+  await pass(600);
+  const before = times("status.py local");
+  answers["status.py local"] = { repos: [] };
+  kept.config.set({ ...kept.config.get(), repos: [] });
+  await pass(600);
+  assert.equal(times("status.py local"), before + 1);
+  assert.deepEqual(kept.local.get().repos, []);
+});

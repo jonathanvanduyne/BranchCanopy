@@ -87,5 +87,6 @@ test("what says Run runs, and what shows something only shows it", () => {
       .filter(c => c.go)
       .map(c => c.id);
   assert.deepEqual(go({}), ["stack", "tests"]);
+  assert.deepEqual(go({ stack: ["Starting", "warning"], starting: true }), ["tests"], "it isn't started twice");
   assert.deepEqual(go({ stack: ["Running", "positive"], tests: { state: "passed", passed: 1 } }), []);
 });

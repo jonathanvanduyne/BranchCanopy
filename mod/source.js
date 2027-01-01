@@ -102,9 +102,9 @@ export class Source {
       try {
         note = await fn(d.root, d);
       } catch (e) {
-        note = { text: String(e.message ?? e), full: e.full, help: e.fix, bad: true };
+        note = { text: String(e.message ?? e), full: e.full, help: e.fix, bad: true, yours: e.yours };
       }
-      if (note?.bad) report(`Couldn't ${what}`, note.full ?? note.text, { path: d.root, branch: d.branch });
+      if (note?.bad && !note.yours) report(`Couldn't ${what}`, note.full ?? note.text, { path: d.root, branch: d.branch });
       if (this.explorer.folder === folder) {
         this.doing = this.seen = null;
         if (note?.lost) this.remove(note.lost, cx, true);

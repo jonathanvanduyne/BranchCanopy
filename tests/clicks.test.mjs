@@ -122,6 +122,39 @@ test("the skills can be read again, and stay when that fails", async t => {
   assert.match(s.render(cx).html(), /No folder/);
   answer(found("kit:draw", "more"));
 });
+test("Create can be pressed while your words are still being read, and Tab goes on to the name", async t => {
+  const works = [];
+  t.mock.method(cx, "spawn", fn => works.push(fn(cx)));
+  const n = part({ part: "new", repo: "/shop" });
+  let answer;
+  state.exec = () => new Promise(done => (answer = done));
+  n.paste.set_value("Paint the igloo");
+  n.read({ ...cx, sleep: async () => null });
+  await new Promise(done => setTimeout(done, 1));
+  click(n, "new-create");
+  assert.equal(kept.job.get(), undefined, "its name isn't known yet");
+  answer({ code: 0, stdout: JSON.stringify({ key: null, title: "Paint the igloo", branch: "paint-igloo", error: null }), stderr: "" });
+  await Promise.all(works);
+  assert.equal(kept.job.get().branch, "paint-igloo");
+
+  let went = 0;
+  n.name.focus = () => went++;
+  n.typed = "Paint";
+  for (const [text, tab] of [
+    ["Paint t", false],
+    ["Paint t\t", true],
+    ["Paint t and more", false],
+  ]) {
+    // prettier-ignore
+    n.paste.set_value(text);
+    assert.equal(n.tabbed(), tab, text);
+  }
+  assert.equal(went, 1);
+  n.pick({ key: "moon/zoo#42", title: "Penguins", branch: "42-penguins" }, cx);
+  n.paste.set_value(`${n.paste.value()}\t`);
+  assert.ok(n.tabbed(), "also right after a ticket was picked");
+  state.exec = null;
+});
 test("a new worktree can be made once it has a name, and only one at a time", () => {
   const n = part({ part: "new", repo: "/shop" });
   assert.throws(() => click(n, "new-create"), /Nothing to click/);

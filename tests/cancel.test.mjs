@@ -33,8 +33,9 @@ function begin() {
 const answer = what => ({ code: 0, stdout: JSON.stringify(what), stderr: "" });
 
 test("the × is there while it is being made, and the dialog is back as it was", async () => {
+  let looked = 0;
   const n = begin(),
-    jobs = new Jobs(async () => {});
+    jobs = new Jobs(async () => looked++);
   n.create(cx);
   kept.job.set({ ...kept.job.get(), state: "running" });
   let end;
@@ -50,6 +51,7 @@ test("the × is there while it is being made, and the dialog is back as it was",
   end(answer({ cancelled: true, left: [] }));
   await making;
   assert.ok(!busy());
+  assert.equal(looked, 1, "a worktree that is gone again isn't on the list anymore");
   n.follow(cx);
   assert.equal(n.paste.value(), "Teach the owls");
   assert.match(n.render(cx).html(), /Create and push branch/);

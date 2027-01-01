@@ -657,6 +657,11 @@ export class Setup {
     );
   }
 
+  drop(cx) {
+    this.dropping = [...this.marked];
+    this.marked.clear();
+    this.act(cx, "repos", "drop", ...this.dropping);
+  }
   /** One question for all that are marked, however many. It takes the place of the buttons under the list, as high as they are: so no row moves away from
    * under the pointer. */
   takeOff(list, t) {
@@ -676,13 +681,7 @@ export class Setup {
           .child(`Take ${one ? some[0].name : `these ${some.length}`} off the list? Nothing on disk changes.`),
       )
       .child(button("drop-keep", "Cancel", "quiet", t, () => this.marked.clear()))
-      .child(
-        button("drop-leave", one ? "Take it off" : `Take ${some.length} off`, "danger", t, (_e, cx) => {
-          this.dropping = some.map(r => r.path);
-          this.marked.clear();
-          this.act(cx, "repos", "drop", ...this.dropping);
-        }),
-      );
+      .child(button("drop-leave", one ? "Take it off" : `Take ${some.length} off`, "danger", t, (_e, cx) => this.drop(cx)));
   }
 
   agent(s, t) {
@@ -1092,7 +1091,14 @@ export class Setup {
                       : "Changes show and save right away."),
                 ),
             )
-            .child(button("setup-done", "Done", "main", t, () => this.close())),
+            .child(
+              this.marked.size
+                ? button("setup-done", `Take ${this.marked.size === 1 ? "it" : this.marked.size} off, and done`, "main", t, (_e, cx) => {
+                    this.drop(cx);
+                    this.closing = true; // once that is saved
+                  })
+                : button("setup-done", "Done", "main", t, () => this.close(), { busy: Boolean(this.closing) }),
+            ),
         },
         t,
       ),

@@ -123,6 +123,22 @@ test("a space that is no worktree, like a terminal in your home folder, stays a 
   state.spaces = [];
   state.panes = [];
 });
+test("while the AI tool starts, its own tab says so, and takes no room from the others", () => {
+  given([]);
+  const chat = new Chat();
+  Object.assign(state, {
+    spaces: [{ id: "s1", active: true, folder: own.path, tabs: [{ id: "t1" }, { id: "t2", active: true }] }],
+    panes: [{ tab: "t1", terminal: "x1", cwd: own.path }],
+  });
+  state.shared.set("canopy.starting", { space: "s1", tab: "t1", at: Date.now() });
+  Object.assign(chat, { closing: new Set(), since: new Map(), known: new Set(["s1"]), width: 370 });
+  assert.match(texts(chat), /Starting Claude….*Terminal/s, "and not the one you went on to");
+  assert.doesNotMatch(texts(chat), /Skills/, "words give way to the tab where there is little room");
+  chat.width = 700;
+  assert.match(texts(chat), /Starting Claude….*Skills/s);
+  state.spaces = [];
+  state.panes = [];
+});
 test("each kind of file says what it does", () => {
   assert.match(what(".mcp.json"), /Starts other programs/);
   for (const path of [".claude/settings.json", "a/.codex/config.toml", ".gemini/settings.json", ".claude/hooks/x.sh"]) assert.match(what(path), /run commands/);

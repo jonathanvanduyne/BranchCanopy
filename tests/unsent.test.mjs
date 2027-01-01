@@ -105,6 +105,7 @@ test("Source Control says that a file isn't saved, instead of that everything is
   assert.deepEqual(unsavedIn(ROOT), ["src/a.js"]);
   assert.match(said(), /a\.js isn('|&#39;)t saved yet/);
   assert.doesNotMatch(said(), /Everything is committed/);
+  state.files[`${ROOT}/src/a.js`] = "one";
   click({ render: () => s.render(theme(), null) }, "source-save");
   await later();
   assert.equal(state.files[`${ROOT}/src/a.js`], "two");
@@ -113,6 +114,8 @@ test("Source Control says that a file isn't saved, instead of that everything is
   keepDraft(`${ROOT}/src/a.js`, { base: "two", text: "three" });
   await saveUnsaved(ROOT);
   assert.equal(kept.saveAsk.get().path, `${ROOT}/src/a.js`, "the viewer saves the file it shows");
+  state.files[`${ROOT}/src/a.js`] = "Claude was here";
+  await assert.rejects(saveUnsaved(ROOT), /also changed on disk/, "a press that can't do anything says why");
 });
 test("a diff says that it leaves out what isn't saved, and two versions can be compared", () => {
   begin();
@@ -121,6 +124,7 @@ test("a diff says that it leaves out what isn't saved, and two versions can be c
   const v = new Viewer();
   v.init(null, cx);
   assert.match(v.render().html(), /aren('|&#39;)t in this diff/);
+  assert.throws(() => click(v, "viewer-save"), /Nothing to click/);
   openFile(ROOT, "src/a.js");
   Object.assign(v, { full: `${ROOT}/src/a.js`, base: "one", locked: false, outside: { text: "one\nother" } });
   Object.defineProperty(v.editor, "text", { get: () => "one\nmine" });
@@ -177,6 +181,15 @@ test("repositories are taken off the list together, after one question, and noth
     ["/bar"],
   );
   click(s, "drop-/bar"); // and then it goes on
+  let shut = 0;
+  s.close = () => shut++;
+  assert.match(s.render(cx).html(), /Take it off, and done/, "Done says what becomes of the marked ones");
+  works.length = 0;
+  click(s, "setup-done");
+  assert.deepEqual([asked.at(-1), shut], [["drop", "/bar"], 0]);
+  done(null);
+  await Promise.all(works);
+  assert.equal(shut, 1);
 });
 
 test("a task whose worktree is being made isn't kept, also when its dialog is gone before that ends", async () => {

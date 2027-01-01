@@ -64,6 +64,14 @@ export class Background {
       this.asked = asked;
       this.remoteNow = this.jiraNow = true;
     }
+    // A repository was added or taken off in the settings: its cards come or go right away.
+    const listed = JSON.stringify(kept.config.get()?.repos ?? null);
+    if (this.listed !== undefined && listed !== this.listed) this.localNow = true;
+    this.listed = listed;
+    if (this.localNow && !this.reading) {
+      this.localNow = false;
+      this.local(cx);
+    }
     if (this.remoteNow) this.remote(cx);
     if (this.jiraNow) this.jira(cx, true);
   }

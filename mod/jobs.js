@@ -148,7 +148,10 @@ export class Jobs {
       if (moved && !over) this.say(step);
     }
     const made = await work;
-    if (made.cancelled) return this.cancelled(j, made.left);
+    if (made.cancelled) {
+      await this.reread(cx); // it may have been on the list for a moment: then the dialog would lead there
+      return this.cancelled(j, made.left);
+    }
     try {
       goesOn();
       await this.made(j, made, cx);
@@ -213,7 +216,7 @@ export class Jobs {
           own.map(p => p.terminal),
         ); // else chat.js would open another one beside it
       if (own.length && kept.git.get()?.folder === j.path) {
-        if (!there && !waits && !unsafe(w)) kept.starting.set({ space: space.id, at: Date.now() });
+        if (!there && !waits && !unsafe(w)) kept.starting.set({ space: space.id, tab: space.tabs[0].id, at: Date.now() });
         return;
       }
     }
@@ -338,7 +341,7 @@ export class Progress {
               .flex_1()
               .text_size(TEXT.title)
               .font_semibold()
-              .child(failed ? "That didn't work" : ({ create: "New worktree", remove: "Removing worktree" }[j?.kind] ?? "Opening worktree")),
+              .child(failed ? "That didn't work" : ({ create: "Planting your branch", remove: "Removing worktree" }[j?.kind] ?? "Opening worktree")),
           )
           .children([busy() && cancelX(24, t)].filter(Boolean)),
       )
