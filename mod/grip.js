@@ -9,10 +9,11 @@ import { badge } from "./chip.js";
 import { INK } from "./colors.js";
 import { icon, press } from "./data.js";
 import { waiting } from "./focus.js";
-import { ABOUT, arrangement, openArranger, putAway, startDrag } from "./islands.js";
+import { ABOUT, arrangement, openArranger, putAway, startDrag, zoom } from "./islands.js";
 import { HEIGHT, ICON, ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
 
+const WIDE = 76; // with its × beside it
 const FAR = 5; // so many pixels, and it isn't a click anymore
 /** Makes `el` what an island is dragged by. `self` remembers where the button went down. */
 export function holds(self, id, el) {
@@ -57,7 +58,7 @@ export function grip(self, id, t) {
         .id(`grip-${id}`)
         .flex_none()
         .h(over ? HEIGHT.chip + 2 : SPACE.wide)
-        .w(over ? 76 : 56)
+        .w(over ? WIDE : 56)
         .px(SPACE.tight)
         .items_center()
         .justify_center()
@@ -68,6 +69,14 @@ export function grip(self, id, t) {
           self.grip.over = now;
           cx.notify();
         })
+        // Nobody says that the mouse has left when something opened over it.
+        .when(over, el =>
+          el.on_window_mouse_move(({ local_position: at }, cx) => {
+            if (at.x >= 0 && at.y >= 0 && at.x <= WIDE * zoom() && at.y <= (HEIGHT.chip + 2) * zoom()) return;
+            self.grip.over = false;
+            cx.notify();
+          }),
+        )
         .children(over ? [div().w(HEIGHT.chip - 2)] : [])
         .child(
           holds(
