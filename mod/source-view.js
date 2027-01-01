@@ -22,6 +22,8 @@ import {
   rowOf,
 } from "./data.js";
 import { kept } from "./kept.js";
+import { aboutFile, drawMap, viewSwitch } from "./map-view.js";
+import { viewNow } from "./maps.js";
 import { legible } from "./palette.js";
 import { treeRows } from "./parse.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
@@ -30,6 +32,9 @@ import { openPr } from "./work.js";
 
 export const rowHigh = () => rowOf(25);
 const SHOWN = 300;
+
+/** One file fits together with nothing. */
+const hasMap = d => new Set([...(d.all ?? []), ...d.files].map(f => f.path)).size > 1;
 
 /** A file row by path: the name first, so a long folder is what gets cut. */
 export function pathRow(path, t, shown, color = t.foreground, id = `row-${path}`, folder = true) {
@@ -299,7 +304,7 @@ function header(self, d, w, pr, t) {
     [
       "View",
       [
-        { id: "view", text: tree ? "Show as a list" : "Show as folders", fn: () => kept.tree.set(!tree) },
+        (viewNow() === "files" || !hasMap(d)) && { id: "view", text: tree ? "Show as a list" : "Show as folders", fn: () => kept.tree.set(!tree) },
         w && { id: "past", text: "Looking back…", tip: "Every request to the chat and everything you discarded, to bring back", fn: () => openPast(w) },
       ],
     ],
@@ -1038,12 +1043,16 @@ export function drawSource(self, t, shown) {
   const w = current(),
     pr = prOf(w),
     mine = self.mine,
-    staged = d.files.filter(f => f.staged),
-    rest = d.files.filter(f => f.unstaged && !f.conflict),
+    paths = some => some.map(f => f.path),
+    several = hasMap(d),
+    mapped = several && viewNow() !== "files",
+    listed = mapped ? [] : d.files, // the map shows them itself
+    staged = listed.filter(f => f.staged),
+    rest = listed.filter(f => f.unstaged && !f.conflict),
     conflicts = d.files.filter(f => f.conflict);
-  const paths = some => some.map(f => f.path);
   /** Everything that its commits change. In a review it comes first and is open: that is what you are here for. */
-  const whole = () => files(self, "branch", pr ? "Changed in this pull request" : "Changed on this branch", d.all ?? [], t.foreground, t, shown, [], mine);
+  const whole = () =>
+    files(self, "branch", pr ? "Changed in this pull request" : "Changed on this branch", mapped ? [] : (d.all ?? []), t.foreground, t, shown, [], mine);
   const top = v_flex()
     .flex_1()
     .min_h(0)
@@ -1051,19 +1060,25 @@ export function drawSource(self, t, shown) {
     .children(notice(self, t))
     .children(unsaved(self, t));
   if (self.picking) return top.child(branches(self, d, t));
+  // To commit is one thing and to read is another: what is for the first isn't there in the map, and the switch stays where it is.
   return top
-    .child(
-      mine
-        ? compose(self, d, staged, t)
-        : div()
-            .flex_none()
-            .px(12)
-            .pt(10)
-            .pb(4)
-            .text_size(TEXT.body)
-            .line_height("17px")
-            .text_color(t.dim)
-            .child(`This is ${ownerOf(w)}'s branch. You can look and pull, but not commit or push from here.`),
+    .children(several ? [viewSwitch(t)] : [])
+    .children(
+      mapped
+        ? []
+        : [
+            mine
+              ? compose(self, d, staged, t)
+              : div()
+                  .flex_none()
+                  .px(12)
+                  .pt(10)
+                  .pb(4)
+                  .text_size(TEXT.body)
+                  .line_height("17px")
+                  .text_color(t.dim)
+                  .child(`This is ${ownerOf(w)}'s branch. You can look and pull, but not commit or push from here.`),
+          ],
     )
     .child(
       v_flex()
@@ -1073,7 +1088,7 @@ export function drawSource(self, t, shown) {
         .overflow_y_scrollbar()
         .pb(6)
         .when(Boolean(d.error), el => el.child(div().px(12).py(6).text_size(TEXT.body).text_color(t.negative).child(d.error)))
-        .when(!d.files.length && !d.error && !self.unsaved.length && (mine || d.merging), el =>
+        .when(!mapped && !d.files.length && !d.error && !self.unsaved.length && (mine || d.merging), el =>
           el.child(
             h_flex()
               .px(12)
@@ -1088,6 +1103,7 @@ export function drawSource(self, t, shown) {
         )
         .children(mine ? [] : whole())
         .children(files(self, "conflict", "Conflicts", conflicts, t.negative, t, shown))
+        .children(mapped ? drawMap(self, d.root, shown, t) : [])
         .children(
           files(
             self,
@@ -1121,5 +1137,6 @@ export function drawSource(self, t, shown) {
         .children(mine ? whole() : [])
         .children(stashes(self, t))
         .children(commits(self, d, t)),
-    );
+    )
+    .children(mapped ? aboutFile(d.root, shown, t) : []);
 }
