@@ -5,11 +5,15 @@
 // tests/kept.test.mjs holds the files to it.
 import { setShared, shared } from "herdr";
 
-let drawn = null; // what was read during the drawing that goes on
+let drawn = null, // what was read during the drawing that goes on
+  began = 0;
+const LONGEST = 100; // Herdr stops a drawing after 50 ms, and then nobody gets to clear `drawn`
+const going = () => drawn && (Date.now() - began < LONGEST || (drawn = null));
 /** Draws a part, and reads each thing once for it. Herdr copies all of it at every read, and one row of cards asks for the pull requests hundreds of times: with a
  * few repositories that took longer than the 50 ms it gives a drawing, and then the header stood still. */
 export function drawing(draw) {
   drawn = new Map();
+  began = Date.now();
   try {
     return draw();
   } finally {
@@ -17,13 +21,13 @@ export function drawing(draw) {
   }
 }
 function read(key) {
-  if (!drawn) return shared(key);
+  if (!going()) return shared(key);
   if (!drawn.has(key)) drawn.set(key, shared(key));
   return drawn.get(key);
 }
 /** What `make` gives, worked out once for the drawing that goes on. Outside of one it is made anew every time. */
 export function once(key, make) {
-  if (!drawn) return make();
+  if (!going()) return make();
   if (!drawn.has(key)) drawn.set(key, make());
   return drawn.get(key);
 }
@@ -111,6 +115,10 @@ export const kept = {
   saveAsk: part("saveAsk", ["data.js"]),
   /** { what it is for: … }, what you wrote in a dialog or as a commit message and didn't use yet: see `unsent` in data.js */
   unsent: part("unsent", ["data.js"]),
+  /** The name of the field on an island that has the keyboard, or null */
+  writing: part("writing", ["keys.js"]),
+  /** { name, at }: the field that gets the keyboard back */
+  writeOn: part("writeOn", ["keys.js"]),
   /** Which tab of the explorer is open */
   tab: part("tab", ["explorer.js", "focus.js"]),
   /** How Source Control shows the files of a branch: "files", "fits" (together) or "order" (of reading) */
@@ -137,7 +145,7 @@ export const kept = {
   going: part("going", ["islands.js"]),
   /** [arrangement]: how the islands were before each of your last changes */
   steps: part("steps", ["islands.js"]),
-  /** When an island was last let go by its handle: see arranger.js */
+  /** { when, x, y, shift }: where an island was last let go by its handle: see arranger.js */
   released: part("released", ["grip.js"]),
   /** { in: the number of the arrangement, ids }: the islands that go if you let go of the line now, or null */
   leaving: part("leaving", ["seam.js"]),

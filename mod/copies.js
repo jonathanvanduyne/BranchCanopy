@@ -20,6 +20,7 @@ import { Viewer } from "./viewer.js";
 
 const PARTS = { summary: [Status], plan: [Board], files: [Explorer, Viewer], chat: [Chat] };
 const LINES = 64, // of a file, and of the chat: more than a window is high
+  WIDE = 300, // letters of a line: some files have all they say in one
   HEAD = 42; // above the chat's terminal
 
 /** What the terminal says that shows in the chat. Without its colors: Herdr doesn't tell them. */
@@ -78,7 +79,8 @@ export class Copy extends View {
       const full = `${root}/${open.path}`,
         text = drafts()[full]?.text ?? (await readTextFile(full)) ?? "",
         all = text.split("\n"),
-        lines = all.slice(0, LINES);
+        lines = all.slice(0, LINES).map(line => line.slice(0, WIDE));
+      if (text.includes("\0")) return; // a picture, or something else that nobody reads
       this.spans = highlightStep(highlightJob(lines.map(text => ({ kind: "+", text })), langOf(open.path, firstLineOf(lines))), 30); // prettier-ignore
       this.lines = lines;
       this.digits = Math.max(2, String(all.length).length);
@@ -136,12 +138,17 @@ export class Copy extends View {
     );
   }
   render(cx) {
-    if (!this.parts) return div();
+    // Still at it: then Herdr stopped the last try because it took too long. Another one would take as long.
+    if (!this.parts || this.trying) return div();
+    this.trying = true;
+    let picture = div();
     try {
-      return this.draw(cx);
+      picture = this.draw(cx);
     } catch {
-      return div();
+      // without it, the card has its name
     }
+    this.trying = false;
+    return picture;
   }
   draw(cx) {
     return drawing(() =>

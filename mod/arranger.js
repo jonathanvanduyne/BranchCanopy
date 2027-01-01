@@ -43,7 +43,7 @@ import {
   zoom,
 } from "./islands.js";
 import { kept } from "./kept.js";
-import { atRest, before, behind, holdKeys, reach } from "./keys.js";
+import { aloud, atRest, before, behind, holdKeys, reach, writeOn } from "./keys.js";
 import { legible } from "./palette.js";
 import { HEIGHT, ICON, ROUND, SPACE, TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
@@ -64,6 +64,7 @@ const within = (f, x, y) => ({ x: (x - f.left) / f.scale, y: (y - f.top) / f.sca
 
 export class Arranger {
   init(_props, cx) {
+    aloud();
     const p = props() ?? {};
     this.mode = p.mode ?? "edit";
     this.still = !moves();
@@ -72,7 +73,9 @@ export class Arranger {
     this.steps = []; // what Undo goes back to, in the view to arrange in
     this.seen = false;
     this.held = null;
-    this.typed = this.mode === "glide" ? null : focused()?.terminal; // who had the keyboard gets it back
+    // Who had the keyboard gets it back: a field on an island, or the chat.
+    this.field = this.mode === "glide" ? null : kept.writing.get();
+    this.typed = this.mode === "glide" ? null : focused()?.terminal;
     if (this.mode !== "glide") holdKeys(this, cx);
     if (checking()) return;
     this.copies = Object.fromEntries(
@@ -82,9 +85,11 @@ export class Arranger {
     );
     if (this.mode === "drag") {
       this.lift(p.id, p.grab.x, p.grab.y);
+      Object.assign(this.held, p.hand); // a quick hand is somewhere else by now
+      this.aim();
       for (const ms of [60, 200, 500])
         cx.timer.after(ms, cx => {
-          if (this.held && kept.released.get() > p.at) this.drop(cx); // it was let go before this was here
+          if (this.released()) this.letGo(cx);
         });
     }
     // The cards are first drawn where the islands are: from there they can move.
@@ -100,6 +105,7 @@ export class Arranger {
   }
   close() {
     closeOverlay(props().overlay);
+    if (this.field) return writeOn(this.field);
     // Not if you went to another worktree in the meantime: that would take you back.
     if (this.typed && focused()?.terminal === this.typed) run("pane.focus", { terminal: this.typed });
   }
@@ -191,7 +197,7 @@ export class Arranger {
   }
   move(e, cx) {
     if (!this.held || this.landing) return;
-    if (e.pressed_button !== "left") return this.drop(cx);
+    if (e.pressed_button !== "left") return this.letGo(cx);
     Object.assign(this.held, { x: e.local_position.x / zoom(), y: e.local_position.y / zoom() });
     this.shift = Boolean(e.modifiers?.shift);
     this.aim();
@@ -203,6 +209,23 @@ export class Arranger {
     this.handle.focus();
     this.press = { id, x: e.position.x / zoom(), y: e.position.y / zoom() };
     cx.notify();
+  }
+  /** Was the button let go before the cards were there? The handle heard it then, and where that was. */
+  released() {
+    const p = props(),
+      up = kept.released.get();
+    return this.mode === "drag" && up?.when > p.at ? up : null;
+  }
+  /** It goes where the mouse was let go, also when that was quicker than the cards. */
+  letGo(cx, here) {
+    if (!this.held) return;
+    const up = this.released() ?? here;
+    if (up) {
+      Object.assign(this.held, { x: up.x / zoom(), y: up.y / zoom() });
+      this.shift = up.shift;
+      this.aim();
+    }
+    this.drop(cx);
   }
   drop(cx) {
     if (!this.held) return;
@@ -713,6 +736,7 @@ export class Arranger {
   }
 
   render() {
+    aloud();
     const t = theme();
     if (!this.now) return div();
     const f = this.frame();
@@ -736,9 +760,9 @@ export class Arranger {
         }
         this.move(e, cx);
       })
-      .on_window_mouse_up("left", (_e, cx) => {
+      .on_window_mouse_up("left", (e, cx) => {
         this.press = null;
-        this.drop(cx);
+        this.letGo(cx, { x: e.position.x, y: e.position.y, shift: Boolean(e.modifiers?.shift) });
       })
       .when(this.mode === "edit", el => {
         // The header waits: what is arranged here comes first.
@@ -766,14 +790,18 @@ export class Arranger {
       .children(this.cards(f, t))
       .children(this.spread ? [this.hint(f, t), this.dock(f, t)] : this.held ? [this.hint(f, t)] : []);
     if (this.mode === "glide") return root;
-    return root
-      .on_key_down((e, cx) => this.key(e, cx))
-      .on_modifiers_changed((e, cx) => {
-        if (!this.held || this.landing) return;
-        this.shift = Boolean(e.modifiers.shift);
-        this.aim();
-        cx.notify();
-      })
-      .child(behind(this));
+    return (
+      root
+        .on_key_down((e, cx) => this.key(e, cx))
+        // Herdr closes a dialog by itself when Escape is pressed: at once, also when only a card or a name was to be put back.
+        .on_action("overlay.close", (_e, cx) => this.key({ key: "escape" }, { notify: () => cx.notify(), timer: cx.timer, stop_propagation() {} }))
+        .on_modifiers_changed((e, cx) => {
+          if (!this.held || this.landing) return;
+          this.shift = Boolean(e.modifiers.shift);
+          this.aim();
+          cx.notify();
+        })
+        .child(behind(this))
+    );
   }
 }

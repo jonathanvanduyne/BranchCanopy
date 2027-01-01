@@ -8,6 +8,7 @@ import { Repo, git } from "./git.js";
 import { grip } from "./grip.js";
 import { bring } from "./islands.js";
 import { kept } from "./kept.js";
+import { takesBack, writes } from "./keys.js";
 import { ancestors, find } from "./parse.js";
 import { parts } from "./pulls.js";
 import { Search } from "./search.js";
@@ -98,6 +99,7 @@ export class Explorer {
         return this.reload(cx);
       },
     );
+    takesBack(cx);
     cx.timer.every(300, cx => {
       if (this.tab === "changes") this.source.look(cx);
       this.source.keep();
@@ -116,10 +118,12 @@ export class Explorer {
       cx.notify();
     });
     input.on("focus", (_e, cx) => {
+      writes(flag, input, true);
       this[flag] = true;
       cx.notify();
     });
     input.on("blur", (_e, cx) => {
+      writes(flag, input, false);
       this[flag] = false;
       cx.notify();
     });

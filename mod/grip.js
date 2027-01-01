@@ -21,7 +21,15 @@ const FAR = 5, // so many pixels, and it isn't a click anymore
   OPEN = 22;
 /** Makes `el` what an island is dragged by. `self` remembers where the button went down. `twice`: does a double click arrange all of them? */
 export function holds(self, id, el, twice = true) {
-  const since = () => Date.now() - (self.dragged ?? 0);
+  const since = () => Date.now() - (self.dragged ?? 0),
+    far = at => Math.hypot(at.x - self.held.at.x, at.y - self.held.at.y) > FAR,
+    take = to => {
+      const { at } = self.held;
+      self.held = null;
+      self.over = false; // the cards are over it from now on, so nobody says that the mouse has left
+      self.dragged = Date.now();
+      startDrag(id, at, to);
+    };
   return (
     el
       .on_mouse_down("left", (e, cx) => {
@@ -34,23 +42,16 @@ export function holds(self, id, el, twice = true) {
         cx.notify();
       })
       // Let go before the cards are there, nobody else would hear of it.
-      .when(Boolean(self.held) || since() < SOON, el =>
-        el.on_window_mouse_up("left", () => {
-          if (since() < SOON) kept.released.set(Date.now());
-        }),
-      )
+      .on_window_mouse_up("left", ({ position: at, modifiers }) => {
+        if (self.held?.id === id && far(at)) take(at); // so quick that the mouse wasn't followed yet
+        if (self.held?.id === id) self.held = null;
+        if (since() < SOON) kept.released.set({ when: Date.now() + 1, x: at.x, y: at.y, shift: Boolean(modifiers?.shift) });
+      })
       .when(self.held?.id === id, el =>
         el.on_window_mouse_move((e, cx) => {
-          const from = self.held?.at;
-          if (!from) return;
-          const moved = Math.hypot(e.position.x - from.x, e.position.y - from.y) > FAR;
-          if (e.pressed_button === "left" && !moved) return;
+          if (!self.held || (e.pressed_button === "left" && !far(e.position))) return;
+          if (e.pressed_button === "left") take(e.position);
           self.held = null;
-          self.over = false; // the cards are over it from now on, so nobody says that the mouse has left
-          if (e.pressed_button === "left") {
-            self.dragged = Date.now();
-            startDrag(id, e.position);
-          }
           cx.notify();
         }),
       )

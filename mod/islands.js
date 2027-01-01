@@ -80,6 +80,13 @@ export const READY = [
 }));
 /** An arrangement without what isn't there, such as a plan board that is turned off. */
 export const possible = arr => sound(arr, offered());
+/** The same for one that was kept for a while, with what was hidden in it. Null when it can't be used. */
+function usable(arr, may = offered()) {
+  const fine = sound(arr, may);
+  if (!fine) return null;
+  const away = new Set(arr.columns.flatMap(c => c?.places ?? []).flatMap(p => (p?.hidden === true ? p.islands : [])));
+  return hiding(fine, p => p.islands.every(id => away.has(id)));
+}
 
 /** What was asked for and Herdr doesn't show yet: { n, arr }, or null. */
 const coming = tree => {
@@ -90,7 +97,7 @@ const coming = tree => {
 export function arrangement() {
   const tree = layout(),
     now = arrangementOf(tree);
-  return now && (coming(tree)?.arr ?? now);
+  return now && (usable(coming(tree)?.arr, Object.keys(ISLANDS)) ?? now);
 }
 /** Is none on its way? Then the names in the tree are the ones that Herdr has, too. */
 export const settled = () => !coming(layout());
@@ -176,11 +183,16 @@ export const same = (a, b) => {
 /** In a narrow window, this one stays and others make room: see `crowd`. */
 export const want = id => kept.wanted.set(id);
 const STEPS = 20;
+/** What Undo goes back to. */
+const steps = () => {
+  const all = kept.steps.get();
+  return Array.isArray(all) ? all.map(arr => usable(arr)).filter(Boolean) : [];
+};
 /** Keeps how it was, before you change it: `undo` goes back there. */
 export function step(was) {
   const waits = kept.crowd.get() ?? [], // what only waits for a wider window isn't hidden by you
     arr = hiding(was, p => p.hidden && !p.islands.some(id => waits.includes(id)));
-  kept.steps.set([...(kept.steps.get() ?? []), arr].slice(-STEPS));
+  kept.steps.set([...steps(), arr].slice(-STEPS));
 }
 /** Goes to another arrangement because you want it so: that can be undone. */
 function change(to, from = arrangement()) {
@@ -188,15 +200,16 @@ function change(to, from = arrangement()) {
   step(from);
   rearrange(to);
 }
-export const undoable = () => Boolean(kept.steps.get()?.length);
+export const undoable = () => steps().length > 0;
 /** Takes the last change back, whatever it was: a move, a size, one that you put away. */
 export function undo() {
   const now = arrangement();
   if (!now || busy()) return;
-  let steps = kept.steps.get() ?? [];
-  while (steps.length && same(steps.at(-1), now)) steps = steps.slice(0, -1); // it came to nothing
-  kept.steps.set(steps.slice(0, -1));
-  if (steps.length) rearrange(steps.at(-1));
+  const left = steps();
+  while (left.length && same(left.at(-1), now)) left.pop(); // it came to nothing
+  const to = left.pop();
+  kept.steps.set(left);
+  if (to) rearrange(to);
 }
 /** One island less. */
 export function withoutIsland(arr, id) {
@@ -245,11 +258,12 @@ export function turn(line) {
   const now = arrangement();
   if (now) change(turned(now, line));
 }
-/** An island is dragged by its top: from here on the cards show where it would go. `grab`: where the mouse is, in the window. */
-export function startDrag(id, grab) {
+/** An island is dragged by its top: from here on the cards show where it would go. `grab`: where the mouse took it, in the window, and `to`: where it is by now. */
+export function startDrag(id, grab, to = grab) {
   const now = arrangement();
   if (!now || busy() || !room(now)) return;
-  overlay({ mode: "drag", id, at: Date.now(), grab: { x: grab.x / zoom(), y: grab.y / zoom() } });
+  const own = at => ({ x: at.x / zoom(), y: at.y / zoom() });
+  overlay({ mode: "drag", id, at: Date.now(), grab: own(grab), hand: own(to) });
 }
 /** The view to arrange all of them in. */
 export function openArranger() {

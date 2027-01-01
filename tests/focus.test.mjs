@@ -492,8 +492,24 @@ test("the handle opens once the mouse rests on it, and two quick drags are no do
   holds(self.grip, "summary", el);
   got.move({ position: { x: 90, y: 90 }, pressed_button: "left" }, cx);
   assert.equal(state.overlays[0].props.mode, "drag");
-  got.up();
-  assert.ok(state.shared.get("canopy.released") >= state.overlays[0].props.at, "the cards hear that you let go");
+  got.up({ position: { x: 700, y: 400 }, modifiers: { shift: true } });
+  const { when, ...where } = state.shared.get("canopy.released");
+  assert.ok(when >= state.overlays[0].props.at, "the cards hear that you let go");
+  assert.deepEqual(where, { x: 700, y: 400, shift: true }, "and where");
+  state.overlays = [];
+  state.shared.delete("canopy.released");
+  self.grip.dragged = 0;
+  press(1);
+  got.up({ position: { x: 700, y: 400 } });
+  assert.deepEqual(
+    [state.overlays[0]?.props.grab.x, state.overlays[0]?.props.hand.x, state.shared.get("canopy.released")?.x],
+    [1, 700, 700],
+    "a flick, before it follows the mouse",
+  );
+  state.overlays = [];
+  press(1);
+  got.up({ position: { x: 2, y: 2 } });
+  assert.deepEqual([state.overlays, self.grip.held], [[], null], "a click takes nothing along");
 });
 test("what a line says goes with it, also when it never hears that it was let go", async () => {
   const { grip } = await import("../mod/grip.js"),
@@ -508,6 +524,28 @@ test("what a line says goes with it, also when it never hears that it was let go
   nextLayout();
   await herdr();
   assert.doesNotMatch(html(), /Let go/);
+});
+test("what was kept can be damaged: then there is less to undo, and everything else goes on", async () => {
+  const { undo, undoable, step } = await import("../mod/islands.js");
+  for (const bad of [5, {}, "x", [null], [{}], [{ columns: [{ places: 3 }] }], [{ columns: [{ places: [{ islands: ["nobody"] }] }] }]]) {
+    begin();
+    state.shared = new Map([["canopy.steps", bad], ["canopy.going", { n: 1e9, at: Date.now(), arr: bad }]]); // prettier-ignore
+    assert.equal(lies(arrangement()), "summary / chat | files");
+    assert.equal(undoable(), false);
+    undo();
+    await herdr();
+    assert.ok(untouched(), JSON.stringify(bad));
+    state.shared.set("canopy.steps", bad);
+    step(arrangement());
+    assert.ok(undoable());
+  }
+  begin();
+  state.shared = new Map([
+    ["canopy.steps", [{ columns: [{ places: [{ islands: ["chat"], hidden: true }] }, { places: [{ islands: ["chat"] }, { islands: ["files"] }] }] }]],
+  ]);
+  undo();
+  await herdr();
+  assert.equal(lies(arrangement()), "(chat) | files", "each is there once, and what was hidden is again");
 });
 test("undo passes over what came to nothing, and never hides what only waited for room", async () => {
   start({ wide: 740 });

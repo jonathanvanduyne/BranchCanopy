@@ -3,6 +3,7 @@ import { TextareaState } from "gpui-base";
 import { exec } from "herdr";
 import { agentName, current, keepUnsent, lookAgain, ownerOf, report, saveUnsaved, script, tool, unsavedIn, unsent } from "./data.js";
 import { git } from "./git.js";
+import { writes } from "./keys.js";
 import { parts } from "./pulls.js";
 import { drawSource } from "./source-view.js";
 import { many } from "./words.js";
@@ -21,10 +22,12 @@ export class Source {
     this.message.set_auto_grow(1, 8);
     this.message.on("change", (_e, cx) => cx.notify());
     this.message.on("focus", (_e, cx) => {
+      writes("message", this.message, true);
       this.writing = true;
       cx.notify();
     });
     this.message.on("blur", (_e, cx) => {
+      writes("message", this.message, false);
       this.writing = false;
       cx.notify();
     });
