@@ -25,6 +25,7 @@ import {
   testsOf,
   ticketOf,
   titleOf,
+  tool,
   unsent,
   zoomed,
 } from "./data.js";
@@ -33,15 +34,32 @@ import { kept } from "./kept.js";
 import { looking } from "./notice.js";
 import { legible } from "./palette.js";
 import { HEIGHT, ICON, ROUND, SPACE, TEXT, circle } from "./sizes.js";
-import { alwaysOf, answer, askIn, changesOf, grouped, listenSoon, opensMenu, showAs, suggestions, summed } from "./talks.js";
+import {
+  alwaysOf,
+  answer,
+  askIn,
+  asksIn,
+  besides,
+  changesOf,
+  grouped,
+  listenSoon,
+  opensMenu,
+  plainly,
+  sessionOf,
+  showAs,
+  suggestions,
+  summed,
+} from "./talks.js";
 import { theme } from "./theme.js";
 import { tick } from "./toggle.js";
+import { many } from "./words.js";
 import { sendTo } from "./work.js";
 
 const WIDTH = 760 /* lines that are longer are hard to read */,
+  SETTLE = 600 /* milliseconds that a question has to be there before a click answers it: a second click may have been meant for the one before */,
   SHOWN = 40; /* things that are drawn at once: "Earlier" adds as many */
 const MARKS = { read: "file-text", edit: "square-pen", run: "terminal", search: "search", web: "mods/canopy/external.svg", helper: "layers", skill: "mods/canopy/skills.svg", other: "settings" }; // prettier-ignore
-/** What an option of a permission is called. */
+/** What it wants to do with each tool, in words. */
 const WANTS = {
   Bash: "wants to run",
   Write: "wants to write",
@@ -49,7 +67,14 @@ const WANTS = {
   MultiEdit: "wants to change",
   WebFetch: "wants to open",
   Read: "wants to read",
+  NotebookEdit: "wants to change",
 };
+
+/** "wants to run", or for a tool from elsewhere also whose it is. */
+function wish(tool) {
+  const [, server, name] = /^mcp__(.+?)__(.+)$/.exec(tool) ?? [];
+  return WANTS[tool] ?? `wants to use ${plainly(name ?? tool).replaceAll("_", " ")}${server ? ` of ${plainly(server)}` : ""}`;
+}
 
 export class Talk {
   init(_props, cx) {
@@ -76,7 +101,7 @@ export class Talk {
           cx.notify();
         });
     this.words.on("change", (_e, cx) => {
-      if (this.terminal) keepUnsent(`talk ${this.terminal}`, this.words.value());
+      this.typedOn = true;
       if (this.ended && this.lines() !== this.tall) this.toEnd(); // the field grows over the messages
       this.tall = this.lines();
       cx.notify();
@@ -85,11 +110,18 @@ export class Talk {
       if (!e.shift) this.send(cx);
     });
     this.other.on("change", (_e, cx) => cx.notify());
-    this.other.on("submit", e => {
-      if (!e.shift) this.typed();
+    this.other.on("submit", (e, cx) => {
+      if (!e.shift) this.typed(cx);
     });
     if (checking()) return;
     cx.timer.every(200, cx => this.look(cx));
+    cx.timer.every(500, () => this.keep());
+  }
+  /** Keeps what you are writing for when you come back. Not at every key: the whole window hears of it. */
+  keep() {
+    if (!this.typedOn || !this.session) return;
+    this.typedOn = false;
+    keepUnsent(`talk ${this.session}`, this.words.value().trim() ? this.words.value() : null);
   }
 
   /** What is new since the last look: another chat, more messages, a question. */
@@ -102,17 +134,24 @@ export class Talk {
       cx.notify();
     }
     const now = { stamp: null, ...kept.messages.get() },
-      asked = askIn(now.terminal)?.id ?? null;
-    if (now.terminal !== this.terminal) {
+      asked = askIn(now.terminal)?.id ?? null,
+      session = sessionOf(now.terminal);
+    if (now.terminal !== this.terminal || session !== this.session) {
+      this.keep();
       this.terminal = now.terminal;
+      this.session = session;
+      this.read = false;
       this.shown = SHOWN;
       this.open.clear();
       this.items = [];
       this.stamp = null;
       this.sending = [];
-      this.words.set_value(now.terminal ? (unsent(`talk ${now.terminal}`) ?? "") : "");
+      this.words.set_value((session && unsent(`talk ${session}`)) || "");
+      this.typedOn = false;
       this.toEnd();
-    } else if (now.stamp === this.stamp && asked === this.asked) {
+    }
+    if (now.stamp && now.stamp !== this.stamp) this.fetch(cx);
+    if (asked === this.asked) {
       if (this.down) cx.notify();
       else if (this.ended !== this.atEnd()) {
         this.ended = !this.ended;
@@ -120,23 +159,38 @@ export class Talk {
       }
       return;
     }
-    if (now.stamp !== this.stamp) {
-      const { items = [], more = false } = kept.said.get() ?? {};
-      this.items = items;
-      this.more = more;
-      this.sending = this.sending.filter(m => !items.some(i => i.k === "you" && i.text === m.text && !m.before.has(i.id)));
-      if (this.ended) this.toEnd();
-    }
-    if (asked !== this.asked) {
-      this.picked = {};
-      this.other.set_value("");
-      this.toEnd();
-      const here = this.writing || this.saying || Date.now() - (this.left ?? 0) < 1500;
-      if (here && !(asked && this.words.value().trim())) (asked ? this.other : this.words).focus();
-    }
-    this.stamp = now.stamp;
+    this.picked = {};
+    this.other.set_value("");
+    this.askedAt = Date.now();
+    this.toEnd();
+    const here = this.writing || this.saying || Date.now() - (this.left ?? 0) < 1500;
+    if (here && !(asked && this.words.value().trim())) (asked ? this.other : this.words).focus();
     this.asked = asked;
     cx.notify();
+  }
+  /** Reads the messages, when there are others than those that show. */
+  fetch(cx) {
+    if (this.fetching) return;
+    this.fetching = true;
+    const { terminal, session } = this;
+    cx.spawn(async cx => {
+      try {
+        const { stamp, items, more } = await tool("talk.py", ["said", terminal], 20000);
+        if (session !== this.session) return;
+        Object.assign(this, { stamp, items, more, read: true });
+        this.sending = this.sending.filter(m => !items.some(i => i.k === "you" && i.text === m.text && !m.before.has(i.id)));
+        if (this.ended) this.toEnd();
+        cx.notify();
+      } catch {
+        /* the next look tries again */
+      } finally {
+        this.fetching = false;
+      }
+    });
+  }
+  /** Gives the question that shows its answer. A click that comes too fast was meant for the one before it. */
+  reply(ask, what) {
+    if (ask.id === this.asked && Date.now() - this.askedAt >= SETTLE) answer(ask, what);
   }
   /** Down to the newest, for a moment: a message gets its height only once it is drawn. */
   toEnd() {
@@ -150,10 +204,11 @@ export class Talk {
   }
 
   send(cx, text = this.words.value().trim()) {
-    const { terminal } = this;
+    const { terminal, session } = this;
     if (!text || !terminal) return;
     this.words.set_value("");
-    keepUnsent(`talk ${this.terminal}`, null);
+    this.typedOn = false;
+    keepUnsent(`talk ${session}`, null);
     const message = { text, at: Date.now(), before: new Set(this.items.map(i => i.id)) };
     this.sending.push(message); // until it is in the chat
     if (opensMenu(text)) showAs(terminal, "terminal", false);
@@ -163,7 +218,9 @@ export class Talk {
     cx.spawn(async cx => {
       if (!(await sendTo(terminal, text))) {
         this.sending = this.sending.filter(m => m !== message);
-        if (!this.words.value()) this.words.set_value(text); // it isn't lost
+        // It isn't lost, and it stays with the chat that it was for.
+        if (session === this.session) this.words.set_value([text, this.words.value()].filter(Boolean).join("\n"));
+        else keepUnsent(`talk ${session}`, text);
         cx.notify();
       }
     });
@@ -407,11 +464,10 @@ export class Talk {
   questions(ask, t) {
     const all = (ask.input.questions ?? []).filter(q => q?.question),
       quick = all.length === 1 && !all[0].multiSelect,
-      numbered = quick,
       own = this.other.value().trim(),
       ready = all.every(q => this.picked[q.question]?.length) || (all.length === 1 && own);
     const give = () =>
-      answer(ask, {
+      this.reply(ask, {
         answers: Object.fromEntries(all.map(q => [q.question, [...(this.picked[q.question] ?? []), ...(q === all.at(-1) && own ? [own] : [])].join(", ")])),
       });
     const option = (q, o, i) => {
@@ -431,7 +487,7 @@ export class Talk {
           .bg(on ? t.accent + TINT.soft : t.raised)
           .hover(s => s.border_color(t.accent).bg(t.accent + TINT.wash)),
         (_e, cx) => {
-          if (quick) return answer(ask, { answers: { [q.question]: o.label } });
+          if (quick) return this.reply(ask, { answers: { [q.question]: o.label } });
           const now = this.picked[q.question] ?? [];
           this.picked[q.question] = !q.multiSelect ? [o.label] : on ? now.filter(l => l !== o.label) : [...now, o.label];
           cx.notify();
@@ -440,7 +496,7 @@ export class Talk {
         .children(
           q.multiSelect
             ? [tick(on, t.accent, t)]
-            : numbered
+            : quick
               ? [
                   h_flex()
                     .flex_none()
@@ -514,7 +570,7 @@ export class Talk {
     if (!own || all.length !== 1) return;
     const { question, options, multiSelect } = all[0],
       byNumber = !multiSelect && /^[1-9]$/.test(own) && options?.[own - 1]?.label;
-    answer(ask, { answers: { [question]: byNumber || [...(this.picked[question] ?? []), own].join(", ") } });
+    this.reply(ask, { answers: { [question]: byNumber || [...(this.picked[question] ?? []), own].join(", ") } });
   }
   /** A yes or a no, for a plan or for something that Claude Code may not do by itself. What you write goes along with a no. */
   permission(ask, t) {
@@ -523,7 +579,7 @@ export class Talk {
       always = !planned && alwaysOf(ask.suggestions),
       own = this.other.value().trim();
     const reply = more => () =>
-      answer(ask, { ...more, ...(own ? { text: planned ? `The user wants to keep planning, and says: ${own}` : `The user said no: ${own}` } : {}) });
+      this.reply(ask, { ...more, ...(own ? { text: planned ? `The user wants to keep planning, and says: ${own}` : `The user said no: ${own}` } : {}) });
     return v_flex()
       .w_full()
       .gap(SPACE.wide)
@@ -536,21 +592,27 @@ export class Talk {
                 .child(icon("layers", ICON.normal, t.accent))
                 .child(div().text_size(TEXT.lead).font_semibold().text_color(t.foreground).child(`${agentName()} has a plan`)),
               this.markdown(`plan-${ask.id}`, String(given.plan ?? ""), t),
+              ...this.rest(ask, t),
             ])
-          : v_flex()
-              .gap(SPACE.normal)
-              .child(
-                div()
-                  .text_size(TEXT.lead)
-                  .font_semibold()
-                  .text_color(t.foreground)
-                  .child(
-                    `${ask.helper ? "A helper of Claude" : agentName()} ${WANTS[ask.tool] ?? `wants to use ${ask.tool.split("__").at(-1).replaceAll("_", " ")}`}`,
-                  ),
-              )
-              .children(this.wanted(ask, t))
-              .children(given.description ? [div().text_size(TEXT.body).text_color(t.muted).child(String(given.description))] : []),
+          : this.within("talk-wanted", [
+              div()
+                .text_size(TEXT.lead)
+                .font_semibold()
+                .text_color(t.foreground)
+                .child(`${ask.helper ? "A helper of Claude" : agentName()} ${wish(ask.tool)}`),
+              ...this.wanted(ask, t),
+              ...this.rest(ask, t),
+              ...(ask.tool === "Bash" && given.description
+                ? [
+                    div()
+                      .text_size(TEXT.body)
+                      .text_color(t.muted)
+                      .child(`Claude calls it: ${plainly(given.description)}`),
+                  ]
+                : []),
+            ]),
       )
+      .children(always ? [div().text_size(TEXT.small).line_height("16px").text_color(t.dim).child(`“${always[0]}” covers ${always[1]}`)] : [])
       .child(
         h_flex()
           .gap(SPACE.normal)
@@ -561,7 +623,7 @@ export class Talk {
               tip: own ? "What you wrote goes with the other button" : undefined,
             }),
           )
-          .children(always ? [button("talk-always", always[0], "quiet", t, reply({ yes: true, always: true }), { on: !own, tip: always[1] })] : [])
+          .children(always ? [button("talk-always", always[0], "quiet", t, reply({ yes: true, always: true }), { on: !own })] : [])
           .child(button("talk-no", planned ? "Keep planning" : "No", own ? "main" : "quiet", t, reply({ no: true })))
           .child(
             area("talk-other", this.other, this.saying, t)
@@ -575,46 +637,75 @@ export class Talk {
   wanted(ask, t) {
     const given = ask.input ?? {},
       w = current(),
+      said = { Bash: given.command, WebFetch: given.url }[ask.tool],
       file = given.file_path ?? given.notebook_path,
-      what = given.command ?? given.url ?? given.pattern ?? given.query,
-      lines = file ? changesOf(given) : [];
-    if (!what && !file && !Object.keys(given).length) return [];
-    const box = (id, inside) =>
-      v_flex()
-        .id(id)
-        .max_h(180)
-        .overflow_y_scrollbar()
-        .py(SPACE.normal)
-        .rounded(ROUND.item)
-        .bg(t.chrome)
-        .font_family(mono())
-        .text_size(TEXT.body)
-        .line_height("17px")
-        .text_color(t.foreground)
-        .children(inside);
-    const line = (text, color) =>
-      div()
-        .w_full()
-        .px(SPACE.roomy)
-        .whitespace_normal()
-        .when(Boolean(color), el => el.bg(color + TINT.wash).text_color(color))
-        .child(text);
-    if (!file) return [box("talk-what", [line(String(what ?? JSON.stringify(given, null, 2)))])];
+      own = WANTS[ask.tool]; // a tool that isn't known here shows with all that goes with it, see `rest`
+    if (!own) return [];
+    if (said !== undefined || !file) return [this.code("talk-what", [[" ", [plainly(said ?? "")]]], t)];
     const path = String(file).replaceAll("\\", "/"),
-      name = w && path.startsWith(`${w.path}/`) ? path.slice(w.path.length + 1) : path;
+      lines = changesOf(given);
     return [
-      div().text_size(TEXT.body).font_family(mono()).text_color(t.muted).child(name),
-      ...(lines.length
-        ? [
-            box(
-              "talk-what",
-              lines.map(([sign, text]) => line(`${sign} ${text}`, { "+": t.positive, "-": t.negative }[sign])),
-            ),
-          ]
-        : []),
+      div()
+        .text_size(TEXT.body)
+        .font_family(mono())
+        .text_color(t.muted)
+        .child(plainly(w && path.startsWith(`${w.path}/`) ? path.slice(w.path.length + 1) : path)),
+      ...(lines.length ? [this.code("talk-what", lines.map(([sign, all]) => [sign, all.map(x => `${sign} ${plainly(x)}`)]), t)] : []), // prettier-ignore
     ];
   }
+  /** Whatever else goes with it. Your yes counts for that too. */
+  rest(ask, t) {
+    return besides(ask).map(([name, value]) => {
+      const risky = name === "dangerouslyDisableSandbox" && value === "true";
+      return h_flex()
+        .w_full()
+        .gap(SPACE.normal)
+        .items_start()
+        .text_size(TEXT.body)
+        .line_height("17px")
+        .child(
+          div()
+            .flex_none()
+            .text_color(risky ? t.negative : t.dim)
+            .child(plainly(name)),
+        )
+        .child(
+          div()
+            .flex_1()
+            .min_w(0)
+            .whitespace_normal()
+            .font_family(mono())
+            .text_color(risky ? t.negative : t.foreground)
+            .child(risky ? "true: it runs without the walls that Claude Code puts around a command" : plainly(value)),
+        );
+    });
+  }
+  /** Lines of code, those that go and come in their colors: [[sign, lines]]. All of them: the card scrolls. */
+  code(id, parts, t) {
+    return v_flex()
+      .id(id)
+      .flex_none()
+      .py(SPACE.normal)
+      .rounded(ROUND.item)
+      .bg(t.chrome)
+      .font_family(mono())
+      .text_size(TEXT.body)
+      .line_height("17px")
+      .children(
+        parts.map(([sign, lines]) => {
+          const color = { "+": t.positive, "-": t.negative }[sign];
+          return div()
+            .w_full()
+            .px(SPACE.roomy)
+            .whitespace_normal()
+            .text_color(color ?? t.foreground)
+            .when(Boolean(color), el => el.bg(color + TINT.wash))
+            .child(lines.join("\n"));
+        }),
+      );
+  }
   asking(ask, t) {
+    const more = asksIn(ask.terminal).length - 1;
     return v_flex()
       .flex_none()
       .w_full()
@@ -625,7 +716,18 @@ export class Talk {
       .border_color(t.accent)
       .bg(t.popover)
       .shadow_lg()
-      .child(ask.tool === "AskUserQuestion" ? this.questions(ask, t) : this.permission(ask, t));
+      .child(ask.tool === "AskUserQuestion" ? this.questions(ask, t) : this.permission(ask, t))
+      .children(
+        more > 0
+          ? [
+              div()
+                .pt(SPACE.normal)
+                .text_size(TEXT.small)
+                .text_color(t.dim)
+                .child(`And ${many(more, "more question")} after this one`),
+            ]
+          : [],
+      );
   }
 
   // --- the field to write in ---
@@ -747,7 +849,7 @@ export class Talk {
         ),
       );
   }
-  writing_(w, agent, t) {
+  composer(w, agent, t) {
     const works = agent?.status === "working",
       any = Boolean(this.words.value().trim()),
       lines = this.lines();
@@ -784,8 +886,8 @@ export class Talk {
   render() {
     const t = theme(),
       w = current(),
-      { items, more } = this,
-      { terminal, read } = kept.messages.get() ?? {};
+      { items, more, read } = this,
+      { terminal } = kept.messages.get() ?? {};
     if (!terminal || !w) return div().size_full();
     const space = spaces().find(s => s.active),
       agent = agents().find(a => a.tab === space?.tabs.find(x => x.active)?.id),
@@ -911,7 +1013,7 @@ export class Talk {
                     : works || !all.length || this.words.value().trim()
                       ? []
                       : [this.suggested(w, items.at(-1), t)]),
-                  this.writing_(w, agent, t),
+                  this.composer(w, agent, t),
                 ],
           ),
       );

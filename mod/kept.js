@@ -93,14 +93,13 @@ export const kept = {
   asked: part("asked", ["past.js"]),
   /** When undo.py last noted or changed something */
   undone: part("undone", ["past.js"]),
-  /** { file, chats, asks }: the settings that a chat is started with, the terminals whose chat can show as messages, and what Claude Code asks in them. See
+  /** { file, chats, asks, done }: the settings that a chat is started with, {terminal: the id of its chat}, what Claude Code asks in them, and which you answered. See
    *  talks.js */
   talk: part("talk", ["talks.js"]),
-  /** { terminal, read, stamp, sent }: the chat that shows. `stamp` is another one when its messages changed, `sent`: when you wrote last */
+  /** { terminal, stamp, sent }: the chat that shows. `stamp` is another one when its messages changed, `sent`: when you wrote last. The messages themselves
+   *  aren't here: Herdr writes what is shared into a file */
   messages: part("messages", ["talks.js"]),
-  /** { items, more }: its messages. They are many: whoever wants them looks at the `stamp` first */
-  said: part("said", ["talks.js"]),
-  /** { terminal: "messages" or "terminal", last: the same for new ones } */
+  /** { a chat's id: "messages" or "terminal", last: the same for new ones } */
   talkViews: part("talkViews", ["talks.js"]),
   /** { worktree's path: the plan on its board }, as plan.py keeps them */
   plans: part("plans", ["plans.js"]),

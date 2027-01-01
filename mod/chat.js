@@ -295,17 +295,14 @@ export class Chat {
             .items_center()
             .when(Boolean(terminal), el =>
               el.child(
-                press(
-                  h_flex()
-                    .id("chat-view")
-                    .size(28)
-                    .justify_center()
-                    .items_center()
-                    .rounded(ROUND.control)
-                    .hover(s => s.bg(t.hover))
-                    .tooltip(reads ? "Show this chat in its terminal" : "Show this chat as messages, with buttons"),
+                iconButton(
+                  "chat-view",
+                  reads ? "terminal" : "mods/canopy/talk.svg",
+                  reads ? "Show this chat in its terminal" : "Show this chat as messages, with buttons",
+                  t,
                   () => showAs(terminal, reads ? "terminal" : "messages"),
-                ).child(icon(reads ? "terminal" : "mods/canopy/talk.svg", 14, t.muted)),
+                  { size: HEIGHT.compact, color: t.muted, over: t.hover },
+                ),
               ),
             )
             .when(Boolean(w) && !reads, el =>
