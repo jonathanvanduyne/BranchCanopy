@@ -1,4 +1,4 @@
-// The timeline on the settings' page Timeline: what isn't in main yet, what is newer than yours, where your window is, and everything that came before. update.py
+// The timeline on the settings' page Releases: what isn't in main yet, what is newer than yours, where your window is, and everything that came before. update.py
 // reads the stops from the release notes and from git: see `drawn` there.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -126,7 +126,7 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
     other = s.kind && s.kind !== "New", // most of them are
     facts = other || s.pr || more || (state === "open" && s.at),
     // Going there: not while another one is on its way, and never to one that has no way back.
-    goes = !here && s.can && !updating() && (state === "open" || state === "past"),
+    goes = !here && s.can && !updating() && (state === "open" || (state === "past" && open)), // the way back only on the one that you picked
     pick = (on, really) => () => {
       dialog.picked = on ? s.id : null;
       dialog.sure = on && really ? s.sha : null;
@@ -189,7 +189,7 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
               ]
             : goes
               ? [
-                  button(`stop-go-${i}`, sure ? "Not now" : state === "open" ? "Try it" : "Go back here", "quiet", t, pick(!sure, !sure), {
+                  button(`stop-go-${i}`, sure ? "Not now" : state === "open" ? "Try it" : "Go back here", "quiet", t, pick(!sure || state === "past", !sure), {
                     size: "compact",
                     ...free(),
                   }),

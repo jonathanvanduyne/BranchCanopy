@@ -1,4 +1,4 @@
-// Run: node --test tests/*.mjs. The settings' page Timeline and What's new, with design/draw.mjs in place of Herdr.
+// Run: node --test tests/*.mjs. The settings' page Releases and What's new, with design/draw.mjs in place of Herdr.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -109,7 +109,7 @@ test("Update is one click. Trying and going back ask once, and a second click on
     [["about-update"], ["moon", "c"], { newer: true, tip: "c", now: { sha: "b", at: AT, branch: "moon" } }],
     [["about-main"], ["main", "a"], { now: { sha: "b", at: AT, branch: "moon" } }],
     [["stop-go-1", "stop-go-1", "stop-go-1", "stop-sure-1"], ["moon", "m"], {}],
-    [["stop-go-6", "stop-sure-6"], ["main", "A"], {}],
+    [["stop-6", "stop-go-6", "stop-go-6", "stop-go-6", "stop-sure-6"], ["main", "A"], {}],
   ]) {
     const { page, did, html } = about(more);
     for (const button of buttons) {
@@ -125,11 +125,31 @@ test("Update is one click. Trying and going back ask once, and a second click on
   }
 });
 
-test("there is no way to one that couldn't come back, nor to where you are", () => {
-  const { html } = about();
-  state.clicks = new Map();
-  html();
-  assert.deepEqual([...state.clicks.keys()].filter(id => String(id).startsWith("stop-go")).sort(), ["stop-go-1", "stop-go-4", "stop-go-6"]);
+test("the way back shows on the one that you picked, and never to one that couldn't come back", () => {
+  const { page, html } = about(),
+    ways = () => {
+      state.clicks = new Map();
+      html();
+      return [...state.clicks.keys()].filter(id => String(id).startsWith("stop-go"));
+    };
+  assert.deepEqual(ways(), ["stop-go-1"], "Try it");
+  for (const [id, has] of [
+    ["stop-4", true],
+    ["stop-6", true],
+    ["stop-7", false],
+    ["stop-3", false],
+  ]) {
+    // prettier-ignore
+    click(page, id);
+    assert.deepEqual(ways(), has ? ["stop-go-1", id.replace("stop-", "stop-go-")] : ["stop-go-1"], id);
+  }
+  click(page, "stop-6");
+  click(page, "stop-go-6");
+  assert.match(html(), /Put it in my window/);
+  click(page, "stop-go-6");
+  assert.ok(html().includes("Go back here") && !html().includes("Put it in my window"), "Not now: it is still picked");
+  click(page, "stop-6");
+  assert.deepEqual(ways(), ["stop-go-1"]);
 });
 
 test("a double click on the page's name doesn't press the button that comes there", async () => {
@@ -153,6 +173,7 @@ test("what is asked about is what you get, and the page says where it goes", asy
   assert.ok(!html().includes("Put it in my window"));
   assert.match(html(), />moon</, "whose words these are");
   const back = about({ main: "B", tip: "B" });
+  click(back.page, "stop-6");
   click(back.page, "stop-go-6");
   click(back.page, "stop-sure-6");
   await new Promise(r => setTimeout(r, 5));

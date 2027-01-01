@@ -1,4 +1,4 @@
-// The settings' page Timeline: where you are on the timeline, and the button to get what is new. And What's new, which shows once after an update.
+// The settings' page Releases: where you are on the timeline, and the button to get what is new. And What's new, which shows once after an update.
 // updates.js knows all of it.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -125,7 +125,7 @@ function hero(dialog, v, t) {
           ];
   const color = on && !runs ? t.warning : t.accent,
     marked = on || runs || fresh,
-    // The page is higher than the others: its button comes to where the mouse just clicked on "Timeline", and a second click there means nothing.
+    // The page is higher than the others: its button comes to where the mouse just clicked on "Releases", and a second click there means nothing.
     go = to => () => Date.now() - (dialog.openedAt ?? 0) > TWICE && change(to, to === "main" ? v.main : v.tip, hereOf(v)?.id);
   return h_flex()
     .relative()
@@ -200,7 +200,7 @@ export const gearDot = t => {
   return color ? [div().absolute().top(5).right(4).child(dot(color, 7))] : [];
 };
 export const gearTip = () =>
-  trying() ? `Settings\nYou are trying ${trying()}: Timeline has the way back` : newer() ? "Settings\nThere is a new version: see Timeline" : "Settings";
+  trying() ? `Settings\nYou are trying ${trying()}: the way back is under Releases` : newer() ? "Settings\nThere is a new version: see Releases" : "Settings";
 
 /** What's new: once, after an update. */
 export class News {
@@ -228,7 +228,7 @@ export class News {
             .children(sorted.map(i => thing(i, t))),
           foot: h_flex()
             .items_center()
-            .child(div().flex_1().min_w(0).text_size(TEXT.small).text_color(t.dim).child("You find this again in the settings, under Timeline"))
+            .child(div().flex_1().min_w(0).text_size(TEXT.small).text_color(t.dim).child("You find this again in the settings, under Releases"))
             .child(button("news-done", "Nice", "main", t, () => this.close())),
         },
         t,

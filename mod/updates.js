@@ -1,4 +1,4 @@
-// Which version this is, and what is new: asked once a day and when you open Timeline, installed only when you click. update.py does the work. What is drawn is in
+// Which version this is, and what is new: asked once a day and when you open Releases, installed only when you click. update.py does the work. What is drawn is in
 // about.js.
 import { openOverlay } from "herdr";
 import { busy, prefers, report, tool } from "./data.js";
@@ -32,7 +32,7 @@ export async function readVersion(ask = null) {
 }
 /** For a button that installs one: not while a worktree is being made or removed. */
 export const free = () => ({ on: !busy(), tip: busy() ? "Wait until the worktree is done" : undefined });
-/** Did the page Timeline see you leave for another version, a moment ago? Then it shows how you arrive, and nothing else has to tell you. */
+/** Did the page Releases see you leave for another version, a moment ago? Then it shows how you arrive, and nothing else has to tell you. */
 export const leftFrom = () => {
   const { was } = versionNow() ?? {};
   return was && Date.now() - was.at < AWAY ? was.key : null;

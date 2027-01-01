@@ -43,7 +43,7 @@ const TABS = [
   ["connect", "Connections"],
   ["look", "Look"],
   ["notices", "Notifications"],
-  ["about", "Timeline"],
+  ["about", "Releases"],
 ];
 const LOOK = 620; // as high as the dialog can get
 const TRACKERS = { jira: "Jira", github: "GitHub Issues", azure: "Azure DevOps", none: "None" };
