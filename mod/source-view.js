@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { Popover, Textarea, h_flex, v_flex } from "gpui-base";
 
 import { TINT } from "./colors.js";
-import { MARK, agentName, ago, current, endedOf, icon, lookedAt, nothingYet, openPast, openSetup, ownerOf, prOf, press } from "./data.js";
+import { MARK, agentName, ago, current, endedOf, icon, lookedAt, nothingYet, openPast, openSetup, ownerOf, prOf, press, repoOf } from "./data.js";
 import { kept } from "./kept.js";
 import { legible } from "./palette.js";
 import { treeRows } from "./parse.js";
@@ -338,7 +338,7 @@ function header(self, d, w, pr, t) {
             .truncate()
             .text_size(TEXT.note)
             .text_color(d.merging ? t.warning : t.dim)
-            .child(standing(d)),
+            .child([w && repoOf(w), standing(d)].filter(Boolean).join("  ·  ")),
         ),
     )
     .children([next(self, d, w, pr, t)].filter(Boolean))

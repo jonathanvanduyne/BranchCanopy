@@ -4,7 +4,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { closeOverlay, props, run } from "herdr";
 import { chip, strongChip } from "./chip.js";
 import { INK, TINT } from "./colors.js";
-import { EYE, HOSTS, ago, headOf, hostName, icon, newWorktree, openUrl, openWorktree, press, reviews, spaceOf, worktrees } from "./data.js";
+import { EYE, HOSTS, ago, headOf, hostName, icon, newWorktree, openUrl, openWorktree, press, repoOf, reviews, spaceOf, worktrees } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
 import { holdKeys } from "./keys.js";
 import { kept } from "./kept.js";
@@ -74,6 +74,7 @@ export class Reviews {
               .text_size(TEXT.small)
               .text_color(written(t.muted))
               .overflow_hidden()
+              .children(repoOf(r) ? [div().flex_none().max_w(140).truncate().child(repoOf(r))] : [])
               .child(div().flex_none().text_color(written(INK.review)).child(r.author))
               .child(div().flex_none().child(`#${r.number}`))
               .child(

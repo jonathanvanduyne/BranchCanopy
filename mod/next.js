@@ -2,7 +2,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { button } from "./button.js";
-import { dot } from "./chip.js";
+import { dot, repoNote } from "./chip.js";
 import {
   EYE,
   agentName,
@@ -22,6 +22,7 @@ import {
   prOf,
   press,
   removeWorktree,
+  repoOf,
   sinceOf,
   spaceOf,
   titleOf,
@@ -107,12 +108,19 @@ function row({ w, pr, next }, main, t) {
         .min_w(0)
         .gap(1)
         .child(
-          div()
-            .truncate()
-            .text_size(TEXT.lead)
-            .font_semibold()
-            .text_color(legible(color, t))
-            .child(w ? titleOf(w) : pr.branch),
+          h_flex()
+            .gap(SPACE.normal)
+            .items_center()
+            .child(
+              div()
+                .min_w(0)
+                .truncate()
+                .text_size(TEXT.lead)
+                .font_semibold()
+                .text_color(legible(color, t))
+                .child(w ? titleOf(w) : pr.branch),
+            )
+            .children(repoNote(w?.main ? null : repoOf(w ?? pr), t)),
         )
         .child(
           div()

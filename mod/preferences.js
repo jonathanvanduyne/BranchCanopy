@@ -6,11 +6,11 @@ import { Popover, h_flex, v_flex } from "gpui-base";
 import { button, closeX } from "./button.js";
 import { THEMES, TINT, themeOf } from "./colors.js";
 import { agentName, icon, inNoteFont, prefers, press } from "./data.js";
-import { CARD_ICONS, CODE_SIZES, EDITORS, NOTE_FONTS, OPEN_CHAT, editorsFound } from "./defaults.js";
+import { CARD_ICONS, CODE_SIZES, EDITORS, NOTE_FONTS, OPEN_CHAT, REPO_HEADERS, editorsFound } from "./defaults.js";
 import { field } from "./field.js";
 import { kept } from "./kept.js";
 import { worktreeColors } from "./palette.js";
-import { ROUND, TEXT, circle } from "./sizes.js";
+import { ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { toggle } from "./toggle.js";
 
 const ICONS = {
@@ -158,6 +158,73 @@ function colors(dialog, t) {
         }),
       ),
   );
+}
+
+/** A small picture of the header, for each way to show several repositories. */
+function sketch(id, t) {
+  const colors = worktreeColors(kept.config.get()),
+    dot = (i, size = 6) =>
+      div()
+        .flex_none()
+        .size(size)
+        .rounded(circle(size))
+        .bg(colors[i % colors.length]),
+    word = (w, color = t.dim) => div().flex_none().w(w).h(4).rounded(circle(4)).bg(color),
+    card = i =>
+      h_flex().flex_none().h(12).px(SPACE.tight).gap(3).items_center().rounded(ROUND.hair).border_1().border_color(colors[i]).child(dot(i, 4)).child(word(14)),
+    line = (...all) => h_flex().h(16).gap(SPACE.tight).items_center().children(all);
+  if (id === "rows") return [line(word(16, t.foreground), dot(0), dot(1), word(14), dot(2), dot(3)), line(card(0), card(1), word(8, t.positive))];
+  if (id === "next")
+    return [
+      line(
+        word(16, t.foreground),
+        card(0),
+        card(1),
+        h_flex()
+          .h(12)
+          .px(SPACE.tight)
+          .gap(3)
+          .items_center()
+          .rounded(ROUND.hair)
+          .bg(colors[2] + TINT.medium)
+          .child(dot(2, 4))
+          .child(word(14, colors[2])),
+      ),
+    ];
+  return [line(word(10), dot(0), dot(1), word(12, t.foreground), card(2), word(10), dot(3), dot(4))];
+}
+/** How the header shows several repositories. */
+function repoHeaders(dialog, t) {
+  const now = prefers("repo_header");
+  return h_flex()
+    .gap(SPACE.normal)
+    .children(
+      Object.entries(REPO_HEADERS).map(([id, [name, about]]) =>
+        press(
+          v_flex()
+            .id(`header-${id}`)
+            .flex_1()
+            .min_w(0)
+            .rounded(ROUND.card)
+            .overflow_hidden()
+            .border_2()
+            .border_color(id === now ? t.accent : t.input)
+            .hover(s => s.border_color(id === now ? t.accent : t.dim))
+            .child(v_flex().h(46).px(SPACE.roomy).justify_center().overflow_hidden().bg(t.chrome).children(sketch(id, t)))
+            .child(
+              v_flex()
+                .flex_1()
+                .px(SPACE.roomy)
+                .py(SPACE.close)
+                .gap(1)
+                .bg(id === now ? t.accent + TINT.soft : t.raised)
+                .child(div().text_size(TEXT.body).font_medium().text_color(t.foreground).child(name))
+                .child(div().text_size(TEXT.small).line_height("16px").text_color(t.muted).child(about)),
+            ),
+          (_e, cx) => dialog.prefer(cx, "repo_header", id),
+        ),
+      ),
+    );
 }
 
 /** What the menu on a card offers. */
@@ -315,6 +382,7 @@ function codeSize(dialog, t) {
 
 export const lookTab = (dialog, t) => [
   colors(dialog, t),
+  group("Several repositories", "How the header shows them. With one repository nothing changes", t, repoHeaders(dialog, t)),
   group("Worktree cards", "What you want in the menu behind the three dots", t, cards(dialog, t)),
   group(
     "Opening worktrees",

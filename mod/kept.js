@@ -21,12 +21,18 @@ function read(key) {
   if (!drawn.has(key)) drawn.set(key, shared(key));
   return drawn.get(key);
 }
+/** What `make` gives, worked out once for the drawing that goes on. Outside of one it is made anew every time. */
+export function once(key, make) {
+  if (!drawn) return make();
+  if (!drawn.has(key)) drawn.set(key, make());
+  return drawn.get(key);
+}
 /** `by`: the files that set it. A value isn't changed in place: give `set` another one, or nobody hears of it. */
 const part = (name, by) => ({
   by,
   get: () => read(`canopy.${name}`),
   set(value) {
-    drawn?.delete(`canopy.${name}`);
+    drawn?.clear();
     setShared(`canopy.${name}`, value);
   },
 });

@@ -53,5 +53,18 @@ export const badge = (n, color, line, t, ink = t.chrome) =>
     .font_bold()
     .text_color(ink)
     .child(n > 99 ? "99+" : String(n));
+/** The repository of what stands before it, quietly. Nothing with only one repository: see `repoOf` in data.js. */
+export const repoNote = (name, t, ground = null) =>
+  name
+    ? [
+        div()
+          .flex_none()
+          .max_w(140)
+          .truncate()
+          .text_size(TEXT.small)
+          .text_color(legible(t.dim, t, null, { ground }))
+          .child(name),
+      ]
+    : [];
 /** A round dot in the color of a worktree or of a state. The words next to it say what it means. */
 export const dot = (color, size = 9) => div().flex_none().w(size).h(size).rounded(circle(size)).bg(color);

@@ -2,8 +2,9 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { closeX } from "./button.js";
+import { repoNote } from "./chip.js";
 import { TINT } from "./colors.js";
-import { icon, nameOf } from "./data.js";
+import { icon, nameOf, repoOf } from "./data.js";
 import { before, behind } from "./keys.js";
 import { HEIGHT, ICON, ROUND, SPACE, TEXT } from "./sizes.js";
 
@@ -105,6 +106,7 @@ export function sheet(
               ),
           ),
         )
+        .children(repoNote(w && !w.main ? repoOf(w) : null, t))
         .when(count !== null, el => el.child(div().flex_none().text_color(t.muted).child(String(count))))
         .child(div().flex_1())
         .children(beside ? [beside] : [])

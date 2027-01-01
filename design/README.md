@@ -58,7 +58,7 @@ The page has the numbers for every look, and the tests measure every text in the
 | `title` 14 | a dialog's name | | `circle(size)` | anything round |
 | `heading` 16 | a section in the settings | | | |
 
-`HEIGHT`: `chip` 18, `small` 24, `compact` 28, `control` 30, `field` 32, `header` 48. `ICON`: `mini` 11, `small` 13, `normal` 15, `large` 17. `SPACE`: `hair` 2, `tight` 4, `close` 6, `normal` 8, `roomy` 10, `wide` 12, `button` 14, `page` 16. Code has the size from the settings.
+`HEIGHT`: `chip` 18, `small` 24, `compact` 28, `control` 30, `field` 32, `header` 48, `second` 44 (the header's second row). `ICON`: `mini` 11, `small` 13, `normal` 15, `large` 17. `SPACE`: `hair` 2, `tight` 4, `close` 6, `normal` 8, `roomy` 10, `wide` 12, `button` 14, `page` 16. Code has the size from the settings.
 
 ## Components
 
@@ -91,6 +91,7 @@ Take one of these before you draw something. Clicks go through `press`, which ev
 | **`holdKeys`**, `reach`, `keys.js` | the keyboard | `holdKeys` in the `init` of a dialog keeps it there. `reach` puts something you can press on the way of Tab, and tells a screen reader that it is a button: `button.js` and `toggle.js` do that already |
 | **`logo`**, `logo.js` | the header | see the brand guide |
 | Origin, `origin.js` | the start of the header | the default branch, `+ New Worktree` and the brackets around the cards. A dashed green outline is around both. The branch can't be pressed, only the dots beside it, which are there while something goes on in its folder: they open the menu that a card has behind its dots, `dots.js`. The brackets, `brace-open.svg` and `brace-close.svg`, are as high as the cards and scroll with them. They hold the worktrees of the repository that the origin names, which is why a repository's cards stay together, and are left out when it has none |
+| Several repositories, `fold.js` | the header, in place of the origin | names, dots, `+` and the brackets, in the three ways of `repo_header`. A repository never changes its place, and whatever needs you has a number |
 | Card, `strip.js` · Menu, `menu.js` | a worktree in the header, and what can be done with it | each is there once |
 
 ### Buttons

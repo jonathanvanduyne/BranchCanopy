@@ -43,6 +43,13 @@ export const SKILL_GROUPS = {
 /** What a worktree starts with that has an earlier chat. */
 export const OPEN_CHAT = { ask: "Ask me", last: "Continue the last chat", new: "Start a new chat" };
 
+/** How the header shows several repositories: [what the settings call it, what it does]. */
+export const REPO_HEADERS = {
+  fold: ["Folded", "The others fold to a dot for each worktree"],
+  rows: ["Two rows", "Repositories on top, their worktrees below"],
+  next: ["Next up", "One at a time, and a button to what needs you"],
+};
+
 /** The smallest and the largest text for code. */
 export const CODE_SIZES = [9, 18];
 
@@ -67,4 +74,5 @@ export const DEFAULTS = {
   review_bots: false,
   push_new: true,
   open_chat: "ask",
+  repo_header: "fold",
 };

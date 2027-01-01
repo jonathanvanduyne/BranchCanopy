@@ -260,7 +260,7 @@ export class Remove {
           id: "remove",
           mark: "git-branch",
           title: main ? "Done with" : "Remove",
-          w: { branch: name },
+          w: { branch: name, path, repo: props()?.repo },
           color,
           tip: busy() ? null : "Close, and keep it",
           rows: v_flex()

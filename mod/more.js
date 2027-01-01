@@ -3,7 +3,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props } from "herdr";
-import { chip, dot } from "./chip.js";
+import { chip, dot, repoNote } from "./chip.js";
 import { INK } from "./colors.js";
 import {
   EYE,
@@ -11,15 +11,15 @@ import {
   colorOf,
   endedOf,
   goTo,
+  headerHeight,
   icon,
-  needsOf,
-  needsYou,
   newWorktree,
   openOn,
   ownerOf,
   prOf,
   press,
   prs,
+  repoOf,
   sinceOf,
   spaceOf,
   titleOf,
@@ -29,7 +29,7 @@ import {
 } from "./data.js";
 import { endOf, newOf } from "./order.js";
 import { legible } from "./palette.js";
-import { HEIGHT, ROUND, SPACE, TEXT } from "./sizes.js";
+import { ROUND, SPACE, TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
 import { many } from "./words.js";
 
@@ -39,9 +39,6 @@ const WIDTH = 380,
 
 /** What a hidden card is called here: a worktree by its path, a pull request that has none by its page. */
 export const nameFor = card => card.path ?? card.url;
-/** Does one of these wait for you? `names`: see `nameFor`. */
-export const anyCalls = names =>
-  names.some(n => worktrees().some(w => w.path === n && needsYou(w)) || prs().some(p => p.url === n && needsOf(p, p.tickets ?? []) > 0));
 
 export class More {
   init(_props, cx) {
@@ -90,7 +87,7 @@ export class More {
       w && ownerOf(w) && [`By ${ownerOf(w)}`, INK.review],
     ].filter(Boolean);
   }
-  row(r, i, t) {
+  row(r, i, among, t) {
     const { w, pr } = r,
       color = w ? colorOf(w) : t.dim,
       on = this.at === i,
@@ -116,12 +113,19 @@ export class More {
           .min_w(0)
           .gap(1)
           .child(
-            div()
-              .truncate()
-              .text_size(TEXT.control)
-              .font_semibold()
-              .text_color(legible(w ? color : t.muted, t, null, { ground }))
-              .child(w ? titleOf(w) : pr.branch),
+            h_flex()
+              .gap(SPACE.normal)
+              .items_center()
+              .child(
+                div()
+                  .min_w(0)
+                  .truncate()
+                  .text_size(TEXT.control)
+                  .font_semibold()
+                  .text_color(legible(w ? color : t.muted, t, null, { ground }))
+                  .child(w ? titleOf(w) : pr.branch),
+              )
+              .children(repoNote(among && !w?.main ? repoOf(w ?? pr) : null, t, ground)),
           )
           .child(
             h_flex()
@@ -144,6 +148,7 @@ export class More {
   render() {
     const t = theme(),
       rows = this.rows,
+      among = new Set(rows.map(r => (r.w ?? r.pr).repo)).size > 1, // of several repositories: then each has its name
       left = Math.max(8, Math.min(props()?.x ?? 8, (this.wide ?? 1e6) - WIDTH - 8)),
       away = id =>
         div()
@@ -168,7 +173,7 @@ export class More {
           .id("more-sheet")
           .absolute()
           .left(left)
-          .top(HEIGHT.header)
+          .top(headerHeight() - 1)
           .w(WIDTH)
           .h(Math.min(rows.length, MOST) * (ROW + 2) + 2 * SPACE.normal + 4)
           .p(SPACE.normal)
@@ -179,7 +184,7 @@ export class More {
           .border_color(t.input)
           .bg(t.popover)
           .shadow_lg()
-          .children(rows.map((r, i) => this.row(r, i, t))),
+          .children(rows.map((r, i) => this.row(r, i, among, t))),
       );
   }
 }
