@@ -94,6 +94,8 @@ const LIGHTS = 78,
   TURN = 60 /* the words "Your turn" on a card */,
   MOST = 440; // LIGHTS clears the Mac's window buttons, which are as large at every zoom
 const COMING = "coming"; // in place of a path, for the worktree being made
+/** Does a card say this? It is a setting. */
+const shows = id => prefers("card_shows").includes(id);
 const STATUS = { working: "working", blocked: "blocked", done: "done", idle: "idle" };
 
 /** [the cards that show, the others], each in the order they came in. `room`: how many fit beside the button for the others, `all`: how many without it. The one
@@ -273,7 +275,6 @@ export class Strip {
       tickets = w.tickets ?? [],
       pr = prOf(w),
       has = openOn(pr, tickets, t),
-      shows = id => prefers("card_shows").includes(id),
       notes = shows("notes") && noteTabs(w),
       space = spaceOf(w),
       status = STATUS[space?.status];
@@ -627,7 +628,6 @@ export class Strip {
       LEFT = START + (from ? from.width + GAP : 0);
     const now = busy() ? job() : null,
       coming = now?.kind === "create" && !every.some(w => w.repo === now.repo && w.branch === now.branch) ? now : null;
-    const shows = id => prefers("card_shows").includes(id);
     const loose = loosePrs(every).filter(p => !(coming?.repo === p.repo && coming.branch === p.branch));
     const room = Math.max(0, this.width - side - LEFT - GEAR - GAP - (asked ? ASKED + GAP : 0) - (hold ? STUCK + GAP : 0) - 10 - GAP);
     // The row, from left to right. `want`: how wide a card would like to be, `fixed`: how wide a bracket is, `draw`: at which place, and how wide.

@@ -27,15 +27,15 @@ export async function askAgent(w, text) {
       return await startIn(w, { space: space?.id, folder: w.path, name: agentName(), argv: argvWith(text) });
     }
     run("tab.select", { id: chat.tab });
-    return await deliver(chat, chat.address, text);
+    return await deliver(chat, text);
   } catch (e) {
     report(`Couldn't send it to ${agentName()}`, e, w);
     return false;
   }
 }
 
-async function deliver(chat, address, text) {
-  if (chat && statusOf(chat) === "blocked") {
+async function deliver(chat, text) {
+  if (statusOf(chat) === "blocked") {
     notify({
       title: `${agentName()} is waiting for your answer`,
       body: "Answer it in the chat first, then send this again.",
@@ -44,18 +44,16 @@ async function deliver(chat, address, text) {
     });
     return false;
   }
-  const r = await hc(["send", "--", address, text]);
+  const r = await hc(["send", "--", chat.address, text]);
   if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n").pop() || "The chat didn't take it");
   return true;
 }
 /** The same for exactly this chat, by its terminal. It never starts another one. */
 export async function sendTo(terminal, text) {
   try {
-    return await deliver(
-      agents().find(a => a.address === terminal),
-      terminal,
-      text,
-    );
+    const chat = agents().find(a => a.address === terminal);
+    if (!chat) throw new Error("It doesn't run anymore. What you wrote is still here"); // a plain terminal would take it for a command
+    return await deliver(chat, text);
   } catch (e) {
     report(`Couldn't send it to ${agentName()}`, e, current());
     return false;

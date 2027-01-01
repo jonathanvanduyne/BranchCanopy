@@ -3,9 +3,10 @@
 hook             what Claude Code runs when a chat begins, asks you something, shows a plan or needs a yes (see `prepare`). It reads the question from stdin,
                  gives it to the window and waits for your click. Unless the window listens it says nothing, and then Claude Code asks in its terminal
 prepare          writes the settings file that a chat is started with, which names that hook. Your own settings stay as they are, and count too
-look <json>      {listen: [terminals], show: terminal or null, seen: what the last look returned as `stamp`}
-                 prints {chats: [terminals], asks: [...], talk: null or {stamp, items: [...], more}}: `talk` is null while nothing changed
-answer <id> <json>   gives a question its answer
+look <json>      {listen: [terminals], show: terminal or null}
+                 prints {chats: {terminal: its chat's id}, asks: [...], stamp}: `stamp` is another one when the messages of `show` changed
+said <terminal>  prints {stamp, items, more}: the messages
+answer <id> <json>   gives a question its answer, or fails if nobody waits for it anymore
 
 Everything is in talk/ in BranchCanopy's data folder. The messages are only read, from the file that Claude Code writes for each chat."""
 import json
@@ -18,6 +19,7 @@ from pathlib import Path
 
 import system
 from base import load, save
+from sessions import text_of, title
 
 HOME = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # Herdr's folder: this file is in its mods/canopy
 TALK = os.path.join(HOME, "canopy-data", "talk")
@@ -68,14 +70,19 @@ def hook(said, terminal):
     event, tool = said.get("hook_event_name"), said.get("tool_name")
     file = said.get("transcript_path")
     if isinstance(file, str):
-        mine = {"file": file, "session": said.get("session_id"), "cwd": said.get("cwd")}
-        if load(os.path.join(TALK, f"chat-{terminal}.json"), None) != mine:
-            save(os.path.join(TALK, f"chat-{terminal}.json"), mine)
+        mine, kept = {"file": file, "session": said.get("session_id")}, os.path.join(TALK, f"chat-{terminal}.json")
+        if event == "SessionEnd":  # you quit it, or began another one: that one says so itself
+            if load(kept, {}).get("session") == mine["session"]:
+                Path(kept).unlink(missing_ok=True)
+        elif load(kept, None) != mine:
+            save(kept, mine)
     if event not in ASKS or ASKS[event] and tool not in ASKS[event] or event == "PermissionRequest" and tool in ASKS["PreToolUse"] or not listens(terminal):
         return None
+    if tool == "ExitPlanMode" and not str((said.get("tool_input") or {}).get("plan") or "").strip():
+        return None  # without the plan there is nothing to say yes to: the terminal may have it
     id = uuid.uuid4().hex
     holding = system.hold(os.path.join(TALK, f"ask-{id}.lock"))  # it lets go when this ends, however it ends
-    asked = {"id": id, "terminal": terminal, "event": event, "tool": tool, "input": said.get("tool_input") or {}, "suggestions": said.get("permission_suggestions") or [],
+    asked = {"id": id, "terminal": terminal, "tool": tool, "input": said.get("tool_input") or {}, "suggestions": said.get("permission_suggestions") or [],
              "helper": said.get("agent_type"), "at": int(time.time() * 1000)}
     try:
         save(os.path.join(TALK, f"ask-{id}.json"), asked)
@@ -98,7 +105,7 @@ def hook(said, terminal):
 def prepare():
     from skills import command_of
     run = [{"type": "command", "command": f"{command_of(__file__)} hook", "timeout": DAY}]
-    hooks = {"SessionStart": [{"hooks": run}], "PreToolUse": [{"matcher": "|".join(ASKS["PreToolUse"]), "hooks": run}], "PermissionRequest": [{"hooks": run}]}
+    hooks = {"SessionStart": [{"hooks": run}], "SessionEnd": [{"hooks": run}], "PreToolUse": [{"matcher": "|".join(ASKS["PreToolUse"]), "hooks": run}], "PermissionRequest": [{"hooks": run}]}
     file, wanted = os.path.join(TALK, "claude.json"), {"hooks": hooks}
     if load(file, None) != wanted:
         save(file, wanted)
@@ -112,15 +119,13 @@ def cut(text, most=LONG):
     return text if len(text) <= most else text[:most].rstrip() + "\n…"
 
 
-def texts(content):
-    if isinstance(content, str):
-        return content
-    return "\n".join(p["text"] for p in content if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str)) if isinstance(content, list) else ""
-
-
-def first(text, most=160):
-    line = next((x.strip() for x in str(text or "").splitlines() if x.strip()), "")
-    return line if len(line) <= most else line[:most - 1] + "…"
+def drawn(text):
+    """A message as the window may draw it: nothing in it loads by itself, and a link that calls itself another address shows its own."""
+    parts = re.split(r"(^```.*?^```[^\n]*$|`[^`\n]*`)", text, flags=re.S | re.M)  # code stays as it is
+    for i in range(0, len(parts), 2):
+        parts[i] = re.sub(r"!(\[[^\]]*\]\()", r"\1", parts[i])
+        parts[i] = re.sub(r"\[([^\]]*\w\.\w[^\]]*)\]\((https?://[^)\s]+)[^)]*\)", lambda m: m[0] if m[1].strip().rstrip("/") in m[2] else f"[{m[2]}]({m[2]})", parts[i])
+    return "".join(parts)
 
 
 def counts(tool, given):
@@ -147,7 +152,7 @@ def deed(part, cwd):
     else:
         file = None
     kind = KINDS.get(tool) or ("run" if given.get("command") else "other")
-    about = file or first(given.get("description") or given.get("command") or given.get("pattern") or given.get("query") or given.get("url") or given.get("skill") or given.get("prompt"))
+    about = file or title(str(given.get("description") or given.get("command") or given.get("pattern") or given.get("query") or given.get("url") or given.get("skill") or given.get("prompt") or ""))
     out = {"k": "did", "id": part.get("id"), "kind": kind, "tool": tool.split("__")[-1].replace("_", " "), "about": about or "", "state": "running"}
     if file:
         out["file"] = file
@@ -175,7 +180,7 @@ def items(rows):
     for r in rows:
         if r.get("isSidechain") or r.get("isMeta"):
             continue
-        content, kind = (r.get("message") or {}).get("content"), r.get("type")
+        content, kind = (r["message"] if isinstance(r.get("message"), dict) else {}).get("content"), r.get("type")
         said = r.get("attachment") if kind == "attachment" and isinstance(r.get("attachment"), dict) else {}
         if said.get("type") == "queued_command" and said.get("commandMode") == "prompt":  # you wrote it while Claude Code was at work
             kind, content = "user", said.get("prompt")
@@ -186,13 +191,13 @@ def items(rows):
                 if not isinstance(part, dict):
                     continue
                 if part.get("type") == "text" and isinstance(part.get("text"), str) and part["text"].strip():
-                    out.append({"k": "says", "id": f"{r.get('uuid')}-{i}", "text": cut(part["text"].strip())})
+                    out.append({"k": "says", "id": f"{r.get('uuid')}-{i}", "text": drawn(cut(part["text"].strip()))})
                 elif part.get("type") == "tool_use" and part.get("name") not in QUIET:
                     name, given = part.get("name"), part.get("input") if isinstance(part.get("input"), dict) else {}
                     if name == "AskUserQuestion":
                         item = {"k": "asked", "id": part.get("id"), "pairs": [[q["question"], None] for q in given.get("questions") or [] if isinstance(q, dict) and isinstance(q.get("question"), str)]}
                     elif name == "ExitPlanMode":
-                        item = {"k": "plan", "id": part.get("id"), "text": cut(str(given.get("plan") or "")), "state": "running"}
+                        item = {"k": "plan", "id": part.get("id"), "text": drawn(cut(str(given.get("plan") or ""))), "state": "running"}
                     else:
                         item = deed(part, system.tidy(r.get("cwd") or ""))
                         if "/.claude/plans/" in item.get("file", ""):  # its draft of the plan, which shows anyway
@@ -212,10 +217,10 @@ def items(rows):
                 else:
                     item["state"] = "failed" if p.get("is_error") else "done"
                     if item.get("kind") in ("run", "other", "web", "helper") or item["state"] == "failed":
-                        item["out"] = cut(texts(p.get("content")).strip(), OUT)
+                        item["out"] = cut(text_of(p.get("content")).strip(), OUT)
             if not results:
-                words = typed(texts(content))
-                stopped = "[Request interrupted" in texts(content)
+                words = typed(text_of(content))
+                stopped = "[Request interrupted" in text_of(content)
                 pictures = sum(isinstance(p, dict) and p.get("type") == "image" for p in content) if isinstance(content, list) else 0
                 if words or pictures:
                     out.append({"k": "you", "id": r.get("uuid"), "text": cut(words or ""), **({"pictures": pictures} if pictures else {})})
@@ -242,17 +247,24 @@ def rows_of(file):
             yield row
 
 
-def talk(terminal, seen):
-    chat = load(os.path.join(TALK, f"chat-{terminal}.json"), None)
+def chat(terminal):
+    """(the chat that runs in this terminal, what tells that its messages changed), or (None, None)."""
+    mine = load(os.path.join(TALK, f"chat-{terminal}.json"), None) if isinstance(terminal, str) and NAME.fullmatch(terminal) else None
+    if not isinstance(mine, dict):
+        return None, None
     try:
-        about = os.stat(chat["file"])
+        about = os.stat(mine["file"])
     except (OSError, TypeError, KeyError):
-        return {"stamp": "none", "items": [], "more": False} if chat and seen != "none" else None
-    stamp = f"{chat['session']}-{about.st_size}-{about.st_mtime_ns}"
-    if stamp == seen:
-        return None
-    all = items(rows_of(chat["file"]))
-    return {"stamp": stamp, "items": all[-MOST:], "more": len(all) > MOST or about.st_size > PART}
+        return mine, f"{mine.get('session')}-none"  # nothing was said yet
+    return mine, f"{mine.get('session')}-{about.st_size}-{about.st_mtime_ns}"
+
+
+def said(terminal):
+    mine, stamp = chat(terminal)
+    if not mine or stamp.endswith("-none"):
+        return {"stamp": stamp, "items": [], "more": False}
+    all = items(rows_of(mine["file"]))
+    return {"stamp": stamp, "items": all[-MOST:], "more": len(all) > MOST or os.path.getsize(mine["file"]) > PART}
 
 
 # --- the window ------------------------------------------------------------------------
@@ -267,19 +279,34 @@ def look(want):
             asked = load(file, None)
             if asked:
                 asks.append(asked)
-        elif time.time() - file.stat().st_mtime > 5:  # whoever asked is gone
+        elif old(file):  # whoever asked is gone
             file.unlink(missing_ok=True)
             file.with_suffix(".lock").unlink(missing_ok=True)
-    chats = [f.stem[len("chat-"):] for f in Path(TALK).glob("chat-*.json")]
-    show = want.get("show")
-    return {"chats": sorted(chats), "asks": sorted(asks, key=lambda a: a["at"]), "talk": talk(show, want.get("seen")) if isinstance(show, str) and NAME.fullmatch(show) else None}
+    for file in Path(TALK).glob("answer-*.json"):
+        if old(file) and not Path(TALK, file.name.replace("answer", "ask", 1)).exists():  # it came too late
+            file.unlink(missing_ok=True)
+    chats = {f.stem[len("chat-"):]: load(f, {}).get("session") for f in Path(TALK).glob("chat-*.json")}
+    return {"chats": dict(sorted(chats.items())), "asks": sorted(asks, key=lambda a: a["at"]), "stamp": chat(want.get("show"))[1]}
 
 
-def forget(live):
-    """Chats of terminals that are gone. Herdr gives their names to new ones after a restart."""
-    for f in Path(TALK).glob("chat-*.json"):
-        if f.stem[len("chat-"):] not in live:
-            f.unlink(missing_ok=True)
+def old(file):
+    try:
+        return time.time() - file.stat().st_mtime > 5
+    except OSError:  # it went just now
+        return False
+
+
+def answer(id, what):
+    if not system.held(os.path.join(TALK, f"ask-{id}.lock")):
+        raise SystemExit("It doesn't wait for this anymore. If it still wants to know, its terminal asks")
+    save(os.path.join(TALK, f"answer-{id}.json"), what)
+
+
+def forget(gone):
+    """Chats that ended without a word. Herdr gives the names of their terminals to new ones."""
+    for terminal in gone:
+        if NAME.fullmatch(terminal):
+            Path(TALK, f"chat-{terminal}.json").unlink(missing_ok=True)
 
 
 def main():
@@ -295,14 +322,16 @@ def main():
         print(json.dumps(prepare()))
     elif what == "look":
         print(json.dumps(look(json.loads(rest[0]))))
+    elif what == "said":
+        print(json.dumps(said(rest[0])))
     elif what == "answer" and re.fullmatch(r"[0-9a-f]{32}", rest[0]):
-        save(os.path.join(TALK, f"answer-{rest[0]}.json"), json.loads(rest[1]))
+        answer(rest[0], json.loads(rest[1]))
         print("null")
     elif what == "forget":
-        forget(set(rest))
+        forget(rest)
         print("null")
     else:
-        raise SystemExit("Use it as: talk.py hook | prepare | look | answer | forget")
+        raise SystemExit("Use it as: talk.py hook | prepare | look | said | answer | forget")
 
 
 if __name__ == "__main__":

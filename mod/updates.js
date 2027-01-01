@@ -6,6 +6,7 @@ import { kept } from "./kept.js";
 
 const HOUR = 3600 * 1000;
 export const versionNow = () => kept.version.get() ?? null;
+export const notesNow = () => kept.versionNotes.get() ?? { notes: [], news: [], branches: [] };
 /** The branch that you try out, or null: then it is the usual version. One of your own folder has the name of its branch too. */
 export const trying = () => {
   const branch = versionNow()?.now?.branch;
@@ -20,16 +21,20 @@ export const updating = () => (versionNow()?.going?.state === "running" ? versio
 
 /** Reads it again. `ask`: "ask" also asks GitHub, "quiet" does if the last time is a day ago. */
 export async function readVersion(ask = null) {
-  const got = await tool("update.py", ["state", ...(ask ? [ask] : [])], 330000, { data: false });
+  const { notes, news, branches, ...got } = await tool("update.py", ["state", ...(ask ? [ask] : [])], 330000, { data: false }),
+    mine = versionNow()?.going;
+  // You clicked just now, and this was read before that began.
+  if (mine?.state === "running" && (got.going?.at ?? 0) < mine.at && Date.now() / 1000 - mine.at < 20) got.going = mine;
+  kept.versionNotes.set({ notes, news, branches });
   kept.version.set({ ...got, told: versionNow()?.told });
   return got;
 }
-/** Installs a branch, "main" or "before". Chats and terminals go on: Herdr only draws BranchCanopy anew. */
-export async function change(to) {
+/** Installs "before", or a branch with the commit `sha` that you saw. Chats and terminals go on: Herdr only draws BranchCanopy anew. */
+export async function change(to, sha = null) {
   if (busy() || updating()) return;
-  kept.version.set({ ...versionNow(), going: { to, state: "running" } });
+  kept.version.set({ ...versionNow(), going: { to, state: "running", at: Date.now() / 1000 } });
   try {
-    await tool("update.py", ["to", to], 20000, { data: false });
+    await tool("update.py", ["to", to, ...(sha ? [sha] : [])], 20000, { data: false });
   } catch (e) {
     kept.version.set({ ...versionNow(), going: { to, state: "failed", at: Date.now() / 1000, error: String(e.message ?? e) } });
   }
@@ -41,7 +46,8 @@ export class Versions {
     this.due = 0;
   }
   look(cx) {
-    if (!kept.config.get() || this.looking || (Date.now() < this.due && !updating())) return;
+    if (!kept.config.get() || this.looking || Date.now() < (updating() ? (this.asked ?? 0) + 2500 : this.due)) return;
+    this.asked = Date.now();
     this.looking = true;
     const first = !this.known;
     cx.spawn(async () => {
@@ -63,4 +69,4 @@ export class Versions {
     });
   }
 }
-export const openNews = items => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 520, height: 640, props: { part: "news", items } });
+const openNews = items => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 520, height: 640, props: { part: "news", items } });

@@ -140,6 +140,42 @@ class Updating(unittest.TestCase):
             update.run("main")
             self.assertEqual(update.state()["going"]["state"], "failed")
 
+    def test_going_back_that_fails_halfway_leaves_your_version_too(self):
+        self.commit("Second", {"mod/new-part.js": "// two\n"})
+        update.run("main")
+        half = self.app / "canopy-data" / "update" / "before" / "install.py"
+        half.write_text(f"from pathlib import Path\nPath({str(self.app / 'mods' / 'canopy' / 'main.js')!r}).write_text('half')\nraise SystemExit('disk full')\n", encoding="utf-8")
+        update.run("before")
+        self.assertIn("disk full", update.state()["going"]["error"])
+        self.assertEqual((self.has("main.js"), self.has("new-part.js")), ((self.src / "mod" / "main.js").read_text(encoding="utf-8"), "// two\n"))
+
+    def test_what_you_saw_is_what_you_get(self):
+        self.commit("Seen", {"mod/new-part.js": "// seen\n"})
+        seen = update.state("ask")["tip"]
+        self.commit("Later", {"mod/new-part.js": "// later\n"})
+        update.run("main", seen)
+        self.assertEqual((self.has("new-part.js"), update.state()["newer"]), ("// seen\n", True))
+        self.git("commit", "-q", "--amend", "-m", "Written anew")
+        update.run("main", "0" * 40)
+        self.assertIn("anew", update.state()["going"]["error"])
+
+    def test_offline_once_is_not_offline_for_a_day(self):
+        update.state("ask")
+        update.save(update.at("looked.json"), {"at": time.time() - 2 * update.DAILY})
+        with mock.patch.object(update, "fetch", side_effect=RuntimeError("could not resolve host")) as asked:
+            self.assertEqual([update.state("quiet")["error"] for _ in range(2)], ["Couldn't reach GitHub"] * 2)
+            self.assertEqual(asked.call_count, 1, "not at every look")
+            looked = update.load(update.at("looked.json"), {})
+            update.save(update.at("looked.json"), {**looked, "tried": time.time() - update.AGAIN - 1})
+            update.state("quiet")
+            self.assertEqual(asked.call_count, 2)
+
+    @unittest.skipIf(os.name == "nt", "Windows has no such rights")
+    def test_only_you_can_read_what_it_keeps(self):
+        self.assertEqual((self.app / "canopy-data").stat().st_mode & 0o777, 0o700)
+        update.save(self.dir / "plans.json", {})
+        self.assertEqual((self.dir / "plans.json").stat().st_mode & 0o777, 0o600)
+
     def test_herdr_looks_at_it_first(self):
         self.commit("Half", {"mod/main.js": "("})
         real = update.system.run

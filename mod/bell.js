@@ -26,7 +26,8 @@ export class Bell {
     const live = new Set();
     for (const a of agents()) {
       live.add(a.address);
-      const state = statusOf(a) === "done" ? "idle" : statusOf(a),
+      const now = statusOf(a),
+        state = now === "done" ? "idle" : now,
         was = this.was.get(a.address);
       if (!was) {
         this.was.set(a.address, { told: state, state, at: Date.now(), space: a.space });

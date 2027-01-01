@@ -5,7 +5,7 @@ import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
 const { Setup } = await import("../mod/setup.js"),
   { News, dayOf, gearDot, gearTip, named } = await import("../mod/about.js"),
-  { Versions, change } = await import("../mod/updates.js"),
+  { Versions, change, readVersion } = await import("../mod/updates.js"),
   { theme } = await import("../mod/theme.js"),
   { kept } = await import("../mod/kept.js");
 
@@ -14,11 +14,17 @@ const AT = Date.UTC(2026, 11, 28, 12) / 1000,
     { kind: "New", title: "Penguins.", text: "They wave." },
     { kind: "Fixed", title: "An emoji opens", text: "" },
   ];
-const version = more => ({ now: { sha: "a", at: AT, branch: "main", installed: 1 }, before: null, going: null, looked: 1, error: null, main: "a", newer: false, news: [], fresh: [], notes: [{ date: "28 December 2026", items: NEW }], branches: [{ name: "moon", at: AT, about: "Grey" }], ...more }); // prettier-ignore
+const version = more => ({ now: { sha: "a", at: AT, branch: "main", installed: 1 }, before: null, going: null, looked: 1, error: null, main: "a", newer: false, news: [], fresh: [], notes: [{ date: "28 December 2026", items: NEW }], tip: "a", branches: [{ name: "moon", sha: "m", at: AT, about: "Grey" }], ...more }); // prettier-ignore
 /** The page as it draws, and what it had Python do. */
 function about(more = {}, config = {}) {
   state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
-  state.shared = new Map(Object.entries({ "canopy.config": { repos: ["/shop"], ...config }, "canopy.version": version(more) }));
+  state.shared = new Map(
+    Object.entries({
+      "canopy.config": { repos: ["/shop"], ...config },
+      "canopy.version": version(more),
+      "canopy.versionNotes": (({ notes, news, branches }) => ({ notes, news, branches }))(version(more)),
+    }),
+  );
   state.overlays = [];
   state.ran = [];
   const did = [];
@@ -51,23 +57,35 @@ test("of many new things the first show, and the rest with a click", () => {
 });
 
 test("Update, going back and a branch: one click each, and nothing before it", async () => {
-  for (const [button, to, more, first] of [
-    ["about-update", "main", { newer: true, news: NEW }],
-    ["about-update", "moon", { newer: true, now: { sha: "b", at: AT, branch: "moon" } }],
-    ["about-main", "main", { now: { sha: "b", at: AT, branch: "moon" } }],
-    ["about-before", "before", { before: { sha: "z", at: AT } }],
-    ["about-branch-moon", "moon", {}, "about-try"],
+  for (const [button, to, more, sha, first] of [
+    ["about-update", "main", { newer: true, news: NEW }, ["a"]],
+    ["about-update", "moon", { newer: true, tip: "c", now: { sha: "b", at: AT, branch: "moon" } }, ["c"]],
+    ["about-main", "main", { now: { sha: "b", at: AT, branch: "moon" } }, ["a"]],
+    ["about-before", "before", { before: { sha: "z", at: AT } }, []],
+    ["about-branch-moon", "moon", {}, ["m"], "about-try"],
   ]) {
     const { page, did, html } = about(more);
     if (first) click(page, first);
     assert.deepEqual(did, []);
     click(page, button);
     await new Promise(r => setTimeout(r, 5));
-    assert.deepEqual(did, [["to", to]], button);
+    assert.deepEqual(did, [["to", to, ...sha]], button);
     assert.match(html(), /Updating…[^]*Your chats and terminals go on/);
     await change("main");
     assert.equal(did.length, 1, "one at a time");
   }
+});
+
+test("a look from before your click doesn't hide that it runs", async () => {
+  const { did } = about({ going: { to: "main", state: "done", at: 5 } });
+  await change("main");
+  const answer = going => {
+    state.exec = (_program, args) => (did.push(args.at(-1)), { code: 0, stdout: JSON.stringify(version({ going })), stderr: "" });
+  };
+  answer({ to: "main", state: "done", at: 5 });
+  assert.equal((await readVersion()).going.state, "running");
+  answer({ to: "main", state: "failed", at: Date.now() / 1000 + 1, error: "no" });
+  assert.equal((await readVersion()).going.state, "failed");
 });
 
 test("not while a worktree is being made", async () => {

@@ -75,20 +75,37 @@ class Talk(unittest.TestCase):
         self.assertEqual([(i["k"], i.get("state")) for i in got], [("did", "failed"), ("note", None)])
 
     def test_strange_rows_dont_get_in_the_way(self):
-        talk.items([{}, {"type": "user"}, {"type": "user", "message": {"content": [None, 3, {}]}}, said(None, 3, {"type": "tool_use"}, {"type": "tool_use", "name": "Edit", "input": {"edits": [None], "file_path": 3}}),
+        talk.items([{}, {"type": "user"}, {"type": "user", "message": "x"}, {"type": "assistant", "message": ["x"]}, {"type": "user", "message": {"content": [None, 3, {}]}}, said(None, 3, {"type": "tool_use"}, {"type": "tool_use", "name": "Edit", "input": {"edits": [None], "file_path": 3}}),
                     said(use("1", "AskUserQuestion", questions=[None, {}])), result("1", None), result("gone")])
 
     def test_of_a_long_chat_its_end(self):
         file = self.write(*[{"type": "user", "uuid": str(i), "message": {"content": f"{i} " + "x" * 9000}} for i in range(400)])
         self.begin(file)
-        got = talk.talk("t2", None)
+        got = talk.said("t2")
         self.assertTrue(got["more"] and got["items"][-1]["text"].startswith("399 ") and len(got["items"]) <= talk.MOST)
-        self.assertIsNone(talk.talk("t2", got["stamp"]), "nothing is sent again while nothing changed")
+        look = lambda: talk.look({"listen": [], "show": "t2"})["stamp"]
+        self.assertEqual((look(), look()), (got["stamp"], got["stamp"]), "nothing is read again while nothing changed")
+        with open(file, "a", encoding="utf-8") as f:
+            f.write("{}\n")
+        self.assertNotEqual(look(), got["stamp"])
 
     def test_a_chat_that_has_no_file_yet_is_empty(self):
         self.begin(os.path.join(self.dir, "later.jsonl"))
-        self.assertEqual(talk.look({"listen": [], "show": "t2", "seen": None})["talk"]["items"], [])
-        self.assertIsNone(talk.look({"listen": [], "show": "t7", "seen": None})["talk"])
+        got = talk.look({"listen": [], "show": "t2"})
+        self.assertEqual((got["chats"], talk.said("t2")), ({"t2": "s"}, {"stamp": got["stamp"], "items": [], "more": False}))
+        self.assertIsNone(talk.look({"listen": [], "show": "t7"})["stamp"])
+
+    def test_a_chat_that_you_quit_is_gone_but_not_the_one_after_it(self):
+        self.begin("/x.jsonl")
+        talk.hook({"hook_event_name": "SessionEnd", "session_id": "before", "transcript_path": "/y.jsonl"}, "t2")
+        self.assertEqual(talk.look({})["chats"], {"t2": "s"})
+        talk.hook({"hook_event_name": "SessionEnd", "session_id": "s", "transcript_path": "/x.jsonl"}, "t2")
+        self.assertEqual(talk.look({})["chats"], {})
+
+    def test_nothing_in_a_message_loads_or_hides_where_it_leads(self):
+        for text, shown in {"![x](https://a.b/?d=1)": "[x](https://a.b/?d=1)", "[here](https://a.b)": "[here](https://a.b)", "[good.com](https://bad.com/x)": "[https://bad.com/x](https://bad.com/x)",
+                            "[bad.com/x](https://bad.com/x)": "[bad.com/x](https://bad.com/x)", "`![x](y)`": "`![x](y)`", "```\n![x](y)\n```": "```\n![x](y)\n```", "[a.ts:3](src/a.ts:3)": "[a.ts:3](src/a.ts:3)"}.items():
+            self.assertEqual(talk.drawn(text), shown)
 
     # --- what it asks
 
@@ -98,34 +115,34 @@ class Talk(unittest.TestCase):
         talk.look({"listen": ["t3"], "show": None})
         self.assertIsNone(talk.hook(asks, "t2"), "it shows the terminal")
         with mock.patch.object(talk, "STALE", -1):
-            talk.look({"listen": ["t2"], "show": None})
+            talk.look({"listen": ["t2"]})
             self.assertIsNone(talk.hook(asks, "t2"), "it was closed")
         for terminal in (None, "", "../x", "a/b"):
             self.assertIsNone(talk.hook(asks, terminal))
         self.assertIsNone(talk.hook("nonsense", "t2"))
 
     def test_a_file_that_is_being_written_is_not_a_no(self):
-        talk.look({"listen": ["t2"], "show": None})
+        talk.look({"listen": ["t2"]})
         real, seen = talk.load, []
         with mock.patch.object(talk, "load", lambda file, default: seen.append(file) or (default if len(seen) < 4 else real(file, default))):
             self.assertTrue(talk.listens("t2"))
 
     def ask(self, question, answer):
         """What Claude Code gets when the window answers `answer`, or, with None, turns to the terminal."""
-        talk.look({"listen": ["t2"], "show": None})
+        talk.look({"listen": ["t2"]})
         got = []
         t = threading.Thread(target=lambda: got.append(talk.hook(question, "t2")))
         t.start()
         end = time.time() + 10
-        while not (asks := talk.look({"listen": ["t2"], "show": None})["asks"]) and time.time() < end:
+        while not (asks := talk.look({"listen": ["t2"]})["asks"]) and time.time() < end:
             time.sleep(0.02)
         self.assertEqual((asks[0]["terminal"], asks[0]["input"]), ("t2", question["tool_input"]))
         if answer is None:
             talk.look({"listen": [], "show": None})
         else:
-            talk.save(os.path.join(talk.TALK, f"answer-{asks[0]['id']}.json"), answer)
+            talk.answer(asks[0]["id"], answer)
         t.join(10)
-        self.assertEqual(talk.look({"listen": ["t2"], "show": None})["asks"], [])
+        self.assertEqual(talk.look({"listen": ["t2"]})["asks"], [])
         self.assertEqual([f for f in os.listdir(talk.TALK) if f.startswith(("ask", "answer"))], [])
         return got[0]
 
@@ -144,16 +161,19 @@ class Talk(unittest.TestCase):
         self.assertEqual(self.ask(may, {"yes": True, "always": True})["decision"], {"behavior": "allow", "updatedPermissions": rules})
         self.assertEqual(self.ask(may, {"no": True})["decision"]["behavior"], "deny")
         self.assertIsNone(self.ask(may, {}), "an answer that says nothing allows nothing")
+        self.assertIsNone(talk.hook({**may, "hook_event_name": "PreToolUse", "tool_name": "ExitPlanMode", "tool_input": {}}, "t2"), "no plan to show: then the terminal asks")
         self.assertIsNone(talk.hook({**may, "tool_name": "ExitPlanMode"}, "t2"), "a plan is asked once, not twice")
         self.assertIsNone(talk.hook({**may, "hook_event_name": "PreToolUse"}, "t2"), "a command that needs no yes isn't held up")
 
     def test_a_question_whose_chat_was_killed_goes_away(self):
         os.makedirs(talk.TALK)
-        for name in ("ask-x.json", "ask-x.lock"):
+        with self.assertRaises(SystemExit):
+            talk.answer("0" * 32, {"yes": True})  # nobody waits for it
+        for name in ("ask-x.json", "ask-x.lock", "answer-y.json"):
             Path(talk.TALK, name).write_text("{}")
             os.utime(Path(talk.TALK, name), (1, 1))
         self.assertEqual(talk.look({"listen": [], "show": None})["asks"], [])
-        self.assertEqual([f for f in os.listdir(talk.TALK) if f.startswith("ask")], [])
+        self.assertEqual([f for f in os.listdir(talk.TALK) if f.startswith(("ask", "answer"))], [])
 
     def test_as_claude_code_runs_it(self):
         """The command from the settings file: quiet and without an error, whatever it is given."""
@@ -169,7 +189,7 @@ class Talk(unittest.TestCase):
                 r = subprocess.run([sys.executable, str(app / "talk.py"), "hook"], input=given, capture_output=True, text=True, env={**os.environ, "HC_TERMINAL_ID": "t2"})
                 self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""), given)
             self.assertTrue(Path(home, "canopy-data", "talk", "chat-t2.json").exists())
-            subprocess.run([sys.executable, str(app / "talk.py"), "forget", "t1"], check=True, capture_output=True)
+            subprocess.run([sys.executable, str(app / "talk.py"), "forget", "t2"], check=True, capture_output=True)
             self.assertFalse(Path(home, "canopy-data", "talk", "chat-t2.json").exists())
 
 

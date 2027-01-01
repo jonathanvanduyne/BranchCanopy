@@ -147,7 +147,9 @@ def remember(app, branch=None):
     place = app / "canopy-data" / "update"
     now, before, new = place / "now", place / "before", place / "new"
     about = version(branch)
-    place.mkdir(parents=True, exist_ok=True, mode=0o700)
+    (app / "canopy-data").mkdir(exist_ok=True, mode=0o700)
+    (app / "canopy-data").chmod(0o700)  # your plans and answers are in there
+    place.mkdir(exist_ok=True, mode=0o700)
     shutil.rmtree(new, ignore_errors=True)
     shutil.copytree(HERE / "mod", new / "mod", ignore=shutil.ignore_patterns("__pycache__", "*.d.ts", "jsconfig.json"))
     for name in KEPT:

@@ -11,7 +11,7 @@ import { ancestors, find } from "./parse.js";
 import { parts } from "./pulls.js";
 import { Search } from "./search.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
-import { pathRow, row25 } from "./source-view.js";
+import { pathRow, rowHigh } from "./source-view.js";
 import { Source } from "./source.js";
 import { theme } from "./theme.js";
 import { readdir } from "fs/promises";
@@ -285,7 +285,7 @@ export class Explorer {
     const list = v_virtual_list(
       id,
       items.length,
-      row25(),
+      rowHigh(),
       i => String(i),
       range => items.slice(range.start, range.end).map(draw),
     )
@@ -316,6 +316,7 @@ export class Explorer {
       above = new Set([...changed.keys()].flatMap(ancestors));
     const paint = path => t[MARK[changed.get(path)]] ?? t.foreground;
     const unsaved = drafts(),
+      high = rowHigh(), // the rows are drawn later, one by one: they needn't each look it up
       letter = path =>
         h_flex()
           .flex_none()
@@ -339,7 +340,7 @@ export class Explorer {
             r.note
               ? h_flex()
                   .w_full()
-                  .h(row25())
+                  .h(high)
                   .pl(28 + r.depth * 14)
                   .items_center()
                   .text_size(TEXT.small)
@@ -350,7 +351,7 @@ export class Explorer {
                   .relative()
                   .cursor_pointer()
                   .w_full()
-                  .h(row25())
+                  .h(high)
                   .pl(10 + r.depth * 14)
                   .pr(12)
                   .gap(6)
@@ -365,7 +366,7 @@ export class Explorer {
                         .top(0)
                         .left(16 + d * 14)
                         .w(1)
-                        .h(row25())
+                        .h(high)
                         .bg(t.input),
                     ),
                   )

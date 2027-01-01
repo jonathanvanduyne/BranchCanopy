@@ -5,22 +5,22 @@ import { h_flex, v_flex } from "gpui-base";
 import { closeOverlay, props } from "herdr";
 import { button } from "./button.js";
 import { chip, dot } from "./chip.js";
-import { INK, TINT } from "./colors.js";
+import { TINT } from "./colors.js";
 import { ago, busy, icon, openUrl, press } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
 import { holdKeys } from "./keys.js";
 import { logo } from "./logo.js";
 import { looking, wrong } from "./notice.js";
 import { legible } from "./palette.js";
-import { toggled } from "./preferences.js";
+import { line, toggled } from "./preferences.js";
 import { HEIGHT, ICON, ROUND, SPACE, TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
-import { change, newer, readVersion, trying, updating, versionNow } from "./updates.js";
+import { change, newer, notesNow, readVersion, trying, updating, versionNow } from "./updates.js";
 import { many } from "./words.js";
 
 const HOME = "https://github.com/jonathanvanduyne/BranchCanopy",
   FEW = 5; // of what is new, before the rest folds
-const COLORS = { New: t => t.accent, Better: t => t.positive, Fixed: t => INK.hold ?? t.warning };
+const COLORS = { New: t => t.accent, Better: t => t.positive, Fixed: t => t.warning };
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]; // prettier-ignore
 /** "28 December", and the year if it is another one. `at`: seconds. */
 export function dayOf(at, now = new Date()) {
@@ -72,20 +72,6 @@ const thing = (i, t) =>
     );
 const box = (t, line = t.input, fill = t.background) =>
   v_flex().flex_none().px(SPACE.button).py(SPACE.wide).gap(SPACE.wide).rounded(ROUND.card).border_1().border_color(line).bg(fill);
-const line = (words, note, t, control) =>
-  h_flex()
-    .min_h(HEIGHT.field)
-    .gap(SPACE.button)
-    .items_center()
-    .child(
-      v_flex()
-        .flex_1()
-        .min_w(0)
-        .gap(1)
-        .child(div().text_size(TEXT.control).text_color(t.foreground).child(words))
-        .children(note ? [div().text_size(TEXT.small).line_height("16px").text_color(t.dim).child(note)] : []),
-    )
-    .children(control ? [control] : []);
 
 /** The version that you have, in words. */
 export function named({ sha, at, branch, changed } = {}, other = null) {
@@ -96,14 +82,14 @@ export function named({ sha, at, branch, changed } = {}, other = null) {
 }
 
 export function aboutTab(dialog, t) {
-  const v = versionNow(),
+  const v = versionNow() && { ...versionNow(), ...notesNow() },
     tries = trying(),
     runs = updating(),
     fails = v?.going?.state === "failed" && Date.now() / 1000 - (v.going.at ?? Infinity) < 600 ? v.going.error : null;
   if (!v) return [dialog.aboutError ? wrong(dialog.aboutError, t) : looking("Looking which version this is…", t)];
   const free = !runs && !busy(),
     because = runs ? "One thing at a time" : busy() ? "Wait until the worktree is done" : undefined;
-  const update = () => change(tries ?? "main");
+  const update = () => change(tries ?? "main", v.tip);
   const news = v.news ?? [],
     shown = dialog.allNews ? news : news.slice(0, FEW);
   const fresh = newer(),
@@ -142,7 +128,7 @@ export function aboutTab(dialog, t) {
         )
         .children(runs ? [looking("", t)] : [])
         .children(!runs && fresh ? [button("about-update", "Update", tries ? "quiet" : "main", t, update, { on: free, tip: because })] : [])
-        .children(!runs && tries ? [button("about-main", "Back to main", "main", t, () => change("main"), { on: free, tip: because })] : [])
+        .children(!runs && tries ? [button("about-main", "Back to main", "main", t, () => change("main", v.main), { on: free, tip: because })] : [])
         .children(
           !runs && !marked
             ? [
@@ -288,7 +274,7 @@ const branches = (v, tries, free, t) =>
             .when(b.name === tries, el => el.bg(t.selected))
             .when(!free, el => el.opacity(0.5))
             .hover(s => s.bg(t.hover)),
-          () => free && b.name !== tries && change(b.name),
+          () => free && b.name !== tries && change(b.name, b.sha),
         )
           .child(icon("git-branch", ICON.small, b.name === tries ? t.warning : t.dim))
           .child(

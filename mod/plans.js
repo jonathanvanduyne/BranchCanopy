@@ -2,7 +2,7 @@
 import { agents, layout, readTextFile } from "herdr";
 import { foldsOf } from "./arrange.js";
 import { showBoard } from "./board.js";
-import { DATA, agentOf, current, prefers, report, spaceOf, tool } from "./data.js";
+import { DATA, argv, current, isClaude, prefers, report, spaceOf, statusOf, tool } from "./data.js";
 import { kept } from "./kept.js";
 
 /** The plan of a worktree, or null. */
@@ -114,11 +114,12 @@ export class Plans {
   async guess() {
     const w = current(),
       space = w && spaceOf(w),
-      status = space && agents().find(a => a.space === space.id)?.status,
+      agent = space && agents().find(a => a.space === space.id),
+      status = agent && statusOf(agent),
       now = `${w?.path} ${status}`;
     if (this.was === now) return;
     this.was = now;
-    if (!status || status === "working" || agentOf().icon !== "icons/claude.svg" || (planOf(w) && !planOf(w).guessed)) return;
+    if (!status || status === "working" || !isClaude(argv()) || (planOf(w) && !planOf(w).guessed)) return;
     await tool("plan.py", ["read", w.path], 20000).catch(() => null);
   }
 }
