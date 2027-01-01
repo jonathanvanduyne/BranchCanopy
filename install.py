@@ -4,8 +4,10 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -17,6 +19,7 @@ import system
 from base import load
 
 LAYOUT = "BranchCanopy"  # its file's name is the name Herdr shows
+KEPT = ("install.py", "install.sh", "CHANGELOG.md", "layout.json", "layout.svg", "theme.json", "theme.light.json", "theme.dark.json")  # what an install needs, besides mod/
 LIST = "installed.json"  # in the mod's folder: what an install put there, {file: its checksum}
 
 
@@ -120,6 +123,51 @@ def install(app):
     return mod
 
 
+def version(branch=None):
+    """What this folder has: {sha, at, branch, changed}. A copy that `remember` made knows it, else git does, else nobody."""
+    known = load(HERE / "version.json", None)
+    if isinstance(known, dict):
+        return known
+
+    def git(*args):
+        r = system.run(["git", "-C", str(HERE), *args], timeout=20)
+        return r.stdout.strip() if r.returncode == 0 else ""
+
+    try:
+        if Path(git("rev-parse", "--show-toplevel") or "/").resolve() != HERE:  # a download inside another repository
+            return {}
+        sha, _, at = git("log", "-1", "--format=%H %ct").partition(" ")
+        return {"sha": sha, "at": int(at), "branch": branch or git("rev-parse", "--abbrev-ref", "HEAD").replace("HEAD", ""), "changed": bool(git("status", "--porcelain", "--", "mod", *KEPT))}
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {}
+
+
+def remember(app, branch=None):
+    """Keeps a copy of what was installed, and of what was before: then the settings can say what is new, and go back (mod/update.py)."""
+    place = app / "canopy-data" / "update"
+    now, before, new = place / "now", place / "before", place / "new"
+    about = version(branch)
+    (app / "canopy-data").mkdir(exist_ok=True, mode=0o700)
+    (app / "canopy-data").chmod(0o700)  # your plans and answers are in there
+    place.mkdir(exist_ok=True, mode=0o700)
+    shutil.rmtree(new, ignore_errors=True)
+    shutil.copytree(HERE / "mod", new / "mod", ignore=shutil.ignore_patterns("__pycache__", "*.d.ts", "jsconfig.json"))
+    for name in KEPT:
+        if (HERE / name).is_file():
+            shutil.copyfile(HERE / name, new / name)
+
+    def inside(folder):
+        return {f.relative_to(folder).as_posix(): checksum(f.read_bytes()) for f in folder.rglob("*") if f.is_file() and f.name != "version.json"}
+
+    same = now.is_dir() and inside(now) == inside(new)
+    (new / "version.json").write_text(json.dumps({**about, "installed": load(now / "version.json", {}).get("installed") if same else int(time.time())}), encoding="utf-8")
+    if not same and now.is_dir():
+        shutil.rmtree(before, ignore_errors=True)
+        now.rename(before)
+    shutil.rmtree(now, ignore_errors=True)
+    new.rename(now)
+
+
 def show():
     """Switches a running Herdr to the layout. False if that isn't possible."""
     herdr = system.herdr()
@@ -132,8 +180,14 @@ def show():
 def main(args=None):
     asked = argparse.ArgumentParser(description="Installs or updates BranchCanopy in the Herdr app, and shows it there.")
     asked.add_argument("--no-switch", action="store_true", help="leave an open Herdr window on the layout it shows")
-    switch = not asked.parse_args(args).no_switch
+    asked.add_argument("--branch", help=argparse.SUPPRESS)  # which one this is, when BranchCanopy updates itself
+    given = asked.parse_args(args)
+    switch = not given.no_switch
     install(app_home())
+    try:
+        remember(app_home(), given.branch)
+    except OSError as e:  # it is installed all the same
+        print(f"BranchCanopy can't say what is new in this version: {e}")
     print("Installed. BranchCanopy: many branches under one roof. It is open in Herdr, and asks for your repositories and sign-ins there." if switch and show()
           else f'Installed. In the Herdr app, choose the layout "{LAYOUT}".')
     lacks = system.lacking()

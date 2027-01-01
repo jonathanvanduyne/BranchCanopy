@@ -93,6 +93,10 @@ export const kept = {
   asked: part("asked", ["past.js"]),
   /** When undo.py last noted or changed something */
   undone: part("undone", ["past.js"]),
+  /** What update.py's `state` prints: which version this is, and whether there is something new */
+  version: part("version", ["updates.js"]),
+  /** { notes, news, branches } of it, for who draws them */
+  versionNotes: part("versionNotes", ["updates.js"]),
   /** { worktree's path: the plan on its board }, as plan.py keeps them */
   plans: part("plans", ["plans.js"]),
   /** { dark, still }: how the system looks, as system.py's `looks` prints it. Only while a setting follows it */

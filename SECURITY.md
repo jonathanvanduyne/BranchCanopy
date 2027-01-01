@@ -8,10 +8,11 @@ Say what can go wrong, how to reproduce it, and your system (macOS, Linux or Win
 
 ## Supported version
 
-Only the newest `main` gets fixes. To update: `git pull`, then install again.
+Only the newest `main` gets fixes. To update: settings, `About`, `Update`. Or `git pull`, then install again.
 
 ## Most useful to hear about
 
 - A Jira or Azure DevOps token that ends up in a file, a log, an error message or at the wrong site
 - Text from a ticket, a pull request, a comment or a branch name that runs as a command
+- An update that installs anything else than a branch of this repository, or without a click
 - Anything that deletes or pushes work without being asked

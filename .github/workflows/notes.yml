@@ -1,0 +1,20 @@
+name: Release notes
+on: pull_request
+permissions:
+  pull-requests: read
+jobs:
+  notes:
+    name: A line in CHANGELOG.md?
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Look
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: | # a reminder, never a failure
+          files=$(gh pr diff "$PR" --name-only) || exit 0
+          if grep -q '^mod/.*\.\(js\|py\|svg\)$' <<< "$files" && ! grep -qx CHANGELOG.md <<< "$files"; then
+            echo "::notice title=Can somebody see this change?::Then add a line to CHANGELOG.md, in words for whoever uses BranchCanopy."
+          fi

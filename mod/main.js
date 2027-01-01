@@ -1,6 +1,7 @@
 // BranchCanopy: one mod, drawn in several places of layouts/BranchCanopy.json by its `part` prop.
 import { View } from "gpui-kit";
 import { props } from "herdr";
+import { News } from "./about.js";
 import { Again } from "./again.js";
 import { Allow } from "./allow.js";
 import { Board } from "./board.js";
@@ -57,6 +58,7 @@ const PARTS = {
   reviews: Reviews,
   stuck: Stuck,
   setup: Setup,
+  news: News,
   allow: Allow,
 };
 
