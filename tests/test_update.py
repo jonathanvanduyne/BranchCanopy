@@ -163,8 +163,10 @@ class Updating(unittest.TestCase):
         with mock.patch.object(update, "tries", side_effect=ValueError("no")), mock.patch("sys.stderr"):
             os.remove(update.at("timeline.json"))
             self.assertEqual((update.state()["newer"], self.stops(update.state())), (True, [("One", True, False)]), "the update matters more than the timeline")
-        update.save(update.at("timeline.json"), {**update.load(update.at("timeline.json"), {}), "mark": "of another version", "tries": []})
-        self.assertEqual(len(update.state()["tries"]), 2)
+        update.save(update.at("timeline.json"), {**update.load(update.at("timeline.json"), {}), "tries": []})
+        self.assertEqual(update.state()["tries"], [], "what was worked out is kept")
+        with mock.patch.object(update, "__file__", str(HERE / "install.py")):
+            self.assertEqual(len(update.state()["tries"]), 2, "but not by another version, which may draw it differently")
         update.save(update.at("timeline.json"), [])
         self.assertEqual(len(update.state()["tries"]), 2)
 
