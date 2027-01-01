@@ -254,9 +254,10 @@ test("the cards show what is in the islands", () => {
   const o = opened({ mode: "drag", id: "summary", grab: { x: 290, y: 70 } });
   state.spaces = [{ id: "a", name: "a", folder: "/w/a", active: true, tabs: [{ id: "t", name: "Claude", active: true }] }];
   state.panes = [{ tab: "t", terminal: "t1" }];
-  state.rows = { total: 2, rows: ["Shall I add it?", ""].map(text => ({ cells: [...text].map(text => ({ text })) })) };
+  state.rows = { total: 2, rows: ["Shall I add it?", "", ...Array(40).fill(" ")].map(text => ({ cells: [...text].map(text => ({ text })) })) };
   const again = opened({ mode: "drag", id: "summary", grab: { x: 290, y: 70 } });
   assert.match(again.html(), /Shall I add it\?/);
+  assert.deepEqual(again.view.copies.chat.said, ["Shall I add it?"]);
   assert.match(o.html(), /Source Control/);
   state.spaces = state.panes = [];
   state.rows = null;

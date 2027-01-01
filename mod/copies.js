@@ -31,12 +31,13 @@ function said() {
     total = terminal ? terminalRows(terminal, 0, 1)?.total : 0;
   if (!total) return [];
   const rows = terminalRows(terminal, Math.max(0, total - LINES), LINES)?.rows ?? [];
-  return rows.map(row =>
+  const lines = rows.map(row =>
     row.cells
       .map(c => c.text || " ")
       .join("")
       .trimEnd(),
   );
+  return lines.slice(0, lines.findLastIndex(Boolean) + 1); // below the last one there can be a screen full of nothing
 }
 
 export class Copy extends View {
