@@ -28,6 +28,7 @@ MAIN, DAILY, AGAIN = "main", 20 * 3600, 3000  # seconds until it asks again, and
 KINDS = ("New", "Better", "Fixed")
 ORIGIN, NAME = "refs/remotes/origin/", r"[\w./+@#-]{1,200}"
 LARGEST, LONGEST, MOST = 200_000, 600, 40  # a branch may have anything in its notes: letters of all of them, letters of one, and things at one stop
+OWN = 50_000_000  # main's own may grow
 
 
 def at(*parts):
@@ -36,7 +37,7 @@ def at(*parts):
 
 def git(*args, timeout=120, **more):
     quiet = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"}
-    return sh(["git", "-C", at("code"), "-c", f"core.hooksPath={os.devnull}", *args], timeout=timeout, env=quiet, **more).strip()
+    return sh(["git", "-C", at("code"), "-c", f"core.hooksPath={os.devnull}", "-c", "log.showSignature=false", *args], timeout=timeout, env=quiet, **more).strip()
 
 
 def fetch():
@@ -79,6 +80,8 @@ def notes(text):
         elif line.startswith("- ") and days and kind in KINDS:
             bold = re.match(r"\*\*(.+?)\*\*,?\s*(.*)", line[2:].strip())
             title, more = (bold[1].strip(), bold[2].strip()) if bold else (line[2:].strip(), "")
+            if not plain(title).strip():
+                continue
             days[-1]["items"].append({"kind": kind, "title": plain(title), "text": plain(more[:1].upper() + more[1:]), "named": bool(bold)})
         elif line.startswith("  ") and line.strip() and days and days[-1]["items"]:
             last = days[-1]["items"][-1]
@@ -118,11 +121,11 @@ def grouped(items, **about):
     return [stop([*named[:1], *small], **about), *(stop([i], **{**about, **UNKNOWN}) for i in named[1:])]
 
 
-def files(names):
-    """{name: text} of many files like "<commit>:CHANGELOG.md", with one git for all of them. What isn't there, or is too large to be notes, is left out."""
+def files(names, largest=LARGEST):
+    """{name: text} of many files like "<commit>:CHANGELOG.md", with one git for all of them. What isn't there, or is larger than that, is left out."""
     asked = "".join(f"{name} {name}\n" for name in names)
     sizes = dict(line.split(" ", 1)[::-1] for line in git("cat-file", "--batch-check=%(objectsize) %(rest)", input=asked).split("\n") if re.match(r"\d+ ", line))
-    fits = [name for name in names if int(sizes.get(name, LARGEST)) < LARGEST]
+    fits = [name for name in names if int(sizes.get(name, largest)) < largest]
     between = secrets.token_hex(16)  # nobody can write that into a file
     parts = git("cat-file", f"--batch={between} %(rest)", input="".join(f"{name} {name}\n" for name in fits)).split(f"{between} ")[1:]
     return {name: text for name, _, text in (part.partition("\n") for part in parts)}
@@ -131,7 +134,7 @@ def files(names):
 def origins():
     """{(day, title): {sha, at, pr, can}}: the commit that brought it to main. A later one that only corrects the words doesn't count."""
     rows = [line.split("\t", 2) for line in git("log", "--first-parent", "-n", "300", "--format=%H%x09%ct%x09%s", ORIGIN + MAIN, "--", "CHANGELOG.md").split("\n") if line]
-    texts = files([f"{sha}:CHANGELOG.md" for sha, *_ in rows])
+    texts = files([f"{sha}:CHANGELOG.md" for sha, *_ in rows], OWN)
     # Only one that can update itself has a way back.
     able = git("cat-file", "--batch-check=ok %(rest)", input="".join(f"{sha}:mod/update.py {sha}\n" for sha, *_ in rows)).split("\n")
     found = {}
@@ -163,17 +166,17 @@ def timeline(text, where):
     return out
 
 
-def tries(text):
-    """What isn't in main yet: the branches that say something new in the release notes. One that was merged says nothing that main doesn't."""
+def tries(known):
+    """What isn't in main yet: the branches that say something new in the release notes. `known`: the titles that main has, or ever had in other words."""
     numbers, rows = load(at("pulls.json"), {}), []
     merged = {int(n) for n in re.findall(r"\(#(\d+)\)$", git("log", "--first-parent", "-n", "1000", "--format=%s", ORIGIN + MAIN), re.M)}
-    for line in git("for-each-ref", "--sort=-committerdate", "--count=60", "--format=%(refname:lstrip=3)%09%(objectname)%09%(committerdate:unix)%09", ORIGIN).split("\n"):
+    for line in git("for-each-ref", "--sort=-committerdate", "--count=60", f"--no-merged={ORIGIN}{MAIN}", "--format=%(refname:lstrip=3)%09%(objectname)%09%(committerdate:unix)%09", ORIGIN).split("\n"):
         name, sha, when, *_ = [*line.split("\t"), "", "", ""]
         if name not in (MAIN, "HEAD") and re.fullmatch(NAME, name) and numbers.get(sha) not in merged:
             rows.append((name, sha, min(int(when), int(time.time())) if when.isdigit() else None))
     texts, out = files([f"{sha}:{file}" for _, sha, _ in rows for file in ("CHANGELOG.md", "mod/update.py")]), []
     for name, sha, when in rows:
-        new = news(texts.get(f"{sha}:CHANGELOG.md", ""), text)
+        new = [i for d in notes(texts.get(f"{sha}:CHANGELOG.md")) for i in d["items"] if i["title"] not in known]
         if new:
             out.append(stop(sorted(new, key=lambda i: not i["named"]), branch=name, sha=sha, at=when, pr=numbers.get(sha), can=f"{sha}:mod/update.py" in texts))
     return out
@@ -185,8 +188,9 @@ def drawn():
     kept = load(at("timeline.json"), None)
     if isinstance(kept, dict) and kept.get("mark") == mark:
         return kept
-    text = files([f"{ORIGIN}{MAIN}:CHANGELOG.md"]).get(f"{ORIGIN}{MAIN}:CHANGELOG.md", "")
-    kept = {"mark": mark, "stops": timeline(text, origins()), "tries": tries(text)}
+    name = f"{ORIGIN}{MAIN}:CHANGELOG.md"
+    text, where = files([name], OWN).get(name, ""), origins()
+    kept = {"mark": mark, "stops": timeline(text, where), "tries": tries({title for _, title in where})}
     save(at("timeline.json"), kept)
     return kept
 

@@ -31,7 +31,7 @@ function about(more = {}, config = {}) {
   state.shared = new Map(
     Object.entries({
       "canopy.config": { repos: ["/shop"], ...config },
-      "canopy.version": version(more),
+      "canopy.version": (({ stops: _stops, tries: _tries, ...rest }) => rest)(version(more)),
       "canopy.versionNotes": (({ stops, tries }) => ({ stops, tries }))(version(more)),
     }),
   );
@@ -151,6 +151,17 @@ test("what is asked about is what you get, and the page says where it goes", asy
   await new Promise(r => setTimeout(r, 5));
   assert.match(back.html(), /On the way to "Anchor"|On the way to &quot;Anchor&quot;/, "and not to the newest");
   assert.deepEqual(did, []);
+});
+
+test("the keyboard gets to every stop and its pull request, and an older version can read what is left for it", async () => {
+  const { html } = about();
+  state.tabs = [];
+  html();
+  for (const id of ["stop-1", "stop-pr-1", "stop-go-1", "stop-6"]) assert.ok(state.tabs.includes(id), id);
+  state.tabs = null;
+  state.exec = () => ({ code: 0, stdout: JSON.stringify(version()), stderr: "" });
+  await readVersion();
+  assert.deepEqual(kept.versionNotes.get().branches, [], "it counts them");
 });
 
 test("what an older version left, and what a newer one may bring, doesn't break the page", () => {

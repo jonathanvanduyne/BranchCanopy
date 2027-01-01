@@ -26,7 +26,7 @@ export async function readVersion(ask = null) {
     mine = versionNow()?.going;
   // You clicked just now, and this was read before that began.
   if (mine?.state === "running" && (got.going?.at ?? 0) < mine.at && Date.now() / 1000 - mine.at < 20) got.going = mine;
-  kept.versionNotes.set({ stops, tries, branches: [] }); // `branches`: versions from before the timeline count them, and you can go back to one of those;
+  kept.versionNotes.set({ stops, tries, branches: [] }); // `branches`: versions from before the timeline count them, and you can go back to one of those
   kept.version.set({ ...got, told: versionNow()?.told, was: versionNow()?.was });
   return got;
 }

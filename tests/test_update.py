@@ -42,6 +42,13 @@ class Notes(unittest.TestCase):
         self.assertEqual([i["title"] for i in update.news(NOTES, NOTES.replace("- Faster", ""))], ["Faster"])
         self.assertEqual((update.notes(""), update.notes(None), update.notes("- x\n### New\n- y"), update.news("", NOTES)), ([], [], [], []))
 
+    def test_whatever_is_in_them_they_are_read_at_once(self):
+        began = time.time()
+        odd = update.notes("## 1 January\n### New\n- " + "[" * 100_000 + "\n- \u200b\n- **A\u2028b.** C\x1bd\n" + "  more\n" * 1000)
+        self.assertLess(time.time() - began, 1)
+        self.assertEqual([(i["title"][:3], len(i["title"]) <= update.LONGEST, len(i["text"]) <= update.LONGEST) for i in odd[0]["items"]], [("[[[", True, True), ("Ab.", True, True)])
+        self.assertEqual(update.plain("[a]" * 800), update.plain(("[a]" * 800)[:update.LONGEST]))
+
     def test_the_real_ones_can_all_be_read(self):
         text = (HERE / "CHANGELOG.md").read_text(encoding="utf-8")
         found = [i for d in update.notes(text) for i in d["items"]]
@@ -148,13 +155,16 @@ class Updating(unittest.TestCase):
         self.git("checkout", "-q", "main")
         self.commit("Two", {"mod/new-part.js": "// two\n"})
         began = time.time()
-        got = update.state("ask")
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "log.showSignature", "GIT_CONFIG_VALUE_0": "true"}):
+            got = update.state("ask")
         self.assertEqual(({t["title"][:6] for t in got["tries"]}, got["newer"], got["error"]), ({"Fine[1", "Long ["}, True, None))
         self.assertLess(max(len(t["title"]) for t in got["tries"]), update.LONGEST + 1)
         self.assertLess(time.time() - began, 20)
         with mock.patch.object(update, "tries", side_effect=ValueError("no")), mock.patch("sys.stderr"):
             os.remove(update.at("timeline.json"))
             self.assertEqual((update.state()["newer"], self.stops(update.state())), (True, [("One", True, False)]), "the update matters more than the timeline")
+        update.save(update.at("timeline.json"), {**update.load(update.at("timeline.json"), {}), "mark": "of another version", "tries": []})
+        self.assertEqual(len(update.state()["tries"]), 2)
         update.save(update.at("timeline.json"), [])
         self.assertEqual(len(update.state()["tries"]), 2)
 
@@ -170,6 +180,17 @@ class Updating(unittest.TestCase):
         self.git("update-ref", "-d", "refs/pull/8/head")
         self.commit("The moon (#7)", {"CHANGELOG.md": "## 2 January\n### New\n- **The moon.** In other words.\n## 1 January\n### New\n- One\n"})
         self.assertEqual(update.state("ask")["tries"], [], "merged, in other words")
+        self.git("checkout", "-q", "-b", "behind")
+        with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": f"{int(time.time()) + 90000} +0000"}):
+            self.commit("Code", {"mod/code.js": "// code\n"})
+        self.git("checkout", "-q", "main")
+        self.commit("Other words", {"CHANGELOG.md": "## 2 January\n### New\n- **A moon.** In other words.\n## 1 January\n### New\n- One!\n"})
+        self.assertEqual(update.state("ask")["tries"], [], "what main had before is nothing new")
+        self.git("checkout", "-q", "behind")
+        with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": f"{int(time.time()) + 90000} +0000"}):
+            self.commit("New", {"CHANGELOG.md": "## 2 January\n### New\n- **Soon.** It is.\n"})
+        self.git("checkout", "-q", "main")
+        self.assertLessEqual(update.state("ask")["tries"][0]["at"], time.time())
         real = update.git
         with mock.patch.object(update, "git", lambda *args, **more: (_ for _ in ()).throw(subprocess.TimeoutExpired("git", 20)) if args[0] == "ls-remote" else real(*args, **more)):
             self.assertIsNone(update.state("ask")["error"], "without the numbers it goes on")

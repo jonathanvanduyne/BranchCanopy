@@ -139,6 +139,7 @@ function element(style = {}, inside = "") {
           if (given.some(v => v === undefined || Number.isNaN(v))) throw new Error(`${name} was given ${given}`);
           if (name === "id") own = given[0];
           if (name === "on_click") state.clicks.set(own, given[0]);
+          if (name === "tab_index") state.tabs?.push(own);
           if (name === "tooltip") tip = given[0];
           if (name === "child" || name === "children" || name === "content" || name === "trigger")
             for (const k of name === "children" ? given[0] : given) {
