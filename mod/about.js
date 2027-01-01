@@ -19,6 +19,7 @@ import { toggle } from "./toggle.js";
 import { change, free, newer, notesNow, readVersion, trying, updating, versionNow } from "./updates.js";
 import { many } from "./words.js";
 
+const TWICE = 500; // so long after a click, another one is no double click
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]; // prettier-ignore
 /** "28 December", and the year if it is another one. `at`: seconds. */
 export function dayOf(at, now = new Date()) {
@@ -27,6 +28,7 @@ export function dayOf(at, now = new Date()) {
 }
 /** Asks for what is new, when you open the page. */
 export function askNow(dialog, cx, how = "quiet") {
+  dialog.openedAt = Date.now();
   dialog.asking = true;
   cx.notify();
   cx.spawn(async cx => {
@@ -102,7 +104,8 @@ function hero(dialog, v, t) {
           ];
   const color = on && !runs ? t.warning : t.accent,
     marked = on || runs || fresh,
-    go = to => () => change(to, to === "main" ? v.main : v.tip, hereOf(v)?.id);
+    // The page is higher than the others: its button comes to where the mouse just clicked on "About", and a second click there means nothing.
+    go = to => () => Date.now() - (dialog.openedAt ?? 0) > TWICE && change(to, to === "main" ? v.main : v.tip, hereOf(v)?.id);
   return h_flex()
     .flex_none()
     .px(SPACE.button)

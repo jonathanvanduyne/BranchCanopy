@@ -125,6 +125,19 @@ test("there is no way to one that couldn't come back, nor to where you are", () 
   assert.deepEqual([...state.clicks.keys()].filter(id => String(id).startsWith("stop-go")).sort(), ["stop-go-1", "stop-go-4", "stop-go-6"]);
 });
 
+test("a double click on the page's name doesn't press the button that comes there", async () => {
+  const { page, did } = about({ newer: true, stops: STOPS });
+  page.tab = "connect";
+  click(page, "setup-about");
+  did.length = 0;
+  click(page, "about-update");
+  assert.ok(!did.some(args => args[0] === "to"));
+  page.openedAt -= 600;
+  click(page, "about-update");
+  await new Promise(r => setTimeout(r, 5));
+  assert.ok(did.some(args => args[0] === "to"));
+});
+
 test("what is asked about is what you get, and the page says where it goes", async () => {
   const { page, did, html } = about();
   click(page, "stop-go-1");
