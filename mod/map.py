@@ -24,7 +24,7 @@ HOME = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 KEEP = os.path.join(HOME, "canopy-data", "map")
 WRITTEN = 1  # a new number when `understood` finds other things, so that what was kept before isn't used
 CHANGED, FILES, BYTES, SECONDS, WORKTREES, SOME, HOPS = 1000, 30000, 400_000, 25, 12, 6, 3
-NAMES, LETTERS, SHORTS, EACH, LINES = 500, 20_000_000, 2000, 100, 4000  # names kept of a file, letters of all names, short paths, and what the map draws: of a file, and of all
+NAMES, LETTERS, SHORTS, EACH, LINES = 500, 20_000_000, 200, 100, 4000  # names kept of a file, letters of all names, short paths, and what the map draws: of a file, and of all
 SCRIPT, TEMPLATE, STYLE, PYTHON = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"}, {".vue", ".svelte", ".astro"}, {".css", ".scss", ".sass", ".less"}, {".py"}
 KNOWN = SCRIPT | TEMPLATE | STYLE | PYTHON
 ENDS = [".ts", ".tsx", ".vue", ".js", ".jsx", ".svelte", ".mjs", ".astro", ".json", ".d.ts", ".mts", ".cjs", ".scss", ".css", ".sass", ".less"]
@@ -34,22 +34,28 @@ TEST = re.compile(r"(^|/)(__tests__|tests?|specs?|e2e|cypress)/|(^|/)(test_[^/]*
 # --- what a file says --------------------------------------------------------------------
 
 
-STRING = r'''"(?:\\.|[^"\\\n])*(?:"|(?=\n)|\\?\Z)|'(?:\\.|[^'\\\n])*(?:'|(?=\n)|\\?\Z)|`(?:\\.|[^`\\])*(?:`|\\?\Z)'''  # one that never ends, too: else a broken file takes minutes
-PATTERN = r"(?<=[(,=:\[!&|?{};>])[ \t]?/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n]){0,200}\]|[^/\\\[\n]){1,500}/"  # such as /[`'"]/, where no string begins
-CODE = re.compile(rf"({STRING})|{PATTERN}|/\*.*?(?:\*/|\Z)|//[^\n]*", re.S)
+# No pattern here may try the same text again and again: a file that is broken on purpose would take minutes, and nothing can interrupt it.
+SPECIAL = re.compile(r"""["'`]|//|/\*|/""")
+STRING = {q: re.compile(rf"{q}(?:\\.|[^{q}\\{line}])*(?:{q}|\\?\Z|)", re.S) for q, line in (('"', r"\n"), ("'", r"\n"), ("`", ""))}  # also one that never ends
+PIECE = re.compile(r"\\.|\[(?:\\.|[^\]\\\n]){0,200}\]|[^/\\\[\n]{1,200}")
 EXPORT = re.compile(r"\bexport\s+(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|enum)\s+([A-Za-z_$][\w$]*)")
 LISTED = re.compile(r"\bexport\s*(?:(?:const|let|var)\s*)?\{([^{}]*)\}")
 LOCAL = re.compile(r"\b(?:function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)")
-CALL = re.compile(r"(?<![\w$])(?:(?<=\.\.\.)|(?<!\.))(?:([A-Za-z_$][\w$]*)(?:<[^<>()]{0,200}>)?\(|([a-z_$][a-z0-9_$]*[A-Z][\w$]*))")  # also currentUser, without a call
+TAKEN = re.compile(r"\b(?:const|let|var)\s{1,9}([{\[][^;()]{0,500}?[}\]])\s{0,9}(?::[^=;]{0,100})?=")
+WORD = re.compile(r"(?<![\w$])[\w$]+(?![\w$])(?!\s+as\b|\s*:)")
+# What may come from a file without an import: what is called, a name such as currentUser or MAX_ITEMS, and a plain one where a value is
+CALL = re.compile(r"(?<![\w$])(?:(?<=\.\.\.)|(?<!\.))([A-Za-z_$][\w$]*)(?:<[^<>()]{0,200}>)?\(")
+NAME = re.compile(r"(?<![\w$])(?:(?<=\.\.\.)|(?<!\.))([A-Z][\w$]*|[a-z_$][a-z0-9_$]*[A-Z][\w$]*)")
+VALUE = re.compile(r"""(?:\b(?:in|of)\s|[(,=]\s?)([a-z_$][a-z0-9_$]*)(?=\s?[),;"'\n])""")
 PART = re.compile(r"<(script|style)\b([^>]{0,2000})>|<!--", re.I)
 TAG = re.compile(r"<([A-Z]\w*|[a-z][a-z0-9]*(?:-[a-z0-9]+)+)")
-STYLES = re.compile(r"@(?:import|use|forward)\s{1,50}([^;{}\n]{1,1000})")
-LINE = re.compile(r"^[ \t]*(?:import[ \t]+([\w., \t]+)|from[ \t]{1,50}(\.*[\w.]*)[ \t]{1,50}import[ \t]{1,50}(\([^)]{0,9000}\)|(?:\\\n|[^\n])+))", re.M)
+STYLES = re.compile(r"@(?:import|use|forward)\s{1,50}([^;{}]{1,1000})")
+LINE = re.compile(r"^[ \t]*(?:import[ \t]+([\w., \t]+)|from[ \t]{1,50}([\w.]*)[ \t]{1,50}import[ \t]{1,50}(\([^)]{0,9000}\)|(?:\\\n|[^\n])+))", re.M)
 # Python's own modules, for Python 3.9, which can't name them itself: those that a project may have a file called like.
-OWN = getattr(sys, "stdlib_module_names", None) or frozenset("""abc argparse array ast asyncio base64 bisect builtins calendar cmd code codecs collections concurrent configparser contextlib copy csv
+OWN = frozenset(getattr(sys, "stdlib_module_names", ())) - {"test"} or frozenset("""abc argparse array ast asyncio base64 bisect builtins calendar cmd code codecs collections concurrent configparser contextlib contextvars copy csv
 dataclasses datetime decimal difflib dis email enum errno fractions functools gc getpass gettext glob gzip hashlib heapq hmac html http imaplib importlib inspect io ipaddress itertools json keyword locale logging
-mailbox math mimetypes multiprocessing numbers operator os pathlib pickle pkgutil platform plistlib pprint profile queue random re sched secrets select selectors shelve shlex shutil signal site smtplib socket
-socketserver sqlite3 ssl stat statistics string struct subprocess symtable sys sysconfig tarfile tempfile test textwrap threading time timeit token tokenize trace traceback types typing unicodedata unittest urllib
+mailbox math mimetypes multiprocessing numbers operator os parser pathlib pickle pkgutil platform plistlib pprint profile queue random re resource sched secrets select selectors shelve shlex shutil signal site smtplib socket
+socketserver sqlite3 ssl stat statistics string struct subprocess symtable sys sysconfig tarfile tempfile textwrap threading time timeit token tokenize trace traceback types typing unicodedata unittest urllib
 uuid venv warnings wave weakref webbrowser xml zipfile zlib zoneinfo""".split())
 
 
@@ -83,34 +89,88 @@ def halves(text):
     return "\n".join(scripts), " ".join(markup), "\n".join(styles), src
 
 
+def begins_pattern(text, at):
+    """Can the slash at this place begin a pattern, such as /[`'"]/? Else it divides, or ends a tag."""
+    before = text[max(0, at - 80):at].rstrip()
+    return not before or before[-1] in "(,=:[!&|?{;+" or before.endswith(("=>", "return"))
+
+
+def pieces(text):
+    """(where it begins, where it ends, what it is: a quote, "/" for a pattern, or "//" for a comment) for all that isn't code."""
+    at, closed = 0, True
+    while True:
+        m = SPECIAL.search(text, at)
+        if not m:
+            return
+        start, what = m.start(), m[0]
+        if what == "//":
+            end = text.find("\n", start)
+            end = len(text) if end < 0 else end
+        elif what == "/*":
+            end = text.find("*/", start + 2) + 2 if closed else 1
+            closed = end > 1
+            what = "//"
+            if not closed:  # no comment: part of something else
+                at = start + 2
+                continue
+        elif what == "/":
+            end = start + 1
+            while begins_pattern(text, start) if end == start + 1 else end < start + 300:
+                part = PIECE.match(text, end)
+                if not part:
+                    break
+                end = part.end()
+            if end == start + 1 or text[end:end + 1] != "/":
+                at = start + 1
+                continue
+            end += 1
+        else:
+            end = STRING[what].match(text, start).end()
+        yield start, end, what
+        at = end
+
+
 def script(text):
     """(what it imports, the code without its strings and comments). An `import` that only stands in a string isn't one."""
-    last = text.rfind("*/") + 2 if "*/" in text else 0
-    text = text[:last] + text[last:].replace("/*", "  ")  # no comment begins there: it is part of a pattern, such as /[/*]/
     uses, out, tail, at = [], [], "", 0
-    for m in CODE.finditer(text):
-        piece, at, said = text[at:m.start()], m.end(), m[1]
-        before = (tail + piece[-60:]).rstrip()
-        called = before.endswith("(")
-        if said and (before[:-1].rstrip().endswith(("import", "require")) if called else before.endswith(("import", "from"))) and "$" not in said:
-            uses.append(said[1:].rstrip(said[0]))
-        left = f" {' '.join(re.findall(r'[$][{]([^{}]*)[}]', said))} " if said and said[0] == "`" else '""' if said else " "
+    for start, end, what in pieces(text):
+        piece, said, at = text[at:start], text[start:end], end
+        left = " "
+        if what in "\"'`":
+            before = (tail + piece[-60:]).rstrip()
+            named = before[:-1].rstrip().endswith(("import", "require")) if before.endswith("(") else before.endswith(("import", "from"))
+            inner = said[1:-1] if said.endswith(what) and len(said) > 1 else said[1:]
+            if named and "$" not in inner and "\n" not in inner:
+                uses.append(inner)
+            left = f'"{inner}"' if named and inner.startswith("#") else '""'
+            if what == "`":
+                left = f" {' '.join(re.findall(r'[$][{]([^{}]*)[}]', said))} "
+                if "\n" in said:  # perhaps it is only a ` in the text of a page, and what follows is code
+                    uses += re.findall(r"""(?:\bimport\s?\(|\brequire\s?\(|\bfrom)\s?["']([^"'\n$]{1,300})["']""", said)
         out += [piece, left]
         tail = (tail + piece[-60:] + left[-60:])[-60:]
     return uses, "".join([*out, text[at:]])
 
 
 def bound(code):
-    """The names that the code has from an import, or makes itself."""
-    names = set(LOCAL.findall(code))
-    for m in re.finditer(r"\bimport\b", code):
-        end = code.find("from", m.end(), m.end() + 3000)
-        if end > 0 and re.fullmatch(r"[\w$\s{},*]*", code[m.end():end]):
-            names.update(re.findall(r"[\w$]+(?!\s+as\b|[\w$])", code[m.end():end]))
-    return names
+    """The names that the code has from an import, or makes itself. Those from #imports and #components are Nuxt's way to name what it finds: they count as found."""
+    names, at = set(LOCAL.findall(code)), 0
+    for some in TAKEN.findall(code):
+        names.update(WORD.findall(re.sub(r"=[^,}\]]*", "", some)))  # without what stands for a missing one
+    while True:
+        m = re.compile(r"\bimport\b").search(code, at)
+        if not m:
+            return names
+        at, end = m.end(), code.find("from", m.end(), m.end() + 3000)
+        if end > 0 and re.fullmatch(r"[\w$\s{},*]*", code[at:end]):
+            if not code[end + 4:end + 20].lstrip().startswith(('"#imports', '"#components')):
+                names.update(WORD.findall(code[at:end]))
+            at = end + 4
 
 
-def styled(text):
+def styled(text, lines=False):
+    """`lines`: an import ends with its line, as in .sass."""
+    text = text.replace("\n", ";\n") if lines else text
     text = re.sub(r"^[ \t]*//[^\n]*", "", re.sub(r"/\*.*?(?:\*/|\Z)", "", text, flags=re.S), flags=re.M)
     return [a or b for said in STYLES.findall(text) for a, b in re.findall(r"""url\(\s*([^"')\s]+)|["']([^"']+)["']""", said.split(" with ")[0])]
 
@@ -127,7 +187,7 @@ def understood(path, text, auto=False):
             uses += named if plain else [f"{where}:{n}" for n in named]
         return {"uses": few(uses)}
     if end in STYLE:
-        return {"uses": few(styled(text))}
+        return {"uses": few(styled(text, end == ".sass"))}
     markup, styles, src = "", "", []
     if end in TEMPLATE:
         text, markup, styles, src = halves(text)
@@ -135,7 +195,7 @@ def understood(path, text, auto=False):
     has = bound(code)
     gives = EXPORT.findall(code) + [re.split(r"\bas\b|:", n)[-1].split("=")[0].strip() for names in LISTED.findall(code) for n in names.split(",")]
     return {"uses": few(uses + src + styled(styles)), "gives": few(g for g in gives if re.fullmatch(r"[A-Za-z_$][\w$]*", g) and g != "default"),
-            "tags": few(t for t in map(pascal, TAG.findall(markup)) if t not in has), "calls": few(a or b for a, b in CALL.findall(f"{code}\n{markup}") if (a or b) not in has) if auto else []}
+            "tags": few(t for t in map(pascal, TAG.findall(markup)) if t not in has), "calls": few(n for found in (CALL, NAME, VALUE) for n in found.findall(f"{code}\n{markup}") if n not in has) if auto else []}
 
 
 def once(some):
@@ -195,7 +255,7 @@ class Project:
         try:
             about = os.lstat(file)
             folder = os.path.dirname(path)
-            if not stat.S_ISREG(about.st_mode) or about.st_size > BYTES or os.path.realpath(os.path.dirname(file)) != os.path.normpath(os.path.join(self.real, folder)):
+            if not stat.S_ISREG(about.st_mode) or about.st_size > BYTES or os.path.normcase(os.path.realpath(os.path.dirname(file))) != os.path.normcase(os.path.normpath(os.path.join(self.real, folder))):
                 return None
             with open(file, encoding="utf-8-sig", errors="strict") as f:
                 return f.read()
@@ -278,7 +338,11 @@ class Project:
     def settings(self, path):
         text = self.text(path) if path in self.there else None
         try:
-            found = json.loads(re.sub(r",(\s*[}\]])", r"\1", CODE.sub(lambda m: m[1] or " ", text))) if text else {}
+            at, plain = 0, []
+            for start, end, what in pieces(text or ""):
+                plain += [text[at:start], " " if what == "//" else text[start:end]]
+                at = end
+            found = json.loads(re.sub(r",(\s{0,999}[}\]])", r"\1", "".join([*plain, text[at:]]))) if text else {}
         except (ValueError, RecursionError):
             found = {}
         return found if isinstance(found, dict) else {}
@@ -306,25 +370,28 @@ class Project:
         return out
 
     def find(self, tries):
-        """The first one that is there. One that is gone counts only when nothing took its place: b.ts for b.js, or a folder for a file."""
-        return next((t for t in tries if t in self.there), None) or next((t for t in tries if t in self.gone), None)
+        """The first one that is there. One that is gone counts only when nothing took its place: b.ts for b.js, or a folder for a file. Button.css doesn't for Button.tsx."""
+        kind = lambda path: next((i for i, ends in enumerate((SCRIPT | TEMPLATE, STYLE, PYTHON)) if posixpath.splitext(path)[1] in ends), None)
+        there, gone = (next((i for i, t in enumerate(tries) if t in some), None) for some in (self.there, self.gone))
+        if gone is None or there is not None and (there < gone or kind(tries[there]) == kind(tries[gone])):
+            return None if there is None else tries[there]
+        return tries[gone]
 
     def file(self, *paths):
         """The first file that is meant by one of these paths, which may lack their end."""
+        tries = []
         for path in paths:
             path = posixpath.normpath(path)
             if path.startswith(".."):
                 continue
             path = "" if path == "." else path
             stem, end = posixpath.splitext(path)
-            tries = [path, *(path + e for e in ENDS)]
+            folder, name = posixpath.split(path)
+            tries += [path, *(path + e for e in ENDS)]
             if end in (".js", ".jsx", ".mjs"):  # TypeScript names what will be there once it is built
                 tries += [stem + e for e in (".ts", ".tsx", ".mts")]
-            folder, name = posixpath.split(path)
-            found = self.find(tries + [posixpath.join(folder, f"_{name}{e}") for e in ("", ".scss", ".sass")] + [posixpath.join(path, f"index{e}") for e in ENDS])
-            if found:
-                return found
-        return None
+            tries += [posixpath.join(folder, f"_{name}{e}") for e in ("", ".scss", ".sass")] + [posixpath.join(path, f"index{e}") for e in ENDS]
+        return self.find(tries)
 
     def home(self, path):
         return next((h for h in self.homes if not h or path.startswith(h + "/")), "")
@@ -340,15 +407,17 @@ class Project:
         beside = posixpath.splitext(path)[1] in STYLE and self.file(posixpath.join(here, name))
         if beside:
             return beside
+        short = []
         for folder, before, after, targets in self.short:
             if folder and not path.startswith(folder + "/"):
                 continue
             if after is None and name != before or after is not None and not (name.startswith(before) and name.endswith(after) and len(name) >= len(before) + len(after)):
                 continue
             star = name[len(before):len(name) - len(after or "")] if after is not None else ""
-            found = self.file(*(t.replace("*", star, 1) for t in targets))
-            if found:
-                return found
+            short += [t.replace("*", star, 1) for t in targets]
+        found = self.file(*short[:40])
+        if found:
+            return found
         if re.match(r"(~~|@@)/", name):
             return self.file(posixpath.join(home, name[3:]))
         if re.match(r"[~@]/", name):
@@ -368,18 +437,22 @@ class Project:
         dots = len(where) - len(where.lstrip("."))
         parts, here = [p for p in where.strip(".").split(".") if p], posixpath.dirname(path)
         own = not dots and parts and parts[0] in OWN
+        bases = [here]
         if dots:
             for _ in range(min(dots, 50) - 1):
-                here = posixpath.dirname(here)
-            bases = [here]
-        elif own:  # Python's own, unless a script has a file of that name beside it
-            bases = [] if posixpath.join(here, "__init__.py") in self.there else [here]
+                bases = [posixpath.dirname(bases[0])]
         else:
-            bases = [here]
             while bases[-1]:
                 bases.append(posixpath.dirname(bases[-1]))
             bases.append("src")
-        tries = [t for base in bases for at in [posixpath.join(base, *parts)] for t in ([posixpath.join(at, f"{what}.py"), posixpath.join(at, what, "__init__.py")] if what else []) + [f"{at}.py", posixpath.join(at, "__init__.py")]]
+        tries = []
+        for base in bases:
+            at = posixpath.join(base, *parts)
+            if what:
+                tries += [posixpath.join(at, f"{what}.py"), posixpath.join(at, what, "__init__.py")]
+            # A name of Python's own means Python's, unless a script has a file of that name beside it, or it names a part that only the project has
+            if not own or len(parts) > 1 or base == here and posixpath.join(here, "__init__.py") not in self.there:
+                tries += [f"{at}.py", posixpath.join(at, "__init__.py")]
         found = self.find([t for t in tries if t != path])
         alone = self.modules.get(parts[0], []) if not found and len(parts) == 1 and not dots and not own else []
         return found or (alone[0] if len(alone) == 1 and alone[0] != path else None)
@@ -398,7 +471,7 @@ class Project:
         """The files that this one uses, in the order in which it names them."""
         said = self.said.get(path, {})
         stem = posixpath.splitext(posixpath.basename(path))[0]
-        found = [self.meant(path, name) for name in said.get("uses", [])]
+        found = [self.meant(path, name) for name in said.get("uses", []) if not self.over()]
         # Without an import, by its name. A component may draw itself
         found += [self.nearest(path, self.parts[tag]) for tag in said.get("tags", []) if tag in self.parts and tag not in self.called(path, stem)]
         found += [self.nearest(path, self.given[call]) for call in said.get("calls", []) if call in self.given]
@@ -413,8 +486,10 @@ def changes(root, since):
     if since and not re.fullmatch(r"[0-9a-f]{40,64}", since):
         raise SystemExit("That isn't a commit")
     begun = since or system.run(["git", "-C", root, "rev-parse", "-q", "--verify", "HEAD"], timeout=45).returncode == 0  # before the first commit everything is new
-    names = git(root, "diff", "--name-status", "-z", "--no-renames", "--no-ext-diff", "--ignore-submodules=dirty", since or "HEAD", "--") if begun else []
-    out = {path: status[0] if status[0] in "AMD" else "M" for status, path in zip(names[::2], names[1::2])}
+    diff = lambda how: git(root, "diff", how, "-z", "--no-renames", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", since or "HEAD", "--") if begun else []
+    names, counts = diff("--name-status"), diff("--numstat")
+    real = {line.split("\t", 2)[2] for line in counts}  # a file that was only written again, with the same text, is in the first list alone
+    out = {path: status[0] if status[0] in "AMD" else "M" for status, path in zip(names[::2], names[1::2]) if path in real}
     return {**out, **{f: "A" for f in git(root, "ls-files", "-o" if begun else "-co", "--exclude-standard", "-z") if f not in out}}
 
 

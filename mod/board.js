@@ -20,6 +20,7 @@ import { theme } from "./theme.js";
 import { many } from "./words.js";
 import { askAgent } from "./work.js";
 
+const MOST = 300; // rows of a tree
 const NARROW = 1300; // a window that has no room for the files, the chat and the board
 /** Shows the board, or closes it. In a narrow window the files make room for it. */
 export function showBoard(on = !boardOf(layout())) {
@@ -214,13 +215,15 @@ export class Board {
     if (!map) return folders(files);
     const of = new Map(files.map(f => [f.path, f])),
       { starts } = sorted(map),
-      rows = rowsOf(map, starts),
+      rows = rowsOf(map, starts, () => false, MOST + 1),
       placed = new Set(rows.map(r => r.file.path)),
-      rest = files.filter(f => !placed.has(f.path));
+      whole = rows.length <= MOST,
+      rest = whole ? files.filter(f => !placed.has(f.path)) : [];
     return [
       v_flex()
         .flex_none()
-        .children(rows.map(r => this.file(of.get(r.file.path), w, t, r, map))),
+        .children(rows.slice(0, MOST).map(r => this.file(of.get(r.file.path), w, t, r, map))),
+      ...(whole ? [] : [line("There is more. The folders show all of them", t, t.dim).text_size(TEXT.small)]),
       ...(rest.length ? [line("On their own", t, t.dim).text_size(TEXT.small), ...folders(rest)] : []),
     ];
   }

@@ -178,6 +178,17 @@ test("no two elements have the same id, however often a file is used", () => {
     );
   }
 });
+test("a chain of a thousand files isn't too deep", () => {
+  const files = Array.from({ length: 20000 }, (_, i) => file(`f${i}`, i < 19999 ? [`f${i + 1}`] : [])),
+    { order, starts } = laidOut({ files });
+  assert.deepEqual([order.length, order[0], starts], [20000, "f19999", ["f0"]]);
+  assert.equal(rowsOf(walkable({ files }), [files[0]]).length, 20000);
+});
+test("a plan that takes a file away says who still wants it", () => {
+  const plan = { files: [{ path: "page.vue", change: "edit", uses: ["old.ts"] }, { path: "old.ts", change: "remove" }] }, // prettier-ignore
+    map = ofPlan(plan, null);
+  assert.ok(isMissed(map.at.get("old.ts"), map));
+});
 test("the largest branch is drawn in time", () => {
   const files = Array.from({ length: 1000 }, (_, i) => file(`src/f${i}.ts`, [1, 2, 3, 4].map(n => i + n * n).filter(n => n < 1000).map(n => `src/f${n}.ts`), { others: i % 3 })); // prettier-ignore
   set({ map: { files, between: [] } });

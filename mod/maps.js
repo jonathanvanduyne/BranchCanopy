@@ -56,16 +56,16 @@ export function sorted(map) {
 export function rowsOf(map, starts, closed = () => false, most = Infinity) {
   const rows = [],
     drawn = new Set();
-  const walk = (path, depth, under) => {
-    if (rows.length >= most) return;
-    const file = map.at.get(path),
+  const todo = starts.map(f => [f.path, 0, null]).reverse(); // a list of its own: a long chain would be too deep for calls
+  while (todo.length && rows.length < most) {
+    const [path, depth, under] = todo.pop(),
+      file = map.at.get(path),
       kids = file.uses.length,
       again = drawn.has(path);
     drawn.add(path);
     rows.push({ file, depth, under, kids: again ? 0 : kids, again: again && kids > 0 });
-    if (!again && !closed(path, depth)) for (const u of file.uses) walk(u, depth + 1, path);
-  };
-  for (const f of starts) walk(f.path, 0, null);
+    if (!again && !closed(path, depth)) for (let i = kids - 1; i >= 0; i--) todo.push([file.uses[i], depth + 1, path]);
+  }
   return rows;
 }
 /** What to read first: the smallest pieces, then what is built with them, each test after what it tests. What fits nowhere comes last. */
@@ -85,21 +85,28 @@ export function readingOrder(map, { starts, tests, alone } = sorted(map)) {
       order.push(one);
     }
   };
-  const walk = path => {
-    if (seen.has(path)) return;
-    seen.add(path);
-    const f = map.at.get(path);
-    f.uses.forEach(walk);
-    if (!f.between) read(f);
-  };
-  for (const f of starts) walk(f.path);
+  for (const f of starts) {
+    const way = seen.has(f.path) ? [] : [[f, 0]]; // from the start down to where it is now: [file, how many of its uses were seen]
+    seen.add(f.path);
+    while (way.length) {
+      const at = way[way.length - 1],
+        next = at[0].uses[at[1]++];
+      if (next === undefined) {
+        way.pop();
+        if (!at[0].between) read(at[0]);
+      } else if (!seen.has(next)) {
+        seen.add(next);
+        way.push([map.at.get(next), 0]);
+      }
+    }
+  }
   return { order, rest: [...waiting.keys(), ...alone] };
 }
 /** A change here can show somewhere else too: files that this branch doesn't change use it. A new file can't surprise anybody, and neither can a page that only
  * the router opens. */
 export const isShared = (f, map) => f.status === "M" && f.others > 0 && f.others + (map.used.get(f.path)?.length ?? 0) > 1;
 /** How many files still want it, tests too. */
-export const wanting = (f, map) => f.others + (map.used.get(f.path)?.length ?? 0) + (f.tested ?? 0);
+export const wanting = (f, map) => (f.others ?? 0) + (map.used.get(f.path)?.length ?? 0) + (f.tested ?? 0);
 /** It is gone, and something still wants it. */
 export const isMissed = (f, map) => f.status === "D" && wanting(f, map) > 0;
 /** { missed, shared }: what to look at closely, the file that most others use first. */
@@ -131,7 +138,7 @@ export function ofPlan(plan, map) {
 export const viewNow = () => kept.view.get() ?? "files";
 export const showView = view => kept.view.set(view);
 /** The map of this worktree, or null while it is being read. */
-export const mapOf = root => (kept.map.get()?.root === root ? kept.map.get() : null);
+export const mapOf = root => (kept.map.get()?.root === root && kept.map.get().laid ? kept.map.get() : null);
 const paths = files => files.map(f => f.path);
 /** What takes long to work out of a map, done once after it is read: a drawing has only 50 ms. */
 export function laidOut(read) {
@@ -176,8 +183,9 @@ export class Maps {
       let got;
       try {
         got = await tool("map.py", ["read", git.root, ...(git.fork ? [git.fork] : [])], 60000);
+        got.laid = laidOut(got);
       } catch (e) {
-        got = { error: String(e.message ?? e) };
+        got = { error: String(e.message ?? e), laid: laidOut({}) };
       }
       this.busy = false;
       this.root = git.root;
@@ -186,7 +194,7 @@ export class Maps {
       const now = JSON.stringify([git.root, got]);
       if (now === this.last && mapOf(git.root)) return;
       this.last = now;
-      kept.map.set({ ...got, laid: laidOut(got), root: git.root, at: Date.now() });
+      kept.map.set({ ...got, root: git.root, at: Date.now() });
     });
   }
 }

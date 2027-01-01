@@ -143,7 +143,8 @@ class Map(unittest.TestCase):
             self.assertTrue(maps.read(str(self.root))["limited"])
 
     def test_no_text_takes_it_long(self):
-        for text in ("import " * 40000, "'" * 50000, "/*" * 50000, "`" + "\\" * 50000, "<script>" * 20000, "<" * 50000, "export {" * 20000, "from" + " " * 50000, "import" + " " * 400000, '"' + '\\"' * 190000, "`" + "\\`" * 190000, "=/[" * 100000, "export" + " " * 400000, "<!--" * 30000, "<script" * 20000, "from a import (" * 20000, "{" * 90000, '"""' * 50001, "<a-b" * 50000, "from/* " * 30000, "'\"" * 50000):
+        for text in ("import " * 40000, "'" * 50000, "/*" * 50000, "`" + "\\" * 50000, "<script>" * 20000, "<" * 50000, "export {" * 20000, "from" + " " * 50000, "import" + " " * 400000, '"' + '\\"' * 190000, "`" + "\\`" * 190000, "=/[" * 100000, "=" + ("[" + "=/[" * 66 + "]") * 1900, "from " + "." * 399000, ("from " + "." * 2000 + "\n") * 190, ("import " + "a" * 2900 + " as x from ") * 130, ("$import" * 420 + " as x from ") * 130,
+                     "/*" * 190000, "let {" * 70000, "a=b " * 90000, "export" + " " * 400000, "<!--" * 30000, "<script" * 20000, "from a import (" * 20000, "{" * 90000, '"""' * 50001, "<a-b" * 50000, "from/* " * 30000, "'\"" * 50000):
             for name in ("a.ts", "a.vue", "a.py", "a.scss"):
                 began = time.monotonic()
                 maps.understood(name, text, True)
@@ -173,23 +174,49 @@ class Map(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             maps.read(str(self.root), "a" * 40)
 
+    def test_a_file_that_was_only_written_again_did_not_change(self):
+        self.write({"a.ts": "1", "b.ts": "2"})
+        since = self.commit()
+        os.utime(self.root / "a.ts", (1, 1))
+        self.write({"b.ts": "3"})
+        for commit in (None, since):
+            self.assertEqual([f["path"] for f in maps.read(str(self.root), commit)["files"]], ["b.ts"])
+
+    def test_what_moved_and_what_only_has_the_same_name(self):
+        for gone, new, text, still in (("src/old/a.ts", "src/new/a.ts", 'import "@x/a"', 0), ("src/Button.tsx", "src/Button.css", 'import "./Button"', 1), ("src/en.ts", "src/en.json", 'import "./en"', 1)):
+            with self.subTest(new):
+                shutil.rmtree(self.root / "src", ignore_errors=True)
+                self.write({gone: "", "src/b.ts": text, "tsconfig.json": '{"compilerOptions": {"paths": {"@x/*": ["./src/old/*", "./src/new/*"]}}}'})
+                since = self.commit()
+                self.write({gone: None, new: ""})
+                files = {f["path"]: f for f in maps.read(str(self.root), since)["files"]}
+                self.assertEqual((files[gone]["others"], files[new]["others"]), (still, 1 - still))
+
+    def test_a_quote_in_a_pattern_or_a_text_hides_nothing(self):
+        for text in ("const f = s => { return /`/.test(s) }", "s.replace(\n    /`/g, '')", "const p = <p>Press ` to open</p>;\n", "const p = [/[\"'`/]/, a / b / c]", "const u = /https?:\\/\\//"):
+            with self.subTest(text):
+                self.assertEqual(self.one(f"{text}\nconst m = lazy(() => import('./m'))\nexport * from './n'", "src/m.ts", "src/n.ts", path="src/a.tsx"), ["src/m.ts", "src/n.ts"])
+
     def test_names_that_a_file_has_from_elsewhere(self):
-        vue = {"package.json": '{"dependencies": {"nuxt": "4"}}', "src/utils/a.ts": "export const format = 1, currentUser = 2; export function euro() {}; export const currentPage = 3"}
+        vue = {"package.json": '{"dependencies": {"nuxt": "4"}}', "src/utils/a.ts": "export const format = 1, currentUser = 2; export function euro() {}; export const currentPage = 3, a = 1; export const colors = []; export const noop = 0; export class CartError {}; export const MAX_ITEMS = 9"}
         here = ["src/components/Button.vue", "src/components/b/Tree.vue"]
         self.assertEqual(self.one('<script setup>import { Button } from "primevue"</script><template><Button/></template>', *here, path="src/components/x/Tree.vue", files=vue), [])
         self.assertEqual(self.one("<template><Tree/></template>", *here, path="src/components/x/Tree.vue", files=vue), [], "it draws itself")
         for text, found in (('<p :title="euro(1)">', True), ("<p>Don't {{ euro(1) }} it's</p>", True), ("<script>const a = `${euro(1)}`</script>", True), ("<script>const a = [...euro()]</script>", True),
-                            ("<p v-if='currentPage'>", True), ("<script>b.euro(); const o = {format: 1}</script>", False), ("<script>function euro() {}; euro()</script>", False)):
+                            ("<p v-if='currentPage'>", True), ("<script>b.euro(); const o = {format: 1}</script>", False), ("<script>function euro() {}; euro()</script>", False),
+                            ("<script>const { euro, x: format } = useIt(); euro(format())</script>", False), ("<script>import { euro } from '#imports'; euro()</script>", True), ("<p v-for='c in colors'>", True),
+                            ("<script>const { x = noop, y } = it</script>", True), ("<script>run(noop)</script>", True), ("<script>if (e instanceof CartError) a = MAX_ITEMS</script>", True)):
             with self.subTest(text):
                 self.assertEqual(self.one(text, path="src/x.vue", files=vue), ["src/utils/a.ts"] if found else [])
 
     def test_python_has_modules_of_its_own(self):
         self.assertEqual(self.one("import logging, types, other", "src/logging.py", "src/types.py", "src/__init__.py", "src/other.py", path="src/v.py"), ["src/other.py"])
         self.assertEqual(self.one("import types", "src/types.py", path="src/v.py"), ["src/types.py"], "a script takes the one beside it")
+        self.assertEqual(self.one("from queue.job import x\nfrom queue import job, Queue\nfrom test.helpers import y", "queue/job.py", "queue/__init__.py", "test/helpers.py", path="src/v.py"), ["queue/job.py", "test/helpers.py"])
         self.assertEqual(self.one("from . import (one)\nfrom .b import x, \\\n  y", "src/one.py", "src/b/x.py", "src/b/y.py", path="src/v.py"), ["src/one.py", "src/b/x.py", "src/b/y.py"])
 
     def test_styles_inside_and_beside(self):
-        text = '<script src="./z.ts"></script><style src="./y.css" /><template><B-c/></template><style lang="scss">@use "./x" with ($a: "./no"); @import "./p", "./q"; @import url(./r.css);\n// @use "./no"\n</style>'
+        text = '<script src="./z.ts"></script><style src="./y.css" /><template><B-c/></template><style lang="scss">@use "./x" with ($a: "./no"); @import "./p",\n  "./q"; @import url(./r.css);\n// @use "./no"\n</style>'
         names = ["src/z.ts", "src/y.css", "src/_x.scss", "src/p.scss", "src/q.css", "src/r.css"]
         self.assertEqual(self.one(text, *names, "src/no.css", path="src/a.vue"), names)
 
