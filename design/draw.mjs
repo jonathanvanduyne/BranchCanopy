@@ -221,6 +221,7 @@ state.herdr = {
   panes: () => state.panes,
   layout: () => state.layout,
   terminals: () => [],
+  fonts: () => ["Inter", "Hack"],
   focused: none,
   window: () => ({ platform: state.platform, active: true, buttons: false, fullscreen: state.fullscreen }),
   settings: () => ({ zoom: state.zoom }),

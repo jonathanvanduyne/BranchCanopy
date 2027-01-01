@@ -2,15 +2,35 @@
 // same way, so nothing here asks for a confirmation. The dialog itself is setup.js; `prefer` and `bring` are its methods.
 import { div } from "gpui-kit";
 import { Popover, h_flex, v_flex } from "gpui-base";
+import { fonts, playSound, settings } from "herdr";
 
-import { button, closeX } from "./button.js";
+import { button, closeX, tab } from "./button.js";
 import { THEMES, TINT, themeOf } from "./colors.js";
 import { agentName, icon, inNoteFont, prefers, press } from "./data.js";
-import { CARD_ICONS, CODE_SIZES, EDITORS, NOTE_FONTS, OPEN_CHAT, REPO_HEADERS, editorsFound } from "./defaults.js";
+import {
+  CARD_ICONS,
+  CARD_SHOWS,
+  CHAT_SIZES,
+  CODE_FONTS,
+  CODE_SIZES,
+  DENSITY,
+  EDITORS,
+  FONTS,
+  LOOKS,
+  MOTION,
+  NOTE_FONTS,
+  OPEN_CHAT,
+  OPEN_WITH,
+  REPO_HEADERS,
+  SOUNDS,
+  editorsFound,
+  lookOf,
+} from "./defaults.js";
 import { field } from "./field.js";
 import { kept } from "./kept.js";
 import { worktreeColors } from "./palette.js";
-import { ROUND, SPACE, TEXT, circle } from "./sizes.js";
+import { nothing } from "./notice.js";
+import { HEIGHT, ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { toggle } from "./toggle.js";
 
 const ICONS = {
@@ -20,9 +40,22 @@ const ICONS = {
   tests: ["mods/canopy/flask.svg", "Tests"],
 };
 
-/** A section: its name as a heading, and its settings in a box below. */
-const group = (title, note, t, ...inside) =>
-  v_flex()
+let wanted = ""; // what you look for, in small letters, while the tab is drawn
+const found = (...words) => !wanted || words.some(w => (Array.isArray(w) ? w.join(" ") : (w ?? "")).toLowerCase().includes(wanted));
+/** Something in a section that is found by these words. */
+class Known {
+  constructor(el, words) {
+    this.el = el;
+    this.found = found(...words);
+  }
+}
+const known = (el, ...words) => new Known(el, words);
+/** A section: its name as a heading, and its settings in a box below. While you look for something, only those with it. */
+function group(title, note, t, ...all) {
+  const whole = wanted && found(title, note),
+    inside = all.flat().filter(x => x && (!wanted || whole || (x instanceof Known && x.found)));
+  if (!inside.length) return null;
+  return v_flex()
     .flex_none()
     .gap(8)
     .child(
@@ -31,10 +64,22 @@ const group = (title, note, t, ...inside) =>
         .child(div().text_size(TEXT.heading).font_bold().text_color(t.foreground).child(title))
         .when(Boolean(note), el => el.child(div().text_size(TEXT.body).text_color(t.muted).child(note))),
     )
-    .child(v_flex().px(14).py(12).gap(10).rounded(ROUND.card).border_1().border_color(t.input).bg(t.background).children(inside));
+    .child(
+      v_flex()
+        .px(14)
+        .py(12)
+        .gap(10)
+        .rounded(ROUND.card)
+        .border_1()
+        .border_color(t.input)
+        .bg(t.background)
+        .children(inside.map(x => (x instanceof Known ? x.el : x))),
+    );
+}
 
-/** One setting: what it does on the left, what changes it on the right. */
-const row = (words, note, t, control) =>
+/** One setting: what it does on the left, what changes it on the right. `more`: other words to find it by. */
+const row = (words, note, t, control, more = "") => known(line(words, note, t, control), words, note, more);
+const line = (words, note, t, control) =>
   h_flex()
     .min_h(32)
     .gap(14)
@@ -52,7 +97,11 @@ const row = (words, note, t, control) =>
 /** An on/off switch for one preference. Its whole row can be clicked. */
 function setting(dialog, key, words, note, t) {
   const on = prefers(key);
-  return press(row(words, note, t, toggle(on, t)).id(`prefer-${key}`), (_e, cx) => dialog.prefer(cx, key, !on));
+  return known(
+    press(line(words, note, t, toggle(on, t)).id(`prefer-${key}`), (_e, cx) => dialog.prefer(cx, key, !on)),
+    words,
+    note,
+  );
 }
 
 /** The palettes you brought in. The one in use is always among them, also when it came with canopy.json. */
@@ -63,12 +112,13 @@ export function ownPalettes() {
 }
 
 /** A theme or a palette to pick, with its first colors on its own background. */
-function swatch(id, name, settings, on, t, fn, remove) {
+function swatch(id, name, settings, on, t, fn, { remove, other = null } = {}) {
   return press(
     v_flex()
       .id(`colors-${id}`)
-      .flex_none()
-      .w(148)
+      .flex_1()
+      .min_w(108)
+      .max_w(148)
       .rounded(ROUND.card)
       .overflow_hidden()
       .border_2()
@@ -77,14 +127,23 @@ function swatch(id, name, settings, on, t, fn, remove) {
       .child(
         h_flex()
           .h(38)
-          .px(11)
-          .gap(5)
-          .items_center()
-          .bg(themeOf(settings).ground)
           .children(
-            worktreeColors(settings)
-              .slice(0, 6)
-              .map(color => div().w(14).h(14).rounded(circle(14)).bg(color)),
+            // The one that follows the system is half of each.
+            (other ? [settings, other] : [settings]).map((settings, _i, both) =>
+              h_flex()
+                .flex_1()
+                .h_full()
+                .px(9)
+                .gap(4)
+                .items_center()
+                .overflow_hidden()
+                .bg(themeOf(settings).ground)
+                .children(
+                  worktreeColors(settings)
+                    .slice(0, 6 / both.length)
+                    .map(color => div().flex_none().w(11).h(11).rounded(circle(11)).bg(color)),
+                ),
+            ),
           ),
       )
       .child(
@@ -118,27 +177,33 @@ function colors(dialog, t) {
     now = themeOf(settings);
   const small = (id, words, tip, fn) => button(id, words, "quiet", t, fn, { size: "compact", tip });
   const themes = Object.entries(THEMES).map(([id, theme]) =>
-    swatch(id, theme.name, { theme: id }, !palette && theme === now, t, (_e, cx) => dialog.wear(cx, id)),
+    swatch(id, theme.name, { theme: id }, !palette && theme === now && settings?.theme !== "system", t, (_e, cx) => dialog.wear(cx, id)),
   );
+  const follows = settings?.theme === "system",
+    system = swatch("system", "As the system", { theme: "light" }, !palette && follows, t, (_e, cx) => dialog.wear(cx, "system"), {
+      other: { theme: "proton" },
+    });
   const own = ownPalettes().map((p, i) =>
-    swatch(
-      `own-${i}`,
-      p.name,
-      { ...settings, palette: p },
-      p.name === palette?.name,
-      t,
-      (_e, cx) => dialog.prefer(cx, "palette", p),
-      closeX(`drop-palette-${i}`, 20, "Remove this palette", t, (_e, cx) => dialog.dropPalette(cx, p.name)),
-    ),
+    swatch(`own-${i}`, p.name, { ...settings, palette: p }, p.name === palette?.name, t, (_e, cx) => dialog.prefer(cx, "palette", p), {
+      remove: closeX(`drop-palette-${i}`, 20, "Remove this palette", t, (_e, cx) => dialog.dropPalette(cx, p.name)),
+    }),
   );
   return group(
     "Colors",
     "The whole window, or your own colors on top of the theme you are in",
     t,
-    h_flex()
-      .flex_wrap()
-      .gap(8)
-      .children([...themes, ...own]),
+    known(
+      v_flex()
+        .gap(8)
+        .child(
+          h_flex()
+            .gap(8)
+            .children([...themes, system]),
+        )
+        .children(own.length ? [h_flex().flex_wrap().gap(8).children(own)] : []),
+      "theme dark light system palette",
+      ...Object.values(THEMES).map(x => x.name),
+    ),
     h_flex()
       .gap(8)
       .items_center()
@@ -227,28 +292,36 @@ function repoHeaders(dialog, t) {
     );
 }
 
-/** What the menu on a card offers. */
-function cards(dialog, t) {
-  const on = prefers("card_icons");
-  return h_flex()
-    .flex_wrap()
-    .gap(6)
-    .children(
-      CARD_ICONS.map(id =>
-        dialog.pick(`icon-${id}`, ICONS[id][1], ICONS[id][0], t.accent, on.includes(id), t, (_e, cx) =>
-          dialog.prefer(
-            cx,
-            "card_icons",
-            CARD_ICONS.filter(i => on.includes(i) !== (i === id)),
-          ),
-        ),
-      ),
+/** Several to choose from, each on or off by itself. `all`: {id: [name, icon]}. Without an icon a tick says that it is on. */
+function several(dialog, key, title, all, t) {
+  const on = prefers(key),
+    ids = Object.keys(all);
+  const flip = id => (_e, cx) =>
+    dialog.prefer(
+      cx,
+      key,
+      ids.filter(i => on.includes(i) !== (i === id)),
     );
+  return known(
+    v_flex()
+      .gap(6)
+      .child(div().text_size(TEXT.control).child(title))
+      .child(
+        h_flex()
+          .flex_wrap()
+          .gap(6)
+          .children(
+            ids.map(id => dialog.pick(`${key}-${id}`, all[id][0], all[id][1] ?? (on.includes(id) ? "check" : "plus"), t.accent, on.includes(id), t, flip(id))),
+          ),
+      ),
+    title,
+    ...Object.values(all).map(([name]) => name),
+  );
 }
 
 /** A list to choose one value of a preference from. `choices`: {value: name}. `look` may dress a name up. `unlisted` is what to show
- * when the value in use is not among the choices. Only one list is open at a time. */
-function choice(dialog, key, choices, t, look = el => el, unlisted = "") {
+ * when the value in use is not among the choices. `then`: what else a choice does. Only one list is open at a time. */
+function choice(dialog, key, choices, t, look = el => el, unlisted = "", then = () => {}) {
   const now = prefers(key),
     show = (open, cx) => {
       dialog.picking = open ? key : null;
@@ -306,6 +379,7 @@ function choice(dialog, key, choices, t, look = el => el, unlisted = "") {
               (_e, cx) => {
                 show(false, cx);
                 dialog.prefer(cx, key, id);
+                then(id);
               },
             ),
           ),
@@ -340,10 +414,8 @@ function editor(dialog, t) {
   ];
 }
 
-/** Smaller and larger, next to a line of code in that size. */
-function codeSize(dialog, t) {
-  const size = prefers("code_size"),
-    [least, most] = CODE_SIZES;
+/** Smaller and larger. `least` and `most`: how far it goes, `now`: what it is, also when Herdr says so. */
+function sizes(dialog, key, words, note, now, [least, most], t) {
   const step = (id, mark, to) =>
     to < least || to > most
       ? h_flex()
@@ -364,51 +436,209 @@ function codeSize(dialog, t) {
             .bg(t.raised)
             .hover(s => s.bg(t.hover))
             .child(icon(mark, 13, t.foreground)),
-          (_e, cx) => dialog.prefer(cx, "code_size", to),
+          (_e, cx) => dialog.prefer(cx, key, to),
         );
   return row(
-    "Text size",
-    null,
+    words,
+    note,
     t,
     h_flex()
       .flex_none()
       .gap(6)
       .items_center()
-      .child(step("code-smaller", "minus", size - 1))
-      .child(h_flex().w(26).justify_center().text_size(TEXT.control).child(String(size)))
-      .child(step("code-larger", "plus", size + 1)),
+      .child(step(`${key}-smaller`, "minus", now - 1))
+      .child(h_flex().w(26).justify_center().text_size(TEXT.control).child(String(now)))
+      .child(step(`${key}-larger`, "plus", now + 1)),
+    "text size larger smaller",
   );
 }
 
-export const lookTab = (dialog, t) => [
-  colors(dialog, t),
-  group("Several repositories", "How the header shows them. With one repository nothing changes", t, repoHeaders(dialog, t)),
-  group("Worktree cards", "What you want in the menu behind the three dots", t, cards(dialog, t)),
-  group(
-    "Opening worktrees",
-    "",
+/** A font: Herdr's own, or one of those that this computer has. The one in use is always among them. */
+function font(dialog, key, words, note, all, t) {
+  const here = new Set(fonts()),
+    now = prefers(key),
+    list = [...new Set([...all.filter(f => here.has(f)), ...(now ? [now] : [])])];
+  return row(
+    words,
+    note,
     t,
-    setting(dialog, "push_new", "Push the new branch right away", "Off, it stays on this computer until you publish it", t),
-    row("With an earlier chat", "When you open a worktree, or after a restart", t, choice(dialog, "open_chat", OPEN_CHAT, t)),
-  ),
-  group(
-    "Window",
-    "",
-    t,
-    setting(dialog, "logo", "Logo in the corner", "Off, your worktrees get its room", t),
-    setting(dialog, "colored_frames", "Frames in the worktree's color", "Shows at a glance which worktree you are in", t),
-    setting(
-      dialog,
-      "plan_board",
-      "Plan board",
-      `${agentName()} keeps its plan on a board beside the chat. For that it gets a skill in your own folder of skills`,
+    choice(dialog, key, Object.fromEntries([["", "As it comes"], ...list.map(f => [f, f])]), t, (el, id) => (id ? el.font_family(id) : el)),
+  );
+}
+/** A small picture of the window in a look: its header, and which islands there are. */
+function miniature(look, t) {
+  const colors = worktreeColors(kept.config.get()),
+    tight = look.density === "compact";
+  const bar = w => div().flex_none().w(w).h(2).rounded(ROUND.hair).bg(t.input),
+    island = lines =>
+      v_flex()
+        .p(3)
+        .gap(tight ? 2 : 4)
+        .overflow_hidden()
+        .rounded(ROUND.hair)
+        .border_1()
+        .border_color(look.colored_frames ? colors[0] : t.input)
+        .children(Array.from({ length: tight ? lines + 1 : lines }, (_, i) => bar([14, 9, 12, 7][i % 4]))),
+    dots = (some, size) =>
+      h_flex()
+        .gap(2)
+        .children(some.map(i => div().flex_none().size(size).rounded(circle(size)).bg(colors[i])));
+  const files = island(4).flex_1().h_full();
+  return v_flex()
+    .h(54)
+    .p(5)
+    .gap(3)
+    .bg(t.chrome)
+    .children(look.repo_header === "rows" ? [dots([0, 1, 2, 3], 3), dots([0, 1], 4)] : [dots(look.repo_header === "next" ? [0] : [0, 1, 2], 4)])
+    .child(
+      h_flex()
+        .flex_1()
+        .min_h(0)
+        .gap(3)
+        .children(look.open_with === "focus" ? [files] : [v_flex().flex_1().h_full().gap(3).child(island(1)).child(island(2).flex_1()), files]),
+    );
+}
+/** Whole looks. Each is a start: what you change after that stays. */
+function looks(dialog, t) {
+  const now = lookOf(prefers),
+    tile = ([id, [name, about, look]]) =>
+      press(
+        v_flex()
+          .id(`look-${id}`)
+          .flex_1()
+          .min_w(0)
+          .rounded(ROUND.card)
+          .overflow_hidden()
+          .border_2()
+          .border_color(id === now ? t.accent : t.input)
+          .hover(s => s.border_color(id === now ? t.accent : t.dim))
+          .tooltip(about)
+          .child(miniature(look, t))
+          .child(
+            h_flex()
+              .h(HEIGHT.compact)
+              .justify_center()
+              .items_center()
+              .bg(id === now ? t.accent + TINT.soft : t.raised)
+              .text_size(TEXT.small)
+              .font_medium()
+              .text_color(id === now ? t.foreground : t.muted)
+              .child(name),
+          ),
+        (_e, cx) => dialog.preferAll(cx, look),
+      );
+  return known(
+    v_flex()
+      .gap(SPACE.normal)
+      .child(h_flex().gap(SPACE.normal).children(Object.entries(LOOKS).map(tile)))
+      .child(
+        div()
+          .text_size(TEXT.small)
+          .text_color(t.dim)
+          .child(now ? LOOKS[now][1] : "Your own mix"),
+      ),
+    ...Object.values(LOOKS).flatMap(([name, about]) => [name, about]),
+  );
+}
+const names = all => Object.fromEntries(Object.entries(all).map(([id, name]) => [id, Array.isArray(name) ? name[0] : name]));
+
+/** The pages, each with its sections. Whoever looks for something looks in all of them. */
+const PAGES = { theme: "Theme", header: "Header", window: "Window", code: "Code" };
+const pages = (dialog, t) => ({
+  theme: [
+    group("Start from a look", "It sets several of the things below at once", t, looks(dialog, t)),
+    colors(dialog, t),
+    group(
+      "Text",
+      "",
       t,
+      font(dialog, "font", "Font", "Of the window", FONTS, t),
+      font(dialog, "code_font", "Font for code", "In the editor, the chat and the terminals", CODE_FONTS, t),
+      sizes(dialog, "chat_size", "Size in the chat", "And in the terminals", prefers("chat_size") || Math.round(settings().font_size ?? 14), CHAT_SIZES, t),
+      row("Rows in lists", "Files, changes and the first screen", t, choice(dialog, "density", names(DENSITY), t), "density compact roomy space"),
     ),
-    setting(dialog, "notes", "Sticky notes", "In the menu on a card. Those you write hang on the card", t),
-    row("Sticky note font", null, t, noteFont(dialog, t)),
-  ),
-  group("Code", "", t, codeSize(dialog, t), setting(dialog, "indent_rainbow", "Rainbow indentation", null, t), ...editor(dialog, t)),
-];
+  ],
+  header: [
+    group(
+      "Several repositories",
+      "How the header shows them. With one repository nothing changes",
+      t,
+      known(repoHeaders(dialog, t), ...Object.values(REPO_HEADERS).flat()),
+    ),
+    group(
+      "Worktree cards",
+      "",
+      t,
+      several(dialog, "card_shows", "A card says", Object.fromEntries(Object.entries(CARD_SHOWS).map(([id, name]) => [id, [name]])), t),
+      several(dialog, "card_icons", "Its menu behind the three dots has", Object.fromEntries(CARD_ICONS.map(id => [id, [ICONS[id][1], ICONS[id][0]]])), t),
+    ),
+  ],
+  window: [
+    group(
+      "Opening worktrees",
+      "",
+      t,
+      setting(dialog, "push_new", "Push the new branch right away", "Off, it stays on this computer until you publish it", t),
+      row("With an earlier chat", "When you open a worktree, or after a restart", t, choice(dialog, "open_chat", OPEN_CHAT, t)),
+    ),
+    group(
+      "Window",
+      "",
+      t,
+      row("When BranchCanopy opens, show", "The islands beside the chat", t, choice(dialog, "open_with", OPEN_WITH, t), "islands focus summary files"),
+      row("What moves", "Menus that slide, dots that glide", t, choice(dialog, "motion", MOTION, t), "motion animation less"),
+      setting(dialog, "logo", "Logo in the corner", "Off, your worktrees get its room", t),
+      setting(dialog, "colored_frames", "Frames in the worktree's color", "Shows at a glance which worktree you are in", t),
+      setting(
+        dialog,
+        "plan_board",
+        "Plan board",
+        `${agentName()} keeps its plan on a board beside the chat. For that it gets a skill in your own folder of skills`,
+        t,
+      ),
+      setting(dialog, "notes", "Sticky notes", "In the menu on a card. Those you write hang on the card", t),
+      row("Sticky note font", null, t, noteFont(dialog, t)),
+    ),
+  ],
+  code: [
+    group(
+      "Code",
+      "",
+      t,
+      sizes(dialog, "code_size", "Text size", "In the editor", prefers("code_size"), CODE_SIZES, t),
+      setting(dialog, "indent_rainbow", "Rainbow indentation", null, t),
+      ...editor(dialog, t),
+    ),
+  ],
+});
+/** The pages' names, and a field to find something in all of them. */
+export function lookTab(dialog, t) {
+  wanted = dialog.find.value().trim().toLowerCase();
+  try {
+    const every = pages(dialog, t),
+      page = dialog.page ?? "theme",
+      some = (wanted ? Object.values(every).flat() : every[page]).filter(Boolean);
+    return [
+      h_flex()
+        .flex_none()
+        .gap(SPACE.hair)
+        .items_center()
+        .children(
+          Object.entries(PAGES).map(([id, words]) =>
+            tab(`look-page-${id}`, words, !wanted && id === page, null, t, () => {
+              dialog.page = id;
+              dialog.find.set_value("");
+            }),
+          ),
+        )
+        .child(div().flex_1())
+        .child(field("settings-find", dialog.find, dialog.finding, t).w(190)),
+      ...(some.length ? some : [nothing("No setting has that in it", t)]),
+    ];
+  } finally {
+    wanted = "";
+  }
+}
 
 export const noticesTab = (dialog, t) => [
   group(
@@ -418,6 +648,12 @@ export const noticesTab = (dialog, t) => [
     setting(dialog, "notify_claude", `${agentName()} is done or has a question`, null, t),
     setting(dialog, "notify_checks", "A check on my pull request fails", null, t),
     setting(dialog, "notify_bots", "A bot comments", "People's comments always reach you", t),
+    row(
+      "What you hear",
+      "With each of these",
+      t,
+      choice(dialog, "sound", SOUNDS, t, undefined, "", id => id !== "none" && playSound(id)),
+    ),
   ),
   group("Reviews", "", t, setting(dialog, "review_bots", "List pull requests by bots too", null, t)),
 ];

@@ -2,7 +2,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { TINT } from "./colors.js";
-import { icon, press } from "./data.js";
+import { icon, moves, press } from "./data.js";
 import { reach } from "./keys.js";
 import { ICON, ROUND, SPACE, TEXT, circle } from "./sizes.js";
 
@@ -26,7 +26,7 @@ export const toggle = (on, t) =>
         .h(16)
         .rounded(circle(16))
         .bg(on ? t.solid_foreground : t.muted)
-        .transition("left", 120),
+        .when(moves(), el => el.transition("left", 120)),
     );
 /** The box of a tick. `color`: red when it lets something be lost. */
 export const tick = (on, color, t) =>

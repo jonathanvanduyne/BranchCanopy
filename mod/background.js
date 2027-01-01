@@ -5,7 +5,23 @@ import { notify, readTextFile, window, writeTextFile } from "herdr";
 import { Asks } from "./asks.js";
 import { Plans } from "./plans.js";
 import { Bell } from "./bell.js";
-import { CONFIG, HERE, assignColors, keepOwners, keepTheme, openSetup, prs, takeSettings, testsOf, ticketOf, tidyAside, tool, worktrees } from "./data.js";
+import {
+  CONFIG,
+  HERE,
+  assignColors,
+  keepFonts,
+  keepOwners,
+  keepTheme,
+  openSetup,
+  prefers,
+  prs,
+  takeSettings,
+  testsOf,
+  ticketOf,
+  tidyAside,
+  tool,
+  worktrees,
+} from "./data.js";
 import { leaveHome } from "./home.js";
 import { Jobs } from "./jobs.js";
 import { kept } from "./kept.js";
@@ -48,6 +64,7 @@ export class Background {
     every(1000, cx => this.stacks(cx));
     every(1000, cx => this.asks.look(cx));
     every(1000, cx => this.plans.look(cx));
+    every(1000, cx => this.looks(cx));
     every(1000, () => {
       this.bell.chats();
       this.requests.look();
@@ -95,12 +112,35 @@ export class Background {
         const settings = JSON.parse(text);
         takeSettings(settings);
         await keepTheme(settings);
+        await keepFonts(settings);
       }
       this.configText = text;
       this.configError = null;
     } catch (e) {
       this.configError = `canopy.json: ${e.message ?? e}`;
     }
+  }
+
+  /** How the system looks, once a minute and only while a setting follows it. */
+  looks(cx) {
+    const follows = prefers("theme") === "system" || prefers("motion") === "system";
+    if (!kept.config.get() || !follows || this.asking || (Date.now() < (this.looksDue ?? 0) && this.followed === prefers("theme"))) return;
+    this.asking = true;
+    this.followed = prefers("theme");
+    cx.spawn(async () => {
+      try {
+        const now = await tool("system.py", ["looks"], 20000);
+        if (JSON.stringify(now) === JSON.stringify(kept.looks.get())) return;
+        kept.looks.set(now);
+        takeSettings(kept.config.get()); // the theme goes with it
+        await keepTheme(kept.config.get());
+      } catch {
+        /* it stays as it was */
+      } finally {
+        this.asking = false;
+        this.looksDue = Date.now() + 60000;
+      }
+    });
   }
 
   ask(...args) {

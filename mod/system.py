@@ -18,6 +18,34 @@ PROJECT_PYTHON, VENV = ("python", ".venv/Scripts") if WINDOWS else ("python3", "
 HANGUP = getattr(signal, "SIGHUP", None)  # what a closing terminal sends. Windows has no such thing: there BranchCanopy presses Ctrl+C first (close.js)
 
 
+# --- how it looks ---------------------------------------------------------------------
+
+
+def looks():
+    """{dark, still}: whether the system is dark, and whether it is set to move as little as possible. What can't be told is None."""
+    def said(*args):
+        try:
+            r = run(list(args), timeout=10)
+            return r.stdout.strip() if r.returncode == 0 else None
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+    if MAC:
+        return {"dark": said("defaults", "read", "-g", "AppleInterfaceStyle") == "Dark", "still": said("defaults", "read", "com.apple.universalaccess", "reduceMotion") == "1"}
+    if WINDOWS:
+        import ctypes
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+                dark = winreg.QueryValueEx(key, "AppsUseLightTheme")[0] == 0
+        except OSError:
+            dark = None
+        moves = ctypes.c_int(1)
+        ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(moves), 0)  # SPI_GETCLIENTAREAANIMATION
+        return {"dark": dark, "still": not moves.value}
+    scheme, animations = (said("gsettings", "get", "org.gnome.desktop.interface", k) for k in ("color-scheme", "enable-animations"))
+    return {"dark": "dark" in scheme if scheme else None, "still": animations == "false"}
+
+
 # --- programs -------------------------------------------------------------------------
 
 found = {}
@@ -663,5 +691,6 @@ def write_credential(service, account, value, label):
         raise RuntimeError(f"Windows didn't save it ({ctypes.FormatError(ctypes.get_last_error()).strip()})")
 
 
-if __name__ == "__main__":  # system.py banner <title> <text>
-    print("true" if banner(*sys.argv[2:4]) else "false")
+if __name__ == "__main__":  # system.py banner <title> <text>, or system.py looks
+    import json
+    print(json.dumps(looks() if sys.argv[1] == "looks" else bool(banner(*sys.argv[2:4]))))

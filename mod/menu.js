@@ -17,6 +17,7 @@ import {
   headerHeight,
   isDefault,
   isHome,
+  moves,
   openNotes,
   openStack,
   openTests,
@@ -192,7 +193,7 @@ export class Menu {
         .rounded(ROUND.card)
         .left(here ? 0 : -18)
         .opacity(here ? 1 : 0)
-        .transition("left", { duration: 180, easing: "ease-out" })
+        .when(moves(), el => el.transition("left", { duration: 180, easing: "ease-out" }))
         .when(on, el => el.bg(fill))
         .hover(s => s.bg(fill)),
       (_e, cx) => this.pick(r, cx),
@@ -295,7 +296,7 @@ export class Menu {
               .pt(SPARE)
               .px(8)
               .gap(2)
-              .spring("top")
+              .when(moves(), el => el.spring("top"))
               .rounded(ROUND.dialog)
               .border_2()
               .border_color(color)

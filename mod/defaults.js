@@ -50,8 +50,29 @@ export const REPO_HEADERS = {
   next: ["Next up", "One at a time, and a button to what needs you"],
 };
 
+/** What a card can say besides its name: what the settings call it. */
+export const CARD_SHOWS = {
+  dirty: "Uncommitted files",
+  turn: "Your turn",
+  notes: "Sticky notes",
+  state: "Merged, closed or new commits",
+  owner: "Whose it is",
+};
+/** How much room lists take: [name, what a row's height is multiplied by]. */
+export const DENSITY = { roomy: ["Roomy", 1.2], normal: ["Normal", 1], compact: ["Compact", 0.84] };
+/** How much moves in the window. */
+export const MOTION = { system: "As the system", all: "Everything", less: "As little as possible" };
+/** What you hear with a notification. The first two are Herdr's own. */
+export const SOUNDS = { done: "A soft one", blocked: "One that asks for you", none: "Nothing" };
+/** Which islands show when BranchCanopy opens. */
+export const OPEN_WITH = { last: "As I left it", all: "All of them", focus: "Only the chat" };
+/** Fonts to choose from, as far as this computer has them. */
+export const FONTS = ["Geist", "Inter", "SF Pro Text", "Segoe UI", "Helvetica Neue", "Roboto", "Ubuntu", "Cantarell", "Noto Sans", "Open Sans", "DejaVu Sans", "Arial", "Verdana", "Atkinson Hyperlegible", "OpenDyslexic"]; // prettier-ignore
+export const CODE_FONTS = ["JetBrains Mono", "SF Mono", "Menlo", "Monaco", "Cascadia Code", "Consolas", "Fira Code", "Geist Mono", "IBM Plex Mono", "Source Code Pro", "Hack", "Ubuntu Mono", "DejaVu Sans Mono", "Noto Sans Mono", "Courier New"]; // prettier-ignore
+
 /** The smallest and the largest text for code. */
 export const CODE_SIZES = [9, 18];
+export const CHAT_SIZES = [9, 24];
 
 export const DEFAULTS = {
   theme: "proton",
@@ -76,4 +97,31 @@ export const DEFAULTS = {
   push_new: true,
   open_chat: "ask",
   repo_header: "fold",
+  card_shows: Object.keys(CARD_SHOWS),
+  density: "normal",
+  motion: "system",
+  sound: "done",
+  open_with: "last",
+  font: "",
+  code_font: "",
+  chat_size: 0,
 };
+
+/** Whole looks: each sets the same settings, so that one takes the place of the other. */
+const PLAIN = Object.fromEntries(
+  ["colored_frames", "logo", "repo_header", "card_shows", "density", "motion", "sound", "open_with"].map(key => [key, DEFAULTS[key]]),
+);
+export const LOOKS = {
+  normal: ["Normal", "As BranchCanopy comes", PLAIN],
+  calm: [
+    "Calm",
+    "Few colors and numbers, no sound",
+    { ...PLAIN, colored_frames: false, card_shows: ["turn"], motion: "less", sound: "none", repo_header: "next" },
+  ],
+  everything: ["Everything", "All there is to know, at once", { ...PLAIN, repo_header: "rows", density: "compact", open_with: "all" }],
+  small: ["Small screen", "More room for what you work on", { ...PLAIN, logo: false, density: "compact", card_shows: ["dirty", "turn"] }],
+  chat: ["Chat first", "Opens with only the chat", { ...PLAIN, card_shows: ["turn", "state"], repo_header: "next", open_with: "focus" }],
+};
+/** Which of them is on, or null when you changed something since. */
+export const lookOf = prefers =>
+  Object.keys(LOOKS).find(id => Object.entries(LOOKS[id][2]).every(([key, value]) => JSON.stringify(prefers(key)) === JSON.stringify(value))) ?? null;

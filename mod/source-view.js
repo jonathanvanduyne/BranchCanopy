@@ -3,7 +3,24 @@ import { div } from "gpui-kit";
 import { Popover, Textarea, h_flex, v_flex } from "gpui-base";
 
 import { TINT } from "./colors.js";
-import { CHANGE, MARK, agentName, ago, current, endedOf, icon, lookedAt, nothingYet, openPast, openSetup, ownerOf, prOf, press, repoOf } from "./data.js";
+import {
+  CHANGE,
+  MARK,
+  agentName,
+  ago,
+  current,
+  endedOf,
+  icon,
+  lookedAt,
+  nothingYet,
+  openPast,
+  openSetup,
+  ownerOf,
+  prOf,
+  press,
+  repoOf,
+  rowOf,
+} from "./data.js";
 import { kept } from "./kept.js";
 import { legible } from "./palette.js";
 import { treeRows } from "./parse.js";
@@ -11,7 +28,7 @@ import { ROUND, TEXT, circle } from "./sizes.js";
 import { many } from "./words.js";
 import { openPr } from "./work.js";
 
-export const ROW = 25;
+export const rowHigh = () => rowOf(25);
 const SHOWN = 300;
 
 /** A file row by path: the name first, so a long folder is what gets cut. */
@@ -21,7 +38,7 @@ export function pathRow(path, t, shown, color = t.foreground, id = `row-${path}`
     .id(id)
     .cursor_pointer()
     .w_full()
-    .h(ROW)
+    .h(rowHigh())
     .px(12)
     .gap(7)
     .items_center()
@@ -385,7 +402,7 @@ function branches(self, d, t) {
     press(
       h_flex()
         .id(id)
-        .h(ROW + 3)
+        .h(rowHigh() + 3)
         .px(12)
         .gap(8)
         .items_center()
@@ -444,7 +461,7 @@ function branches(self, d, t) {
               free = !b.here && !away;
             const row = h_flex()
               .id(`branch-${b.name}`)
-              .h(ROW)
+              .h(rowHigh())
               .pl(12)
               .pr(6)
               .gap(7)
@@ -848,7 +865,7 @@ function dirRow(self, r, group, t) {
     h_flex()
       .id(`dir-${id}`)
       .w_full()
-      .h(ROW)
+      .h(rowHigh())
       .pl(12 + r.depth * 14)
       .pr(6)
       .gap(5)

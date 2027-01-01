@@ -266,13 +266,27 @@ def fits(key, value):
     if key in SWITCHES:
         return isinstance(value, bool)
     if key == "theme":
-        return value in ("proton", "light", "dark")
+        return value in ("proton", "light", "dark", "system")
     if key == "note_font":
         return value in ("handwritten", "app", "comic", "arial", "verdana", "georgia", "times", "courier")
     if key == "open_chat":
         return value in ("ask", "last", "new")
     if key == "repo_header":
         return value in ("fold", "rows", "next")
+    if key == "density":
+        return value in ("roomy", "normal", "compact")
+    if key == "motion":
+        return value in ("system", "all", "less")
+    if key == "sound":
+        return value in ("done", "blocked", "none")
+    if key == "open_with":
+        return value in ("last", "all", "focus")
+    if key in ("font", "code_font"):
+        return isinstance(value, str) and len(value) < 100 and value.isprintable()
+    if key == "chat_size":
+        return type(value) is int and (value == 0 or 9 <= value <= 24)
+    if key == "card_shows":
+        return isinstance(value, list) and all(v in ("dirty", "turn", "notes", "state", "owner") for v in value)
     if key == "editor":
         return value in ("vscode", "cursor", "zed", "sublime", "idea", "pycharm", "webstorm", "xcode", "other")
     if key == "editor_command":

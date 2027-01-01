@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { Textarea, TextareaState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, props } from "herdr";
 import { INK, PAPER, TINT } from "./colors.js";
-import { agentName, colorOf, icon, inNoteFont, fullName, headerHeight, openNotes, prefers, press, worktrees } from "./data.js";
+import { agentName, colorOf, fullName, headerHeight, icon, inNoteFont, moves, openNotes, prefers, press, worktrees } from "./data.js";
 import { kept } from "./kept.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
@@ -172,8 +172,8 @@ export class Notes {
           .bg(color)
           .shadow_lg()
           .opacity(note.falling || note.leaving ? 0 : 1)
-          .spring("top")
-          .transition("opacity", 160)
+          .when(moves(), el => el.spring("top"))
+          .when(moves(), el => el.transition("opacity", 160))
           .child(
             h_flex()
               .flex_none()
@@ -242,7 +242,7 @@ export class Notes {
               .bg(PAPER[c])
               .opacity(0.85)
               .shadow_sm()
-              .transition("width", 140)
+              .when(moves(), el => el.transition("width", 140))
               .hover(s => s.w(108).opacity(1))
               .tooltip("New note"),
             (_e, cx) => this.peel(c, cx),
@@ -304,7 +304,7 @@ export class Notes {
               .top(this.down ? -SPARE : -HEIGHT - SPARE)
               .h(HEIGHT + SPARE)
               .pt(SPARE)
-              .transition("top", { duration: 200, easing: "ease-out" })
+              .when(moves(), el => el.transition("top", { duration: 200, easing: "ease-out" }))
               .rounded(ROUND.dialog)
               .border_2()
               .border_color(line)

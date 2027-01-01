@@ -335,7 +335,7 @@ Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` 
 | `jira.sites` | a Jira site for one repository, when it isn't `jira.site`: `{"/path/to/repo": "https://othercompany.atlassian.net"}` |
 | `jira.name` | your name in Jira if it differs from `git config user.name` (only without a token) |
 | `stacks`, `tests` | how to start and how to test each repository |
-| `theme` | `"proton"`, `"light"` or `"dark"` |
+| `theme` | `"proton"`, `"light"`, `"dark"`, or `"system"`: Light while your system is light, and Proton while it is dark |
 | `palette` | your own colors on top of it, as the Look tab saves them |
 | `card_icons` | which of `"ticket"`, `"pull"`, `"stack"` and `"tests"` the menu on a card has |
 | `logo` | the logo in the top left corner (true) |
@@ -350,6 +350,12 @@ Everything is in `canopy.json` in the Herdr app's folder, `~/.config/herdr-app` 
 | `push_new` | push a new worktree's branch right away (true). When off, no checks run on an empty branch: `Publish` in Source Control pushes it, and so does opening a pull request |
 | `open_chat` | a worktree with an earlier chat: `"ask"`, `"last"` (go on with it) or `"new"` |
 | `repo_header` | how the header shows several repositories: `"fold"`, `"rows"` or `"next"` |
+| `card_shows` | what a card says besides its name: `"dirty"`, `"turn"`, `"notes"`, `"state"` (merged, closed or new commits), `"owner"` |
+| `density` | the rows in lists: `"roomy"`, `"normal"` or `"compact"` |
+| `motion` | what moves: `"system"` (as your system is set), `"all"` or `"less"` |
+| `sound` | with a notification: `"done"`, `"blocked"` or `"none"` |
+| `open_with` | the islands when BranchCanopy opens: `"last"` (as you left them), `"all"` or `"focus"` |
+| `font`, `code_font`, `chat_size` | the font of the window, the one for code, the chat and the terminals, and the chat's text size. Empty and 0: as Herdr has them |
 | `stuck_labels` | labels that hold a pull request up (`"do not merge"`, `"dnm"`, `"blocked"`, `"on hold"`). Capitals and dashes don't matter |
 | `stale_days` | days without any change that the On hold list tells you about (14; 0 turns it off) |
 | `skills_hidden`, `skill_groups_hidden` | what the Skills list leaves out: skills by what runs them, like `"/release"`, and groups (`"repo"`, `"own"`, `"other"`, `"more"`) |

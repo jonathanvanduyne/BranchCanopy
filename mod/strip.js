@@ -55,6 +55,7 @@ import {
 import { COMMANDS, listen } from "./commands.js";
 import { dots } from "./dots.js";
 import { SLIM, alone, folded, oneByOne, planned, showing, tabs } from "./fold.js";
+import { fold } from "./focus.js";
 import { busyHomes } from "./home.js";
 import { kept } from "./kept.js";
 import { logo, logoWidth } from "./logo.js";
@@ -91,6 +92,8 @@ const LIGHTS = 78,
   TURN = 60 /* the words "Your turn" on a card */,
   MOST = 440; // LIGHTS clears the Mac's window buttons, which are as large at every zoom
 const COMING = "coming"; // in place of a path, for the worktree being made
+/** Does a card say this? It is a setting. */
+const shows = id => prefers("card_shows").includes(id);
 const STATUS = { working: "working", blocked: "blocked", done: "done", idle: "idle" };
 
 /** [the cards that show, the others], each in the order they came in. `room`: how many fit beside the button for the others, `all`: how many without it. The one
@@ -134,6 +137,8 @@ export class Strip {
     cx.timer.every(1000, () => lineUp());
     cx.timer.every(250, () => this.fit());
     listen(cx, COMMANDS);
+    const how = kept.config.get() && prefers("open_with");
+    if (how && how !== "last") cx.timer.after(400, () => fold({ files: how === "focus", summary: how === "focus" }));
   }
 
   /** Gives the header the height that its rows need: see `headerHeight`. */
@@ -268,7 +273,7 @@ export class Strip {
       tickets = w.tickets ?? [],
       pr = prOf(w),
       has = openOn(pr, tickets, t),
-      notes = noteTabs(w),
+      notes = shows("notes") && noteTabs(w),
       space = spaceOf(w),
       status = STATUS[space?.status];
     const now = busy() ? job() : null,
@@ -363,7 +368,7 @@ export class Strip {
             )
             .child(this.dots(w, x + this.left, color)),
         )
-        .when(Boolean(owner), el =>
+        .when(Boolean(owner) && shows("owner"), el =>
           el.child(
             div()
               .flex_none()
@@ -374,9 +379,17 @@ export class Strip {
               .child(owner),
           ),
         )
-        .children(ended ? [chip(ended[0], endedOf(w).state === "merged" ? INK.pull : t.muted, t, ground)] : fresh ? [chip(fresh[0], t.accent, t, ground)] : [])
         .children(
-          turnOf(w)
+          !shows("state")
+            ? []
+            : ended
+              ? [chip(ended[0], endedOf(w).state === "merged" ? INK.pull : t.muted, t, ground)]
+              : fresh
+                ? [chip(fresh[0], t.accent, t, ground)]
+                : [],
+        )
+        .children(
+          turnOf(w) && shows("turn")
             ? [
                 press(
                   h_flex()
@@ -398,7 +411,7 @@ export class Strip {
         )
         .children(notes ? [notes] : [])
         .child(div().flex_1())
-        .when(w.dirty > 0 && ((selected && width >= ROOMIER) || width >= this.want(titleOf(w), null, 23 + (turnOf(w) ? TURN : 0))), el =>
+        .when(w.dirty > 0 && shows("dirty") && ((selected && width >= ROOMIER) || width >= this.want(titleOf(w), null, 23 + (turnOf(w) ? TURN : 0))), el =>
           el.child(
             div()
               .flex_none()
@@ -626,11 +639,11 @@ export class Strip {
           titleOf(w),
           null,
           (w.path === sel?.path ? 46 : 23) +
-            (turnOf(w) ? TURN : 0) +
-            (endedOf(w) || sinceOf(w) ? 58 : 0) +
-            noteRoom(w) +
-            (w.dirty > 0 ? 28 : 0) +
-            (ownerOf(w) ? Math.min(110, ownerOf(w).length * 6.2) + 6 : 0),
+            (turnOf(w) && shows("turn") ? TURN : 0) +
+            ((endedOf(w) || sinceOf(w)) && shows("state") ? 58 : 0) +
+            (shows("notes") ? noteRoom(w) : 0) +
+            (w.dirty > 0 && shows("dirty") ? 28 : 0) +
+            (ownerOf(w) && shows("owner") ? Math.min(110, ownerOf(w).length * 6.2) + 6 : 0),
           several ? 0 : NAMED,
         ),
         draw: (x, width) => this.card(w, x, width, w.path === sel?.path, t),

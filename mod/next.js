@@ -23,6 +23,7 @@ import {
   press,
   removeWorktree,
   repoOf,
+  rowOf,
   sinceOf,
   spaceOf,
   titleOf,
@@ -35,8 +36,7 @@ import { legible } from "./palette.js";
 import { ROUND, SPACE, TEXT } from "./sizes.js";
 import { many } from "./words.js";
 
-const WIDTH = 620,
-  ROW = 46;
+const WIDTH = 620;
 const GROUPS = [
   ["you", "Needs you"],
   ["going", "In progress"],
@@ -87,7 +87,7 @@ function row({ w, pr, next }, main, t) {
     h_flex()
       .id(`next-${id}`)
       .flex_none()
-      .h(ROW)
+      .h(rowOf(46))
       .px(SPACE.wide)
       .gap(SPACE.wide)
       .items_center()

@@ -2,7 +2,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { TINT } from "./colors.js";
-import { agentName, icon } from "./data.js";
+import { agentName, icon, moves } from "./data.js";
 import { ICON, SPACE, TEXT, circle } from "./sizes.js";
 import { timeline } from "./timeline.js";
 
@@ -58,7 +58,7 @@ export function steps(job, t) {
                         .w(2)
                         .h(done ? LINE : now ? LINE / 2 : 0)
                         .bg(color)
-                        .transition("height", { duration: 400, easing: "ease-out" }),
+                        .when(moves(), el => el.transition("height", { duration: 400, easing: "ease-out" })),
                     ),
                 ),
               ),
