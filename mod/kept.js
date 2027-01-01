@@ -5,8 +5,31 @@
 // tests/kept.test.mjs holds the files to it.
 import { setShared, shared } from "herdr";
 
+let drawn = null; // what was read during the drawing that goes on
+/** Draws a part, and reads each thing once for it. Herdr copies all of it at every read, and one row of cards asks for the pull requests hundreds of times: with a
+ * few repositories that took longer than the 50 ms it gives a drawing, and then the header stood still. */
+export function drawing(draw) {
+  drawn = new Map();
+  try {
+    return draw();
+  } finally {
+    drawn = null;
+  }
+}
+function read(key) {
+  if (!drawn) return shared(key);
+  if (!drawn.has(key)) drawn.set(key, shared(key));
+  return drawn.get(key);
+}
 /** `by`: the files that set it. A value isn't changed in place: give `set` another one, or nobody hears of it. */
-const part = (name, by) => ({ by, get: () => shared(`canopy.${name}`), set: value => setShared(`canopy.${name}`, value) });
+const part = (name, by) => ({
+  by,
+  get: () => read(`canopy.${name}`),
+  set(value) {
+    drawn?.delete(`canopy.${name}`);
+    setShared(`canopy.${name}`, value);
+  },
+});
 
 export const kept = {
   /** canopy.json: the repositories and every setting. `readSettings` in data.js has it here again after a change */

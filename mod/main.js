@@ -6,7 +6,7 @@ import { Allow } from "./allow.js";
 import { Chat } from "./chat.js";
 import { wear } from "./colors.js";
 import { busy, showProgress } from "./data.js";
-import { kept } from "./kept.js";
+import { drawing, kept } from "./kept.js";
 import { dress } from "./palette.js";
 import { theme } from "./theme.js";
 import { Edge } from "./edge.js";
@@ -67,8 +67,10 @@ export default class BranchCanopy extends View {
     if (["new", "remove", "progress"].includes(props()?.part) && busy()) showProgress();
   }
   render(cx) {
-    wear(kept.config.get());
-    dress(theme());
-    return this.part.render(cx);
+    return drawing(() => {
+      wear(kept.config.get());
+      dress(theme());
+      return this.part.render(cx);
+    });
   }
 }
