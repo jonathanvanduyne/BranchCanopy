@@ -205,8 +205,6 @@ state.base = {
   TextareaState: { new: input },
   EditorState: { new: input },
   VirtualListScrollHandle: { new: input },
-  ScrollHandle: { new: input },
-  TextView: { markdown: (_id, text) => element().child(text) },
 };
 const none = () => null,
   later = async () => null;

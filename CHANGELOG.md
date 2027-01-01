@@ -8,7 +8,6 @@ For whoever uses BranchCanopy: what you can do now, in a sentence or two. The ne
 
 - **Update from the settings.** `About` says which version you have and what is new, updates with one click, and goes back if you don't like it.
 - **Try out a branch.** Look at a pull request in your own window before you merge it, and go back with one click.
-- **The chat as messages.** With Claude Code you read messages instead of a terminal. Questions, plans and permissions come with buttons, and a few things you may want to say next are ready below.
 - **Focus.** The arrows at the end of the chat's tabs give the chat the whole window. The rest waits in a thin bar at the edge.
 - **A plan board.** Claude shows its plan beside the chat: the steps, which files are added, changed or removed, and the tables. You see what became of each.
 - **Whole looks to start from.** You can also choose the fonts, how close the rows are, what the cards show, the sounds and what moves. A field at the top finds a setting.

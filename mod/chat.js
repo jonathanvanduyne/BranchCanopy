@@ -20,7 +20,6 @@ import {
   openAgain,
   openPast,
   openSkills,
-  statusOf,
   prefers,
   ownerOf,
   waitsForYou,
@@ -40,7 +39,6 @@ import { legible } from "./palette.js";
 import { homeSpace } from "./home.js";
 import { HEIGHT, ROUND, TEXT, circle } from "./sizes.js";
 import { CORNER, Drag, corner, cornerNow } from "./seam.js";
-import { asMessages, showAs, terminalOf } from "./talks.js";
 import { theme } from "./theme.js";
 
 const WORDS = { working: "Working", blocked: "Needs you", done: "Done" };
@@ -72,7 +70,7 @@ export class Chat {
 
   /** While no space is open, the way to one is in the chat's place: see idle.js. */
   fill() {
-    const want = !spaces().some(s => s.active) ? "no-chat" : asMessages(terminalOf()) ? "talk" : "chat",
+    const want = spaces().some(s => s.active) ? "chat" : "no-chat",
       find = node => (node?.id === "chat-stack" ? node : (node?.children ?? []).reduce((found, child) => found ?? find(child), null)),
       stack = find(layout());
     if (stack && (stack.active ?? "chat") !== want) run("layout.select", { stack: "chat-stack", child: want });
@@ -131,14 +129,12 @@ export class Chat {
   /** Working and waiting show by color; a quiet agent needs no words. */
   tab(tab, space, agent, starts, t) {
     const program = panes().find(p => p.tab === tab.id && p.program)?.program,
-      state = agent && statusOf(agent),
-      tone = state && state !== "idle" ? t[state] : null;
+      tone = agent && agent.status !== "idle" ? t[agent.status] : null;
     const name = starts ? `Starting ${agentName()}…` : tab.named ? tab.name : agent ? agentName() : "Terminal",
       face = tab.active ? t.foreground : t.muted;
     return press(
       h_flex()
         .id(`chat-${tab.id}`)
-        .when(tab.active, el => el.flex_none()) // where there is little room, the others give way
         .min_w(0)
         .h(28)
         .px(10)
@@ -171,7 +167,7 @@ export class Chat {
             .text_size(TEXT.badge)
             .text_color(legible(tone, t, tab.active ? t.selected : null))
             .child(div().w(6).h(6).rounded(circle(6)).bg(tone))
-            .child(WORDS[state] ?? state),
+            .child(WORDS[agent.status] ?? agent.status),
         ),
       )
       .when(space.tabs.length > 1 || !worktreeOf(space, worktrees()), el =>
@@ -194,7 +190,7 @@ export class Chat {
       begins = Boolean(space) && !up && starting?.space === space.id && Date.now() - starting.at < 30000;
     const owner = ownerOf(w),
       waits = waitsForYou(w) && !live.some(a => a.space === space.id);
-    const roomy = (this.width ?? 600) - ROOM - (terminalOf(space) ? 34 : 0) >= (space?.tabs.length ?? 0) * (begins ? 150 : 115); // else the buttons keep to their icons, so that the tabs can be read
+    const roomy = (this.width ?? 600) - ROOM >= (space?.tabs.length ?? 0) * (begins ? 150 : 115); // else the buttons keep to their icons, so that the tabs can be read
     const button = (id, label, name, color, tip, fn) =>
       press(
         h_flex()
@@ -220,9 +216,7 @@ export class Chat {
       );
     const at = cornerNow(),
       alone = anyFolded(),
-      board = boardOf(layout()),
-      terminal = terminalOf(space),
-      reads = asMessages(terminal); // then the skills and the past are beside the field to write in
+      board = boardOf(layout());
     return h_flex()
       .id("canopy-chat")
       .relative()
@@ -293,19 +287,7 @@ export class Chat {
             .flex_none()
             .gap(6)
             .items_center()
-            .when(Boolean(terminal), el =>
-              el.child(
-                iconButton(
-                  "chat-view",
-                  reads ? "terminal" : "mods/canopy/talk.svg",
-                  reads ? "Show this chat in its terminal" : "Show this chat as messages, with buttons",
-                  t,
-                  () => showAs(terminal, reads ? "terminal" : "messages"),
-                  { size: HEIGHT.compact, color: t.muted, over: t.hover },
-                ),
-              ),
-            )
-            .when(Boolean(w) && !reads, el =>
+            .when(Boolean(w), el =>
               el.child(
                 press(
                   h_flex()
@@ -325,7 +307,7 @@ export class Chat {
                 ),
               ),
             )
-            .when(Boolean(w) && !reads, el =>
+            .when(Boolean(w), el =>
               el.child(
                 press(
                   h_flex()
