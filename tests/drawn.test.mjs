@@ -177,6 +177,7 @@ const STATES = [
   ],
   ...["details", "todo", "comments", "errors"].map(tab => [`summary, ${tab}`, { part: "status" }, () => kept.updates.set(tab)]),
   ["chat", { part: "chat" }],
+  ["the messages of a chat", { part: "talk" }],
   [
     "chat, a teammate's",
     { part: "chat" },

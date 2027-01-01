@@ -1,7 +1,7 @@
 // What BranchCanopy tells you by itself: a chat that is finished or asks something, checks that fail, new comments.
 import { agents, notify, playSound, window } from "herdr";
 import * as herdr from "herdr";
-import { agentName, dropTurn, fullName, onWindows, prefers, repoOf, spaceOf, tool, turnOf, worktrees } from "./data.js";
+import { agentName, dropTurn, fullName, onWindows, prefers, repoOf, spaceOf, statusOf, tool, turnOf, worktrees } from "./data.js";
 import { kept } from "./kept.js";
 
 const short = text => (text.length > 160 ? text.slice(0, 160).replace(/\s+\S*$/, "") + "…" : text);
@@ -26,7 +26,8 @@ export class Bell {
     const live = new Set();
     for (const a of agents()) {
       live.add(a.address);
-      const state = a.status === "done" ? "idle" : a.status,
+      const now = statusOf(a),
+        state = now === "done" ? "idle" : now,
         was = this.was.get(a.address);
       if (!was) {
         this.was.set(a.address, { told: state, state, at: Date.now(), space: a.space });

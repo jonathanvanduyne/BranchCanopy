@@ -27,6 +27,7 @@ import { Reviews } from "./reviews.js";
 import { Setup } from "./setup.js";
 import { Skills } from "./skills.js";
 import { Stack } from "./stack.js";
+import { Talk } from "./talk.js";
 import { Tests } from "./tests.js";
 import { Status } from "./status.js";
 import { Stuck } from "./stuck-view.js";
@@ -46,6 +47,7 @@ const PARTS = {
   progress: Progress,
   edge: Edge,
   rail: Rail,
+  talk: Talk,
   board: Board,
   pr: Pull,
   stack: Stack,

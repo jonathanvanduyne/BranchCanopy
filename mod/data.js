@@ -72,12 +72,15 @@ export function worktreeOf(space, all, live = panes()) {
   const tabs = new Set(space.tabs.map(t => t.id));
   return holding(space.folder, all) ?? holding(live.find(p => tabs.has(p.tab) && p.cwd)?.cwd, all);
 }
+/** What a chat is doing. One that asks something in its messages waits for you, whatever its terminal says. */
+export const statusOf = agent => (kept.talk.get()?.asks?.some(a => a.tab === agent.tab) ? "blocked" : agent.status);
 /** The first space of every worktree that has one, by its path. */
 const spacesOf = (all, live) => {
-  const found = new Map();
+  const found = new Map(),
+    asked = new Set(kept.talk.get()?.asks?.map(a => a.path));
   for (const s of spaces()) {
     const path = worktreeOf(s, all, live)?.path;
-    if (path && !found.has(path)) found.set(path, s);
+    if (path && !found.has(path)) found.set(path, asked.has(path) ? { ...s, status: "blocked" } : s);
   }
   return found;
 };

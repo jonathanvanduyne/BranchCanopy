@@ -1,7 +1,7 @@
 // What the buttons set going in a worktree: a message to its chat, a merge for the AI tool to finish, a pull request.
 import { agents, hc, notify, openOverlay, run, spaces } from "herdr";
 import { startIn } from "./allow.js";
-import { agentName, argvWith, hostName, report, spaceOf, tool, unsafe, worktreeOf, worktrees } from "./data.js";
+import { agentName, argvWith, current, hostName, report, spaceOf, statusOf, tool, unsafe, worktreeOf, worktrees } from "./data.js";
 import { many } from "./words.js";
 
 export const branchTool = (...args) => tool("branch.py", args, 600000, { config: true, data: false });
@@ -27,20 +27,35 @@ export async function askAgent(w, text) {
       return await startIn(w, { space: space?.id, folder: w.path, name: agentName(), argv: argvWith(text) });
     }
     run("tab.select", { id: chat.tab });
-    if (chat.status === "blocked") {
-      notify({
-        title: `${agentName()} is waiting for your answer`,
-        body: "Answer it in the chat first, then send this again.",
-        level: "warning",
-        timeout: 9000,
-      });
-      return false;
-    }
-    const r = await hc(["send", "--", chat.address, text]);
-    if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n").pop() || "The chat didn't take it");
-    return true;
+    return await deliver(chat, text);
   } catch (e) {
     report(`Couldn't send it to ${agentName()}`, e, w);
+    return false;
+  }
+}
+
+async function deliver(chat, text) {
+  if (statusOf(chat) === "blocked") {
+    notify({
+      title: `${agentName()} is waiting for your answer`,
+      body: "Answer it in the chat first, then send this again.",
+      level: "warning",
+      timeout: 9000,
+    });
+    return false;
+  }
+  const r = await hc(["send", "--", chat.address, text]);
+  if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim().split("\n").pop() || "The chat didn't take it");
+  return true;
+}
+/** The same for exactly this chat, by its terminal. It never starts another one. */
+export async function sendTo(terminal, text) {
+  try {
+    const chat = agents().find(a => a.address === terminal);
+    if (!chat) throw new Error("It doesn't run anymore. What you wrote is still here"); // a plain terminal would take it for a command
+    return await deliver(chat, text);
+  } catch (e) {
+    report(`Couldn't send it to ${agentName()}`, e, current());
     return false;
   }
 }

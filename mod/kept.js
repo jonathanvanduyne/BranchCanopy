@@ -97,6 +97,14 @@ export const kept = {
   version: part("version", ["updates.js"]),
   /** { notes, news, branches } of it, for who draws them */
   versionNotes: part("versionNotes", ["updates.js"]),
+  /** { file, chats, asks, done }: the settings that a chat is started with, {terminal: the id of its chat}, what Claude Code asks in them, and which you answered. See
+   *  talks.js */
+  talk: part("talk", ["talks.js"]),
+  /** { terminal, stamp, sent }: the chat that shows. `stamp` is another one when its messages changed, `sent`: when you wrote last. The messages themselves
+   *  aren't here: Herdr writes what is shared into a file */
+  messages: part("messages", ["talks.js"]),
+  /** { a chat's id: "messages" or "terminal", last: the same for new ones } */
+  talkViews: part("talkViews", ["talks.js"]),
   /** { worktree's path: the plan on its board }, as plan.py keeps them */
   plans: part("plans", ["plans.js"]),
   /** { dark, still }: how the system looks, as system.py's `looks` prints it. Only while a setting follows it */
