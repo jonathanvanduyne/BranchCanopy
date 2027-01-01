@@ -11,6 +11,7 @@ import { dress } from "./palette.js";
 import { theme } from "./theme.js";
 import { Edge } from "./edge.js";
 import { Explorer } from "./explorer.js";
+import { Rail } from "./focus.js";
 import { Idle } from "./idle.js";
 import { Menu } from "./menu.js";
 import { New } from "./new.js";
@@ -42,6 +43,7 @@ const PARTS = {
   remove: Remove,
   progress: Progress,
   edge: Edge,
+  rail: Rail,
   pr: Pull,
   stack: Stack,
   tests: Tests,

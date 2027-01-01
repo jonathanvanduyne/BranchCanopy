@@ -98,10 +98,11 @@ class Install(unittest.TestCase):
 
     def test_an_update_keeps_the_order_and_the_sizes_of_the_islands(self):
         file, ids = self.app / "layouts" / "BranchCanopy.json", lambda node: [c["id"] for c in node["children"]]
+        desk = lambda tree: next(c for row in tree["children"] if row["id"] == "desk" for c in row["children"] if c["id"] == "islands")
         self.assertEqual(install.as_arranged(b"{}", file), b"{}")  # the first time
         file.parent.mkdir(parents=True, exist_ok=True)
         layout = json.loads((HERE / "layout.json").read_text(encoding="utf-8"))
-        islands = next(c for c in layout["children"] if c["id"] == "islands")
+        islands = desk(layout)
         islands["children"].reverse()
         for side in islands["children"]:
             if side["id"] != "seam-columns":
@@ -112,7 +113,7 @@ class Install(unittest.TestCase):
         self.assertEqual(got, layout)
         islands["children"] = [c for c in islands["children"] if c["id"] != "seam-columns"]  # as it was before there were these lines
         file.write_text(json.dumps(layout), encoding="utf-8")
-        got = next(c for c in json.loads(install.as_arranged((HERE / "layout.json").read_bytes(), file))["children"] if c["id"] == "islands")
+        got = desk(json.loads(install.as_arranged((HERE / "layout.json").read_bytes(), file)))
         self.assertEqual(ids(got), ["right-side", "seam-columns", "left-side"])
         for broken in ("[]", "{", '{"id": "root", "children": [3]}', '{"id": "islands", "children": "x"}'):
             file.write_text(broken)

@@ -111,6 +111,8 @@ Then do it again with a second ticket. That is where it gets good.
 
 Every frame has the color of the worktree you are in. The green, red, amber, yellow and blue of the buttons mean something, so no worktree has those: at most a clearly different shade. Drag the gap between two islands to resize them, or the small arrow in the chat's corner to make the chat wider and higher at once. With the mouse on a gap, little arrows show in its middle: click them to swap what is on its two sides. The order and the sizes stay, also after an update.
 
+**To plan, or for a long chat**, press the arrows at the end of the chat's tabs: the chat gets the whole window. The summary and the files become a thin bar at the edge that still shows what waits for you. A click there brings one back, and the arrows bring back everything as it was. Dragging an island until it is too small to use puts it away too. In Herdr's command palette it is `Focus on the chat`, and with `canopy.focus` you can give it a key.
+
 ### The cards
 
 The header starts with the branch that every worktree is made from, usually `main`, together with `+ New Worktree`. The worktrees made from it follow in brackets, like a block of code: `main { … }`. `main` is only there to read, because nobody works in it. If something goes on in its folder anyway, like uncommitted files or a running app, three dots show up beside its name. A click on them opens a menu that says what it is: go to that folder, open the app, or stop it. The menu also leads to your other repositories where something goes on.
@@ -304,7 +306,7 @@ To give one of BranchCanopy's commands a key of its own, add it to `keys.json` i
 }
 ```
 
-The commands are `canopy.new`, `next` (the next worktree that needs you), `reviews`, `hold`, `files`, `search`, `changes`, `app`, `tests` and `settings`.
+The commands are `canopy.new`, `next` (the next worktree that needs you), `reviews`, `hold`, `files`, `search`, `changes`, `app`, `tests`, `focus` and `settings`.
 
 ## Settings
 

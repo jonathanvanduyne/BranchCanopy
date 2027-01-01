@@ -92,6 +92,7 @@ Take one of these before you draw something. Clicks go through `press`, which ev
 | **`logo`**, `logo.js` | the header | see the brand guide |
 | Origin, `origin.js` | the start of the header | the default branch, `+ New Worktree` and the brackets around the cards. A dashed green outline is around both. The branch can't be pressed, only the dots beside it, which are there while something goes on in its folder: they open the menu that a card has behind its dots, `dots.js`. The brackets, `brace-open.svg` and `brace-close.svg`, are as high as the cards and scroll with them. They hold the worktrees of the repository that the origin names, which is why a repository's cards stay together, and are left out when it has none |
 | Several repositories, `fold.js` | the header, in place of the origin | names, dots, `+` and the brackets, in the three ways of `repo_header`. A repository never changes its place, and whatever needs you has a number |
+| Bar, `focus.js` | the edge of the window, while islands are put away | an icon for each of them, with the number that waits there. Only there when something is put away |
 | Card, `strip.js` · Menu, `menu.js` | a worktree in the header, and what can be done with it | each is there once |
 
 ### Buttons

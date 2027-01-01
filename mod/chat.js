@@ -3,7 +3,7 @@ import { div, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, checking, layout, panes, run, spaces } from "herdr";
 import { startIn } from "./allow.js";
-import { closeX } from "./button.js";
+import { closeX, iconButton } from "./button.js";
 import { closeTab } from "./close.js";
 import { INK, TINT } from "./colors.js";
 import {
@@ -29,10 +29,11 @@ import {
   worktrees,
   zoomed,
 } from "./data.js";
+import { anyFolded, focus } from "./focus.js";
 import { kept } from "./kept.js";
 import { legible } from "./palette.js";
 import { homeSpace } from "./home.js";
-import { ROUND, TEXT, circle } from "./sizes.js";
+import { HEIGHT, ROUND, TEXT, circle } from "./sizes.js";
 import { CORNER, Drag, corner, cornerNow } from "./seam.js";
 import { theme } from "./theme.js";
 
@@ -47,7 +48,7 @@ function startAgent(space) {
 }
 
 /** What the buttons at the right take with their words, and the space around them. */
-const ROOM = 345;
+const ROOM = 379;
 
 export class Chat {
   drag = new Drag(["columns", "rows"]);
@@ -208,13 +209,14 @@ export class Chat {
           .when(roomy, el => el.child(label)),
         fn,
       );
-    const at = cornerNow();
+    const at = cornerNow(),
+      alone = anyFolded();
     return h_flex()
       .id("canopy-chat")
       .relative()
       .size_full()
-      .pl(at.top && !at.right ? CORNER + 6 : 8)
-      .pr(at.top && at.right ? CORNER + 6 : 8)
+      .pl(at.top && !at.right && !at.none ? CORNER + 6 : 8)
+      .pr(at.top && at.right && !at.none ? CORNER + 6 : 8)
       .gap(12)
       .items_center()
       .border_t(2)
@@ -321,9 +323,23 @@ export class Chat {
                 const folder = w?.path;
                 run("tab.new", { space: space.id, ...(folder ? { folder } : {}), focus: true });
               }),
+            )
+            .child(
+              iconButton(
+                "chat-focus",
+                alone ? "mods/canopy/unfocus.svg" : "mods/canopy/focus.svg",
+                alone ? "Bring the other islands back" : "Focus: only the chat",
+                t,
+                focus,
+                {
+                  size: HEIGHT.compact,
+                  color: alone ? t.accent : t.muted,
+                  over: t.hover,
+                },
+              ),
             ),
         ),
       )
-      .when(at.top, el => el.child(corner(this.drag, at, t)));
+      .when(at.top && !at.none, el => el.child(corner(this.drag, at, t)));
   }
 }

@@ -25,7 +25,7 @@ export class Edge {
     if (side === "chat-foot") {
       const at = cornerNow(),
         foot = root.child(div().absolute().left(0).right(0).bottom(0).h(60).rounded(ROUND.card).border_2().border_color(color));
-      return at.top ? foot : foot.child(corner((this.drag ??= new Drag(["columns", "rows"])), at, t)); // the chat lies above the summary: the corner between the islands is down here
+      return at.top || at.none ? foot : foot.child(corner((this.drag ??= new Drag(["columns", "rows"])), at, t)); // the chat lies above the summary: the corner between the islands is down here
     }
     if (side === "wide") return root.id("canopy-wide").on_size_change(size => remember(kept.wide, size.width));
     return root;

@@ -10,6 +10,7 @@
     { "title": "Source Control", "command": "canopy.changes", "group": "BranchCanopy", "words": "git commit push diff" },
     { "title": "Run the app of this worktree", "command": "canopy.app", "group": "BranchCanopy", "words": "start stop server" },
     { "title": "Run the tests of this worktree", "command": "canopy.tests", "group": "BranchCanopy", "words": "check" },
+    { "title": "Focus on the chat, or bring the islands back", "command": "canopy.focus", "group": "BranchCanopy", "words": "hide show zoom maximize full plan" },
     { "title": "BranchCanopy settings", "command": "canopy.settings", "group": "BranchCanopy", "words": "setup sign in" }
   ]
 }

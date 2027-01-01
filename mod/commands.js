@@ -2,6 +2,7 @@
 // are in mod.json, and can have a key of their own in Herdr's keys.json. Herdr hands a command to every part of the window: each does its own.
 import { nextCommand, run } from "herdr";
 import { asideOf, busy, current, goTo, isHome, needsYou, newWorktree, openReviews, openSetup, openStack, openStuck, openTests, worktrees } from "./data.js";
+import { focus } from "./focus.js";
 
 /** Does something in the worktree you are in. */
 const here = fn => {
@@ -22,6 +23,7 @@ export const COMMANDS = {
   app: () => here(w => openStack(w, true)),
   tests: () => here(w => openTests(w, true)),
   settings: () => openSetup(),
+  focus: () => focus(),
 };
 /** The keys that editors have for them, while the keyboard is in the code. In a terminal they belong to what runs there. */
 export function shortcut(e) {

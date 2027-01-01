@@ -3,6 +3,7 @@ import { svg } from "gpui-kit";
 import { appHome, exec, notify, openOverlay, panes, readTextFile, run, settings, spaces, window, writeTextFile } from "herdr";
 import { INK, themeOf } from "./colors.js";
 import { DEFAULTS, NOTE_FONTS } from "./defaults.js";
+import { bring } from "./focus.js";
 import { kept, once } from "./kept.js";
 import { trouble, withError } from "./mistakes.js";
 import { ordered } from "./order.js";
@@ -360,7 +361,10 @@ export function openWorktree(w) {
 export const showUpdates = tab => kept.updates.set(tab);
 /** Goes to a worktree, and opens it first if it has no space yet. `tab`: the one of Updates that you want to see there. */
 export function goTo(w, tab = null) {
-  if (tab) showUpdates(tab);
+  if (tab) {
+    showUpdates(tab);
+    bring("summary");
+  }
   const space = spaceOf(w);
   if (space) run("space.select", { id: space.id });
   else openWorktree(w);
@@ -505,7 +509,10 @@ export const newWorktree = (repo, branch) =>
 
 /** The file the viewer shows, kept per worktree. mode: "file", "diff", "branch" (all that the branch changed in it) or "history". */
 export const opened = root => kept.open.get()?.[root] ?? null;
-export const openFile = (root, path, mode = "file", line = null) => kept.open.set({ ...(kept.open.get() ?? {}), [root]: { path, mode, line, at: Date.now() } });
+export function openFile(root, path, mode = "file", line = null, asked = true) {
+  kept.open.set({ ...(kept.open.get() ?? {}), [root]: { path, mode, line, at: Date.now() } });
+  if (asked) bring("files"); // you want to see it
+}
 
 /** Closes it: the viewer shows none for this worktree. Edits that aren't saved stay in `drafts`. */
 export function closeFile(root) {
