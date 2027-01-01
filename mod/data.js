@@ -467,6 +467,8 @@ export function agentOf() {
   const n = programName(argv()[0]);
   return AGENTS[n] ?? { name: n[0].toUpperCase() + n.slice(1), color: INK.agent, icon: "icons/agent.svg" };
 }
+/** Is it Claude Code that this command starts? */
+export const isClaude = args => programName(args?.[0] ?? "") === "claude";
 export const agentName = () => agentOf().name;
 /** Takes one error off the Errors tab, or all of them. */
 export const forgetErrors = (id = null) => kept.errors.set(id === null ? [] : (kept.errors.get() ?? []).filter(e => e.id !== id));
@@ -602,4 +604,5 @@ export const icon = (name, size, color) =>
     .flex_none()
     .text_color(color);
 export const MARK = { A: "positive", M: "warning", D: "negative", U: "negative" }; // git status letter -> theme color
+export const CHANGE = { A: "New", M: "Changed", D: "Deleted", U: "Has conflicts" }; // the same in words
 export const mono = () => settings().font_family ?? "JetBrains Mono";

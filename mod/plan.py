@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The plan of the worktree you are in, for the board beside its chat. The AI tool writes it, the window draws it (plan.js). Nothing in it is ever run.
+"""The plan of the worktree you are in, for the board beside its chat. The AI tool writes it, the window draws it (board.js). Nothing in it is ever run.
 
 set               reads the plan from stdin, as JSON: see TEXT. It takes the place of the one before
 step <n> <state>  the n-th step is "todo", "doing" or "done"
@@ -11,6 +11,7 @@ teach <on|off>    writes the skill that tells your AI tool about this command, o
 read <worktree>   takes the plan that Claude Code showed last in this worktree's chat, when it wrote none for the board. What it can't tell is left out
 
 They are all in plans.json in BranchCanopy's data folder, by the path of their worktree: never in the repository."""
+import hashlib
 import json
 import os
 import re
@@ -20,7 +21,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import system
 from base import load, save, sh
-from sessions import claude_rows
+from sessions import claude_files
 from settings import config
 from skills import command_of, forget, teach as write_skill
 
@@ -209,22 +210,24 @@ def guessed(text, root):
 
 
 def shown(path):
-    """The last plan that Claude Code asked a yes for in this worktree: (its text, when)."""
-    for at, rows in claude_rows(path):
-        for row in reversed(rows):
-            content = (row.get("message") or {}).get("content")
-            for part in content if isinstance(content, list) else []:
-                if isinstance(part, dict) and part.get("type") == "tool_use" and part.get("name") == "ExitPlanMode" and isinstance(part.get("input"), dict) and isinstance(part["input"].get("plan"), str):
-                    return part["input"]["plan"]
-        return None  # only the newest chat counts
+    """The text of the last plan that Claude Code asked a yes for in this worktree, or None. Only the newest chat counts."""
+    _, _, rows = next(claude_files(path), (None, None, []))
+    for row in reversed(rows):
+        content = row["message"].get("content") if isinstance(row.get("message"), dict) else None
+        for part in content if isinstance(content, list) else []:
+            if isinstance(part, dict) and part.get("type") == "tool_use" and part.get("name") == "ExitPlanMode" and isinstance(part.get("input"), dict) and isinstance(part["input"].get("plan"), str):
+                return part["input"]["plan"]
     return None
 
 
 def read(state_dir, path):
-    """Never over a plan that was written for the board."""
-    text = shown(path)
-    if not text:
+    """Never over a plan that was written for the board, and each one once: what you did with it since, stays."""
+    text, file = shown(path), os.path.join(state_dir, "plans-read.json")
+    was, mark = load(file, {}), text and hashlib.sha256(text.encode()).hexdigest()
+    was = was if isinstance(was, dict) else {}
+    if not text or was.pop(path, None) == mark:
         return None
+    save(file, dict([*was.items(), (path, mark)][-KEEP:]))
     return change(state_dir, path, lambda now: now if now and not now.get("guessed") else guessed(text, path))
 
 

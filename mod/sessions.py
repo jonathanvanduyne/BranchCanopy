@@ -92,10 +92,6 @@ def claude_files(path):
             yield at, file, rows
 
 
-def claude_rows(path):
-    return ((at, rows) for at, _, rows in claude_files(path))
-
-
 def claude(path):
     for at, file, rows in claude_files(path):
         asked = [t for r in rows if r.get("type") == "user" and not r.get("isMeta") and not r.get("isSidechain") for t in [text_of((r.get("message") or {}).get("content"))] if t and not t.startswith(("<", "Caveat:", "[Request interrupted"))]
