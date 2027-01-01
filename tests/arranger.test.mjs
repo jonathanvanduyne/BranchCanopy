@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
-import { arrangementOf, treeWith, visible } from "../mod/arrange.js";
+import { arrangementOf, barOf, treeWith, visible } from "../mod/arrange.js";
 import { begin, from, herdr, lies, own, untouched } from "./islands.mjs";
 const { Arranger } = await import("../mod/arranger.js"),
   { READY, arrangement, keep, save, saved, undo, undoable } = await import("../mod/islands.js");
@@ -688,6 +688,10 @@ test("in the view to arrange in, the line between two cards resizes them, in one
   assert.equal(new Set(o.view.now.columns.map(c => c.size.weight)).size, 1);
   o.view.release(o.clock);
   assert.equal(o.view.steps.length, 1);
+  take("line-1-", { col: 1 });
+  o.view.pull(mouse(504, 400), o.clock);
+  assert.match(o.html(), /Both the same size/, "also when it was there already");
+  o.view.release(o.clock);
   take("line-0-1", { col: 0, row: 1 });
   o.view.pull(mouse(500, 440), o.clock);
   o.view.pull(mouse(500, 470, null), o.clock); // let go outside of the window
@@ -754,6 +758,13 @@ test("what just moved, or came back, has a colored frame until it has landed", a
   await o.wait();
   const back = opened({ mode: "glide", n: 1, from: from("(summary) / chat | (files)"), to: from("summary / chat | files") });
   assert.deepEqual(framed(back), ["files", "summary"]);
+});
+test("whether a layout fits depends on the bar that it has itself", () => {
+  const o = opened({ mode: "edit" }),
+    arr = from("chat | files");
+  [400, 986].forEach((px, i) => (arr.columns[i].size = { px }));
+  o.view.choose({ arr });
+  assert.deepEqual([barOf(o.view.now), o.view.now.columns.some(c => c.size.px)], ["right", false]);
 });
 test("a layout from a larger window fits before it is shown, so that no line jumps when it is taken", () => {
   const o = opened({ mode: "edit" }),

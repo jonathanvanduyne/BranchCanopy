@@ -336,8 +336,8 @@ export class Arranger {
   }
   choose(one) {
     const arr = possible(one.arr),
-      f = this.frame();
-    this.change(arr && fitted(arr, f.w, f.h)); // it may have been made in a larger window
+      r = arr && (room(arr) ?? this.frame()); // with the bar or without, as it will be
+    this.change(arr && fitted(arr, r.w, r.h)); // it may have been made in a larger window
     this.picked = null;
     chose(one.name ?? null);
   }
@@ -597,7 +597,7 @@ export class Arranger {
     if (e.pressed_button !== "left") return this.release(cx);
     const to = mouseAt(e.position),
       { by, why } = caughtBy(from, (from.row === undefined ? to.x - x : to.y - y) / scale);
-    if (by === this.line.by) return;
+    if (by === this.line.by && why === this.line.why) return;
     Object.assign(this.line, { by, why });
     const sizes = by => JSON.stringify(dragged(from, by));
     this.now = sizes(by) === sizes(0) ? base : resized(base, from, by);
