@@ -39,9 +39,10 @@ function opened(props, config = {}) {
     },
     key: key => view.key({ key }, clock),
     async wait() {
-      const real = Date.now;
+      const real = Date.now,
+        began = real();
       let ahead = 0;
-      Date.now = () => real() + ahead;
+      Date.now = () => began + ahead;
       try {
         for (let i = 0; i < 300 && todo.length && !gone; i++) {
           await herdr();
