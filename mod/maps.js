@@ -4,89 +4,107 @@ import { layout } from "herdr";
 import { boardOf, foldsOf } from "./arrange.js";
 import { current, tool } from "./data.js";
 import { kept } from "./kept.js";
-import { changedIn, planOf } from "./plans.js";
+import { planOf } from "./plans.js";
 
-/** What `read` of map.py prints, ready to walk: { at: path -> file, files, between, used: path -> [the files of the map that use it] }. A `between` one didn't
- * change, and is only there to show the way. */
+const byPath = (a, b) => a.path.localeCompare(b.path, "en");
+/** What `read` of map.py prints, ready to walk: { at: path -> file, files, used: path -> [the files of the map that use it] }. What a file uses is always in the
+ * map too. A `between` one didn't change, and is only there to show the way. */
 export function walkable({ files = [], between = [] }) {
   const at = new Map([...files, ...between.map(f => ({ ...f, between: true }))].map(f => [f.path, f])),
     used = new Map();
-  for (const f of at.values()) if (!f.test) for (const u of f.uses ?? []) used.set(u, [...(used.get(u) ?? []), f.path]);
-  return { at, files, between, used };
+  for (const f of at.values()) {
+    if (f.test) continue;
+    for (const u of f.uses) {
+      if (!used.has(u)) used.set(u, []);
+      used.get(u).push(f.path);
+    }
+  }
+  return { at, files, used };
 }
 /** Everything that a file leads to, itself too. */
 function reach(map, path, seen = new Set()) {
-  if (seen.has(path) || !map.at.has(path)) return seen;
-  seen.add(path);
-  for (const u of map.at.get(path).uses ?? []) reach(map, u, seen);
+  const todo = [path];
+  while (todo.length) {
+    const now = todo.pop();
+    if (seen.has(now)) continue;
+    seen.add(now);
+    todo.push(...map.at.get(now).uses);
+  }
   return seen;
 }
+const STEPS = 100000; // more than that isn't walked to find out which part is the largest
 /** { starts, tests, alone }: where the tree begins, the largest part first, then the tests, and what nothing in the branch leads to and that leads nowhere. */
 export function sorted(map) {
   const plain = [...map.at.values()].filter(f => !f.test),
-    linked = plain.filter(f => map.used.has(f.path) || (f.uses ?? []).some(u => map.at.has(u))),
-    size = new Map(linked.map(f => [f.path, reach(map, f.path).size])),
-    large = (a, b) => size.get(b.path) - size.get(a.path) || a.path.localeCompare(b.path, "en"),
-    starts = linked.filter(f => !map.used.has(f.path)).sort(large),
+    linked = plain.filter(f => map.used.has(f.path) || f.uses.length),
+    begin = linked.filter(f => !map.used.has(f.path)),
+    lines = linked.reduce((n, f) => n + f.uses.length, 0),
+    size = new Map(begin.map(f => [f.path, begin.length * lines > STEPS ? f.uses.length : reach(map, f.path).size])),
+    starts = begin.sort((a, b) => size.get(b.path) - size.get(a.path) || byPath(a, b)),
     seen = new Set();
   for (const f of starts) reach(map, f.path, seen);
-  // Files that use each other, without one that begins: the one that leads to most.
-  for (const f of [...linked].sort(large))
+  // Files that use each other, without one that begins: the one that names most of them.
+  for (const f of [...linked].sort((a, b) => b.uses.length - a.uses.length || byPath(a, b)))
     if (!seen.has(f.path)) {
       starts.push(f);
       reach(map, f.path, seen);
     }
-  const byPath = (a, b) => a.path.localeCompare(b.path, "en");
-  return { starts, tests: map.files.filter(f => f.test).sort(byPath), alone: plain.filter(f => !linked.includes(f)).sort(byPath) };
+  return { starts, tests: map.files.filter(f => f.test).sort(byPath), alone: plain.filter(f => !seen.has(f.path)).sort(byPath) };
 }
-/** The tree as rows: [{ file, depth, kids, again }]. A file that is used in several places opens in the first one: `again` is true in the others. `closed(path,
- * depth)`: is it folded? */
-export function rowsOf(map, starts, closed = () => false) {
+/** The tree as rows, no more than `most`: [{ file, depth, kids, under, again }]. `under`: the file above it. One that is used in several places opens in the first
+ * one: `again` is true in the others. `closed(path, depth)`: is it folded? */
+export function rowsOf(map, starts, closed = () => false, most = Infinity) {
   const rows = [],
     drawn = new Set();
-  const walk = (path, depth) => {
-    const file = map.at.get(path);
-    if (!file) return;
-    const again = drawn.has(path),
-      uses = (file.uses ?? []).filter(u => map.at.has(u));
+  const walk = (path, depth, under) => {
+    if (rows.length >= most) return;
+    const file = map.at.get(path),
+      kids = file.uses.length,
+      again = drawn.has(path);
     drawn.add(path);
-    rows.push({ file, depth, kids: again ? 0 : uses.length, again: again && uses.length > 0 });
-    if (!again && !closed(path, depth)) for (const u of uses) walk(u, depth + 1);
+    rows.push({ file, depth, under, kids: again ? 0 : kids, again: again && kids > 0 });
+    if (!again && !closed(path, depth)) for (const u of file.uses) walk(u, depth + 1, path);
   };
-  for (const f of starts) walk(f.path, 0);
+  for (const f of starts) walk(f.path, 0, null);
   return rows;
 }
 /** What to read first: the smallest pieces, then what is built with them, each test after what it tests. What fits nowhere comes last. */
 export function readingOrder(map, { starts, tests, alone } = sorted(map)) {
-  const out = [],
+  const order = [],
     seen = new Set(),
-    waiting = new Map(tests.map(f => [f.path, new Set((f.uses ?? []).filter(u => map.at.has(u) && !map.at.get(u).between))]));
+    waiting = new Map(tests.map(f => [f, new Set(f.uses.filter(u => !map.at.get(u).between))])),
+    testedBy = new Map();
+  for (const [f, needs] of waiting) for (const u of needs) testedBy.set(u, [...(testedBy.get(u) ?? []), f]);
   const read = f => {
-    out.push(f);
-    for (const [path, needs] of waiting)
-      if (needs.delete(f.path) && !needs.size) {
-        waiting.delete(path);
-        out.push(map.at.get(path));
-      }
+    order.push(f);
+    for (const one of testedBy.get(f.path) ?? []) {
+      const needs = waiting.get(one);
+      needs.delete(f.path);
+      if (needs.size) continue;
+      waiting.delete(one);
+      order.push(one);
+    }
   };
   const walk = path => {
-    const f = map.at.get(path);
-    if (!f || seen.has(path)) return;
+    if (seen.has(path)) return;
     seen.add(path);
-    for (const u of f.uses ?? []) walk(u);
+    const f = map.at.get(path);
+    f.uses.forEach(walk);
     if (!f.between) read(f);
   };
   for (const f of starts) walk(f.path);
-  return { order: out, rest: [...[...waiting.keys()].map(p => map.at.get(p)), ...alone.filter(f => !f.between)] };
+  return { order, rest: [...waiting.keys(), ...alone] };
 }
 /** A change here can show somewhere else too: files that this branch doesn't change use it. A new file can't surprise anybody, and neither can a page that only
  * the router opens. */
 export const isShared = (f, map) => f.status === "M" && f.others > 0 && f.others + (map.used.get(f.path)?.length ?? 0) > 1;
+/** How many files still want it, tests too. */
+export const wanting = (f, map) => f.others + (map.used.get(f.path)?.length ?? 0) + (f.tested ?? 0);
 /** It is gone, and something still wants it. */
-export const isMissed = (f, map) => f.status === "D" && (f.others > 0 || map.used.has(f.path));
+export const isMissed = (f, map) => f.status === "D" && wanting(f, map) > 0;
 /** { missed, shared }: what to look at closely, the file that most others use first. */
 export function closely(map) {
-  const most = is => map.files.filter(f => !f.test && is(f, map)).sort((a, b) => b.others - a.others || a.path.localeCompare(b.path, "en"));
+  const most = is => map.files.filter(f => !f.test && is(f, map)).sort((a, b) => b.others - a.others || byPath(a, b));
   return { missed: most(isMissed), shared: most(isShared) };
 }
 const STATUS = { add: "A", edit: "M", rename: "A", remove: "D" };
@@ -101,7 +119,6 @@ export function ofPlan(plan, map) {
         ...now,
         path: f.path,
         status: STATUS[f.change],
-        plan: f,
         uses: [...new Set([...(f.uses ?? []), ...(now?.uses ?? [])])].filter(u => planned.has(u) && u !== f.path),
       };
     }),
@@ -115,29 +132,44 @@ export const viewNow = () => kept.view.get() ?? "files";
 export const showView = view => kept.view.set(view);
 /** The map of this worktree, or null while it is being read. */
 export const mapOf = root => (kept.map.get()?.root === root ? kept.map.get() : null);
+const paths = files => files.map(f => f.path);
+/** What takes long to work out of a map, done once after it is read: a drawing has only 50 ms. */
+export function laidOut(read) {
+  const map = walkable(read),
+    parts = sorted(map),
+    { order, rest } = readingOrder(map, parts);
+  return Object.fromEntries(Object.entries({ ...parts, order, rest }).map(([part, files]) => [part, paths(files)]));
+}
 let known = null;
-/** Everything that is drawn of a map, worked out once for each that is read: { map, starts, tests, alone, order, rest, close, all }. `all`: how many rows the whole
- * tree has. */
+/** Everything that is drawn of a map: { map, starts, tests, alone, order, rest, close, all }. `all`: how many rows the whole tree has. */
 export function workedOut(read) {
   if (known?.at !== read.at || known.root !== read.root) {
     const map = walkable(read),
-      parts = sorted(map);
-    known = { at: read.at, root: read.root, map, ...parts, ...readingOrder(map, parts), close: closely(map), all: rowsOf(map, parts.starts).length };
+      parts = Object.fromEntries(Object.entries(read.laid).map(([part, some]) => [part, some.map(path => map.at.get(path))]));
+    known = {
+      at: read.at,
+      root: read.root,
+      map,
+      ...parts,
+      close: closely(map),
+      all: parts.starts.length + [...map.at.values()].reduce((n, f) => n + (f.test ? 0 : f.uses.length), 0), // each opens once
+    };
   }
   return known;
 }
 
-/** The header runs it: it reads the map again when other files changed, and only while somebody looks at it. */
+const PAUSE = 3000,
+  AFTER_ERROR = 30000;
+/** The header runs it: it reads the map again when something in the worktree changed, and only while somebody looks at it. */
 export class Maps {
   look(cx) {
     const w = current(),
       git = kept.git.get();
     if (this.busy || !git?.repo) return;
+    if (git.root === this.root && (git.stamp === this.stamp || Date.now() < this.due)) return; // what a file imports can change without its line counts
     const source = kept.tab.get() === "changes" && viewNow() !== "files" && !foldsOf(layout()).files,
       board = Boolean(w && git.root === w.path && boardOf(layout()) && planOf(w));
     if (!source && !board) return;
-    const key = JSON.stringify([git.root, git.fork, (changedIn({ path: git.root }) ?? []).map(f => [f.path, f.status, f.add, f.del])]);
-    if (key === this.key || Date.now() < (this.due ?? 0)) return;
     this.busy = true;
     cx.spawn(async () => {
       const began = Date.now();
@@ -145,12 +177,16 @@ export class Maps {
       try {
         got = await tool("map.py", ["read", git.root, ...(git.fork ? [git.fork] : [])], 60000);
       } catch (e) {
-        got = { files: [], between: [], limited: false, error: String(e.message ?? e) };
+        got = { error: String(e.message ?? e) };
       }
-      this.key = key;
       this.busy = false;
-      this.due = Date.now() + Math.max(1500, 4 * (Date.now() - began)); // a large project isn't read all the time
-      kept.map.set({ ...got, root: git.root, at: Date.now() });
+      this.root = git.root;
+      this.stamp = got.error || got.late ? null : git.stamp; // null: once more, even if nothing changes
+      this.due = Date.now() + Math.max(got.error ? AFTER_ERROR : PAUSE, 4 * (Date.now() - began)); // a large project isn't read all the time
+      const now = JSON.stringify([git.root, got]);
+      if (now === this.last && mapOf(git.root)) return;
+      this.last = now;
+      kept.map.set({ ...got, laid: laidOut(got), root: git.root, at: Date.now() });
     });
   }
 }

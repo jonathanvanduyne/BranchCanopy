@@ -33,6 +33,9 @@ import { openPr } from "./work.js";
 export const rowHigh = () => rowOf(25);
 const SHOWN = 300;
 
+/** One file fits together with nothing. */
+const hasMap = d => new Set([...(d.all ?? []), ...d.files].map(f => f.path)).size > 1;
+
 /** A file row by path: the name first, so a long folder is what gets cut. */
 export function pathRow(path, t, shown, color = t.foreground, id = `row-${path}`, folder = true) {
   const at = path.lastIndexOf("/");
@@ -301,7 +304,7 @@ function header(self, d, w, pr, t) {
     [
       "View",
       [
-        viewNow() === "files" && { id: "view", text: tree ? "Show as a list" : "Show as folders", fn: () => kept.tree.set(!tree) },
+        (viewNow() === "files" || !hasMap(d)) && { id: "view", text: tree ? "Show as a list" : "Show as folders", fn: () => kept.tree.set(!tree) },
         w && { id: "past", text: "Looking back…", tip: "Every request to the chat and everything you discarded, to bring back", fn: () => openPast(w) },
       ],
     ],
@@ -1040,14 +1043,16 @@ export function drawSource(self, t, shown) {
   const w = current(),
     pr = prOf(w),
     mine = self.mine,
-    staged = d.files.filter(f => f.staged),
-    rest = d.files.filter(f => f.unstaged && !f.conflict),
+    paths = some => some.map(f => f.path),
+    several = hasMap(d),
+    mapped = several && viewNow() !== "files",
+    listed = mapped ? [] : d.files, // the map shows them itself
+    staged = listed.filter(f => f.staged),
+    rest = listed.filter(f => f.unstaged && !f.conflict),
     conflicts = d.files.filter(f => f.conflict);
-  const paths = some => some.map(f => f.path),
-    several = new Set(paths([...(d.all ?? []), ...d.files])).size > 1, // one file fits together with nothing
-    mapped = several && viewNow() !== "files";
   /** Everything that its commits change. In a review it comes first and is open: that is what you are here for. */
-  const whole = () => files(self, "branch", pr ? "Changed in this pull request" : "Changed on this branch", d.all ?? [], t.foreground, t, shown, [], mine);
+  const whole = () =>
+    files(self, "branch", pr ? "Changed in this pull request" : "Changed on this branch", mapped ? [] : (d.all ?? []), t.foreground, t, shown, [], mine);
   const top = v_flex()
     .flex_1()
     .min_h(0)
@@ -1096,7 +1101,7 @@ export function drawSource(self, t, shown) {
               .child(d.merging ? "Everything is resolved. Finish the merge." : "Everything is committed"),
           ),
         )
-        .children(mine || mapped ? [] : whole())
+        .children(mine ? [] : whole())
         .children(files(self, "conflict", "Conflicts", conflicts, t.negative, t, shown))
         .children(mapped ? drawMap(self, d.root, shown, t) : [])
         .children(
@@ -1104,7 +1109,7 @@ export function drawSource(self, t, shown) {
             self,
             "staged",
             "Staged",
-            mapped ? [] : staged,
+            staged,
             t.positive,
             t,
             shown,
@@ -1116,7 +1121,7 @@ export function drawSource(self, t, shown) {
             self,
             "changed",
             "Changes",
-            mapped ? [] : rest,
+            rest,
             t.foreground,
             t,
             shown,
@@ -1129,7 +1134,7 @@ export function drawSource(self, t, shown) {
           ),
         )
         .when(d.limited, el => el.child(div().px(12).py(5).text_size(TEXT.small).text_color(t.dim).child(`Only the first ${d.files.length} files are listed`)))
-        .children(mine && !mapped ? whole() : [])
+        .children(mine ? whole() : [])
         .children(stashes(self, t))
         .children(commits(self, d, t)),
     )

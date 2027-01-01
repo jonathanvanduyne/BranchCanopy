@@ -3,13 +3,14 @@
 
 read <worktree> [commit]   prints {files, between, limited} for everything that changed since that commit, or else since the last one. See `read`
 
-It knows JavaScript, TypeScript, Vue, Svelte, Python and style sheets, the short paths of tsconfig.json, and what Nuxt and Vue find by its name without an
+It knows JavaScript, TypeScript, Vue, Svelte, Astro, Python and style sheets, the short paths of tsconfig.json, and what Nuxt and Vue find by its name without an
 `import`. What was read is kept in map/ in BranchCanopy's data folder, so that only files that changed are read again. Python 3.9 stdlib only."""
 import hashlib
 import json
 import os
 import posixpath
 import re
+import stat
 import sys
 import time
 from collections import deque
@@ -23,6 +24,7 @@ HOME = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 KEEP = os.path.join(HOME, "canopy-data", "map")
 WRITTEN = 1  # a new number when `understood` finds other things, so that what was kept before isn't used
 CHANGED, FILES, BYTES, SECONDS, WORKTREES, SOME, HOPS = 1000, 30000, 400_000, 25, 12, 6, 3
+NAMES, LETTERS, SHORTS, EACH, LINES = 500, 20_000_000, 2000, 100, 4000  # names kept of a file, letters of all names, short paths, and what the map draws: of a file, and of all
 SCRIPT, TEMPLATE, STYLE, PYTHON = {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"}, {".vue", ".svelte", ".astro"}, {".css", ".scss", ".sass", ".less"}, {".py"}
 KNOWN = SCRIPT | TEMPLATE | STYLE | PYTHON
 ENDS = [".ts", ".tsx", ".vue", ".js", ".jsx", ".svelte", ".mjs", ".astro", ".json", ".d.ts", ".mts", ".cjs", ".scss", ".css", ".sass", ".less"]
@@ -32,14 +34,23 @@ TEST = re.compile(r"(^|/)(__tests__|tests?|specs?|e2e|cypress)/|(^|/)(test_[^/]*
 # --- what a file says --------------------------------------------------------------------
 
 
-CODE = re.compile(r"""("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)|/\*.*?(?:\*/|\Z)|//[^\n]*""", re.S)
-IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'`]([^"'`\n$]+)["'`]""")
-EXPORT = re.compile(r"\bexport\s+(?:default\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|enum)\s+([A-Za-z_$][\w$]*)")
-LISTED = re.compile(r"\bexport\s*\{([^{}]*)\}")
-PART = re.compile(r"<(script|style)\b[^>]{0,2000}>|<!--", re.I)
-TAG = re.compile(r"<([A-Z][\w.]*|[a-z][a-z0-9]*(?:-[a-z0-9]+)+)")
-STYLES = re.compile(r"""@(?:import|use|forward)\s+(?:url\(\s*)?["']([^"']+)["']""")
-LINE = re.compile(r"^[ \t]*(?:import[ \t]+([\w., \t]+)|from[ \t]{1,50}(\.*[\w.]*)[ \t]{1,50}import[ \t]{1,50}(\([^)]{0,9000}\)|[^\n]+))", re.M)
+STRING = r'''"(?:\\.|[^"\\\n])*(?:"|(?=\n)|\\?\Z)|'(?:\\.|[^'\\\n])*(?:'|(?=\n)|\\?\Z)|`(?:\\.|[^`\\])*(?:`|\\?\Z)'''  # one that never ends, too: else a broken file takes minutes
+PATTERN = r"(?<=[(,=:\[!&|?{};>])[ \t]?/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n]){0,200}\]|[^/\\\[\n]){1,500}/"  # such as /[`'"]/, where no string begins
+CODE = re.compile(rf"({STRING})|{PATTERN}|/\*.*?(?:\*/|\Z)|//[^\n]*", re.S)
+EXPORT = re.compile(r"\bexport\s+(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|enum)\s+([A-Za-z_$][\w$]*)")
+LISTED = re.compile(r"\bexport\s*(?:(?:const|let|var)\s*)?\{([^{}]*)\}")
+LOCAL = re.compile(r"\b(?:function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)")
+CALL = re.compile(r"(?<![\w$])(?:(?<=\.\.\.)|(?<!\.))(?:([A-Za-z_$][\w$]*)(?:<[^<>()]{0,200}>)?\(|([a-z_$][a-z0-9_$]*[A-Z][\w$]*))")  # also currentUser, without a call
+PART = re.compile(r"<(script|style)\b([^>]{0,2000})>|<!--", re.I)
+TAG = re.compile(r"<([A-Z]\w*|[a-z][a-z0-9]*(?:-[a-z0-9]+)+)")
+STYLES = re.compile(r"@(?:import|use|forward)\s{1,50}([^;{}\n]{1,1000})")
+LINE = re.compile(r"^[ \t]*(?:import[ \t]+([\w., \t]+)|from[ \t]{1,50}(\.*[\w.]*)[ \t]{1,50}import[ \t]{1,50}(\([^)]{0,9000}\)|(?:\\\n|[^\n])+))", re.M)
+# Python's own modules, for Python 3.9, which can't name them itself: those that a project may have a file called like.
+OWN = getattr(sys, "stdlib_module_names", None) or frozenset("""abc argparse array ast asyncio base64 bisect builtins calendar cmd code codecs collections concurrent configparser contextlib copy csv
+dataclasses datetime decimal difflib dis email enum errno fractions functools gc getpass gettext glob gzip hashlib heapq hmac html http imaplib importlib inspect io ipaddress itertools json keyword locale logging
+mailbox math mimetypes multiprocessing numbers operator os pathlib pickle pkgutil platform plistlib pprint profile queue random re sched secrets select selectors shelve shlex shutil signal site smtplib socket
+socketserver sqlite3 ssl stat statistics string struct subprocess symtable sys sysconfig tarfile tempfile test textwrap threading time timeit token tokenize trace traceback types typing unicodedata unittest urllib
+uuid venv warnings wave weakref webbrowser xml zipfile zlib zoneinfo""".split())
 
 
 def pascal(name):
@@ -47,24 +58,66 @@ def pascal(name):
 
 
 def halves(text):
-    """(the scripts, the markup) of a Vue or Svelte file. Without a pattern for all of it: on a file that is broken on purpose, that one would take minutes."""
-    scripts, markup, at = [], [], 0
+    """(the scripts, the markup, the styles, the files that stand for one of them) of a Vue, Svelte or Astro file. Without one pattern for all of it: on a broken file that takes minutes."""
+    scripts, styles, markup, src, at = [], [], [], [], 0
+    front = re.match(r"---\n(.*?)\n---", text, re.S)  # Astro
+    if front:
+        scripts.append(front[1])
+        at = front.end()
     while True:
         part = PART.search(text, at)
         markup.append(text[at:part.start() if part else len(text)])
         if not part:
-            return "\n".join(scripts), " ".join(markup)
-        close = f"</{part[1].lower()}>" if part[1] else "-->"
-        end = text.find(close, part.end())
+            break
+        at = part.end()
+        if part[1]:
+            src += re.findall(r"""\bsrc=["']([^"']+)["']""", part[2])
+            if part[2].endswith("/"):
+                continue
+        end = text.find(f"</{part[1].lower()}>" if part[1] else "-->", at)
         if end < 0:
-            return "\n".join(scripts), " ".join(markup)
-        if (part[1] or "").lower() == "script":
-            scripts.append(text[part.end():end])
-        at = end + len(close)
+            break
+        if part[1]:
+            (scripts if part[1].lower() == "script" else styles).append(text[at:end])
+        at = end + 3
+    return "\n".join(scripts), " ".join(markup), "\n".join(styles), src
 
 
-def understood(path, text):
-    """{uses: what it names in its imports, tags: components that it draws, gives: names that it exports}"""
+def script(text):
+    """(what it imports, the code without its strings and comments). An `import` that only stands in a string isn't one."""
+    last = text.rfind("*/") + 2 if "*/" in text else 0
+    text = text[:last] + text[last:].replace("/*", "  ")  # no comment begins there: it is part of a pattern, such as /[/*]/
+    uses, out, tail, at = [], [], "", 0
+    for m in CODE.finditer(text):
+        piece, at, said = text[at:m.start()], m.end(), m[1]
+        before = (tail + piece[-60:]).rstrip()
+        called = before.endswith("(")
+        if said and (before[:-1].rstrip().endswith(("import", "require")) if called else before.endswith(("import", "from"))) and "$" not in said:
+            uses.append(said[1:].rstrip(said[0]))
+        left = f" {' '.join(re.findall(r'[$][{]([^{}]*)[}]', said))} " if said and said[0] == "`" else '""' if said else " "
+        out += [piece, left]
+        tail = (tail + piece[-60:] + left[-60:])[-60:]
+    return uses, "".join([*out, text[at:]])
+
+
+def bound(code):
+    """The names that the code has from an import, or makes itself."""
+    names = set(LOCAL.findall(code))
+    for m in re.finditer(r"\bimport\b", code):
+        end = code.find("from", m.end(), m.end() + 3000)
+        if end > 0 and re.fullmatch(r"[\w$\s{},*]*", code[m.end():end]):
+            names.update(re.findall(r"[\w$]+(?!\s+as\b|[\w$])", code[m.end():end]))
+    return names
+
+
+def styled(text):
+    text = re.sub(r"^[ \t]*//[^\n]*", "", re.sub(r"/\*.*?(?:\*/|\Z)", "", text, flags=re.S), flags=re.M)
+    return [a or b for said in STYLES.findall(text) for a, b in re.findall(r"""url\(\s*([^"')\s]+)|["']([^"']+)["']""", said.split(" with ")[0])]
+
+
+def understood(path, text, auto=False):
+    """{uses: what it names in its imports, tags: components that it draws, gives: names that it exports, calls: what it uses without having it from anywhere, only
+    asked for when the project finds such names by itself}"""
     end = posixpath.splitext(path)[1]
     if end in PYTHON:
         text = re.sub(r'""".*?"""|\'\'\'.*?\'\'\'', "", text, flags=re.S)
@@ -72,44 +125,79 @@ def understood(path, text):
         for plain, where, names in LINE.findall(text):
             named = [n.split()[0] for n in re.sub(r"#[^\n]*", "", plain or names).replace("\\", " ").strip("() \t").split(",") if n.strip()]
             uses += named if plain else [f"{where}:{n}" for n in named]
-        return {"uses": once(uses)}
+        return {"uses": few(uses)}
     if end in STYLE:
-        return {"uses": once(STYLES.findall(re.sub(r"/\*.*?(?:\*/|\Z)", "", text, flags=re.S)))}
-    out = {}
+        return {"uses": few(styled(text))}
+    markup, styles, src = "", "", []
     if end in TEMPLATE:
-        front = re.match(r"---\n(.*?)\n---", text, re.S)  # Astro
-        text, markup = halves(text)
-        text += f"\n{front[1]}" if front else ""
-        out["tags"] = once(pascal(t) for t in TAG.findall(markup))
-    code = CODE.sub(lambda m: m[1] or " ", text)
-    gives = EXPORT.findall(code) + [n.split(" as ")[-1].strip() for names in LISTED.findall(code) for n in names.split(",")]
-    return {**out, "uses": once(IMPORT.findall(code)), "gives": once(g for g in gives if re.fullmatch(r"[A-Za-z_$][\w$]*", g) and g != "default")}
+        text, markup, styles, src = halves(text)
+    uses, code = script(text)
+    has = bound(code)
+    gives = EXPORT.findall(code) + [re.split(r"\bas\b|:", n)[-1].split("=")[0].strip() for names in LISTED.findall(code) for n in names.split(",")]
+    return {"uses": few(uses + src + styled(styles)), "gives": few(g for g in gives if re.fullmatch(r"[A-Za-z_$][\w$]*", g) and g != "default"),
+            "tags": few(t for t in map(pascal, TAG.findall(markup)) if t not in has), "calls": few(a or b for a, b in CALL.findall(f"{code}\n{markup}") if (a or b) not in has) if auto else []}
 
 
 def once(some):
     return list(dict.fromkeys(some))
 
 
+def few(names):
+    """No more than a file that somebody wrote has: what is kept goes on the disk."""
+    return [n for n in once(names) if len(n) <= 300 and n.isprintable()][:NAMES]
+
+
+def sound(known, mark):
+    """Is this what `understood` gave for the file as it is now?"""
+    return isinstance(known, dict) and known.get("mark") == mark and all(k == "mark" or isinstance(v, list) and all(isinstance(n, str) for n in v) for k, v in known.items())
+
+
+def git(root, *args):
+    """Reading only: git runs nothing that the repository's own settings name, and writes nothing that would look like a change."""
+    return [f for f in sh(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false", "-C", root, *args]).split("\0") if f]
+
+
+def tidy():
+    """Keeps what belongs to the worktrees that were looked at last, and nothing that was left half written."""
+    def age(file):
+        try:
+            return time.time() - file.stat().st_mtime
+        except OSError:
+            return 0  # another one just took it away
+    kept = sorted(Path(KEEP).glob("*.json"), key=age)
+    for old in [*kept[WORKTREES:], *(f for f in Path(KEEP).glob("*.json.*") if age(f) > 3600)]:
+        old.unlink(missing_ok=True)
+
+
 class Project:
     """The files of a worktree, as git lists them."""
 
-    def __init__(self, root, also=()):
-        self.root, self.until, self.limited = root, time.monotonic() + SECONDS, False
-        listed = [f for f in sh(["git", "-C", root, "ls-files", "-co", "--exclude-standard", "-z"]).split("\0") if f]
-        self.limited = len(listed) > FILES
-        self.all = {*listed[:FILES], *also}
-        self.code = sorted(f for f in self.all if posixpath.splitext(f)[1] in KNOWN and not f.endswith((".min.js", ".min.css")))
+    def __init__(self, root, gone=()):
+        """`gone`: files that the branch deleted. Whoever still uses one of them should show."""
+        self.root, self.real, self.until, self.late = root, os.path.realpath(root), time.monotonic() + SECONDS, False
+        listed = git(root, "ls-files", "-co", "--exclude-standard", "-z")
+        self.gone = set(gone)
+        self.there = {*listed[:FILES]} - self.gone
+        self.code = sorted(f for f in self.there | self.gone if posixpath.splitext(f)[1] in KNOWN and not f.endswith((".min.js", ".min.css")))
+        self.find_packages()
         self.read()
         self.find_names()
+        self.limited = self.late or len(listed) > FILES
+
+    def over(self):
+        """Is the time up? Then the map has what is known so far."""
+        self.late = self.late or time.monotonic() > self.until
+        return self.late
 
     def text(self, path):
-        """A file's text, or None for one that is too large, no text, or a link that could lead anywhere."""
+        """A file's text, or None for one that is too large, no text, or behind a link, which could lead anywhere."""
         file = os.path.join(self.root, path)
         try:
             about = os.lstat(file)
-            if os.path.islink(file) or about.st_size > BYTES:
+            folder = os.path.dirname(path)
+            if not stat.S_ISREG(about.st_mode) or about.st_size > BYTES or os.path.realpath(os.path.dirname(file)) != os.path.normpath(os.path.join(self.real, folder)):
                 return None
-            with open(file, encoding="utf-8", errors="strict") as f:
+            with open(file, encoding="utf-8-sig", errors="strict") as f:
                 return f.read()
         except (OSError, ValueError):
             return None
@@ -117,39 +205,53 @@ class Project:
     def read(self):
         kept = os.path.join(KEEP, hashlib.sha256(self.root.encode()).hexdigest()[:24] + ".json")
         before, self.said = load(kept, {}), {}
-        before = before.get("files", {}) if isinstance(before, dict) and before.get("written") == WRITTEN else {}
-        news = len(before) != len(self.code)
+        written = [WRITTEN, self.auto]
+        before = before.get("files") if isinstance(before, dict) and before.get("written") == written else {}
+        before, news, letters = before if isinstance(before, dict) else {}, False, 0
         for path in self.code:
+            if path in self.gone:
+                continue
             try:
                 about = os.lstat(os.path.join(self.root, path))
             except OSError:
-                continue  # deleted
+                self.there.discard(path)
+                continue
             mark = f"{about.st_mtime_ns}-{about.st_size}"
             known = before.get(path)
-            if not known or known.get("mark") != mark:
-                if time.monotonic() > self.until:
-                    self.limited = True
+            if not sound(known, mark):
+                if self.over():
                     continue
                 text, news = self.text(path), True
-                known = {**(understood(path, text) if text else {}), "mark": mark}
+                known = {**(understood(path, text, self.auto) if text else {}), "mark": mark}
+            letters += sum(len(n) for v in known.values() for n in v)
+            if letters > LETTERS:
+                self.late = True
+                break
             self.said[path] = known
-        if news:
-            save(kept, {"written": WRITTEN, "files": self.said})
-            for old in sorted(Path(KEEP).glob("*.json"), key=lambda f: -f.stat().st_mtime)[WORKTREES:]:
-                old.unlink(missing_ok=True)
+        if news or before.keys() != self.said.keys():
+            save(kept, {"written": written, "files": self.said})
+            tidy()
 
     # --- which file a name means ---
 
-    def find_names(self):
-        self.homes = sorted({posixpath.dirname(f) for f in self.all if posixpath.basename(f) == "package.json"}, key=len, reverse=True)
+    def find_packages(self):
+        self.homes = sorted({posixpath.dirname(f) for f in self.there if posixpath.basename(f) == "package.json"}, key=len, reverse=True)
         self.packages, self.auto = {}, False
         for home in self.homes:
+            if self.over():
+                break
             about = self.settings(posixpath.join(home, "package.json"))
             if isinstance(about.get("name"), str):
                 self.packages[about["name"]] = home
             needs = {k for part in ("dependencies", "devDependencies") if isinstance(about.get(part), dict) for k in about[part]}
             self.auto = self.auto or bool(needs & {"nuxt", "nuxt3", "nuxt-nightly", "unplugin-auto-import"})
-        self.short = [s for f in sorted(self.all) if re.fullmatch(r"(?:.*/)?[tj]sconfig(?:\.\w+)?\.json", f) for s in self.shorts(f)]
+
+    def find_names(self):
+        self.short = []
+        for f in sorted(self.there):
+            if re.fullmatch(r"(?:.*/)?[tj]sconfig(?:\.\w+)?\.json", f) and len(self.short) < SHORTS and not self.over():
+                self.short += self.shorts(f, set())
+        del self.short[SHORTS:]
         self.short.sort(key=lambda s: (-len(s[0]), -len(s[1])))
         self.parts, self.given, self.modules = {}, {}, {}
         for f in self.code:
@@ -174,42 +276,55 @@ class Project:
         return {"".join(n) for n in (own, before[:len(before) - twice] + own) if n}
 
     def settings(self, path):
-        text = self.text(path) if path in self.all else None
+        text = self.text(path) if path in self.there else None
         try:
             found = json.loads(re.sub(r",(\s*[}\]])", r"\1", CODE.sub(lambda m: m[1] or " ", text))) if text else {}
         except (ValueError, RecursionError):
             found = {}
         return found if isinstance(found, dict) else {}
 
-    def shorts(self, path, deep=0):
+    def shorts(self, path, seen):
         """[(folder that it counts in, what a path begins with, what it ends with, [folders it stands for])]"""
+        if path in seen or len(seen) > 9:  # one may name itself, or the same one many times
+            return []
+        seen.add(path)
         about, here, out = self.settings(path), posixpath.dirname(path), []
         options = about.get("compilerOptions") if isinstance(about.get("compilerOptions"), dict) else {}
         base = posixpath.normpath(posixpath.join(here, options["baseUrl"])) if isinstance(options.get("baseUrl"), str) else here
         for name, targets in (options.get("paths") if isinstance(options.get("paths"), dict) else {}).items():
+            if len(out) >= SHORTS:
+                break
             before, star, after = name.partition("*")
-            out.append((here, before, after if star else None, [posixpath.normpath(posixpath.join(base, t)) for t in targets if isinstance(t, str)] if isinstance(targets, list) else []))
+            out.append((here, before, after if star else None, [posixpath.normpath(posixpath.join(base, t)) for t in targets[:20] if isinstance(t, str)] if isinstance(targets, list) else []))
         if "baseUrl" in options:
             out.append((here, "", "", [posixpath.join(base, "*")]))
         more = about.get("extends")
         for other in [more] if isinstance(more, str) else more if isinstance(more, list) else []:
-            if isinstance(other, str) and other.startswith(".") and deep < 4:
+            if isinstance(other, str) and other.startswith("."):
                 file = posixpath.normpath(posixpath.join(here, other))
-                out += [(here, *s[1:]) for s in self.shorts(file if file.endswith(".json") else f"{file}.json", deep + 1)]
+                out += [(here, *s[1:]) for s in self.shorts(file if file.endswith(".json") else f"{file}.json", seen)]
         return out
 
-    def file(self, path):
-        """The file that is meant by a path that may lack its end."""
-        path = posixpath.normpath(path)
-        if path.startswith(".."):
-            return None
-        stem, end = posixpath.splitext(path)
-        tries = [path, *(path + e for e in ENDS)]
-        if end in (".js", ".jsx", ".mjs"):  # TypeScript names what will be there once it is built
-            tries += [stem + e for e in (".ts", ".tsx", ".mts")]
-        folder, name = posixpath.split(path)
-        tries += [posixpath.join(folder, f"_{name}{e}") for e in ("", ".scss", ".sass")] + [posixpath.join(path, f"index{e}") for e in ENDS]
-        return next((t for t in tries if t in self.all), None)
+    def find(self, tries):
+        """The first one that is there. One that is gone counts only when nothing took its place: b.ts for b.js, or a folder for a file."""
+        return next((t for t in tries if t in self.there), None) or next((t for t in tries if t in self.gone), None)
+
+    def file(self, *paths):
+        """The first file that is meant by one of these paths, which may lack their end."""
+        for path in paths:
+            path = posixpath.normpath(path)
+            if path.startswith(".."):
+                continue
+            path = "" if path == "." else path
+            stem, end = posixpath.splitext(path)
+            tries = [path, *(path + e for e in ENDS)]
+            if end in (".js", ".jsx", ".mjs"):  # TypeScript names what will be there once it is built
+                tries += [stem + e for e in (".ts", ".tsx", ".mts")]
+            folder, name = posixpath.split(path)
+            found = self.find(tries + [posixpath.join(folder, f"_{name}{e}") for e in ("", ".scss", ".sass")] + [posixpath.join(path, f"index{e}") for e in ENDS])
+            if found:
+                return found
+        return None
 
     def home(self, path):
         return next((h for h in self.homes if not h or path.startswith(h + "/")), "")
@@ -222,29 +337,28 @@ class Project:
         here, home = posixpath.dirname(path), self.home(path)
         if name.startswith("."):
             return self.file(posixpath.join(here, name))
-        if posixpath.splitext(path)[1] in STYLE and self.file(posixpath.join(here, name)):
-            return self.file(posixpath.join(here, name))
+        beside = posixpath.splitext(path)[1] in STYLE and self.file(posixpath.join(here, name))
+        if beside:
+            return beside
         for folder, before, after, targets in self.short:
             if folder and not path.startswith(folder + "/"):
                 continue
             if after is None and name != before or after is not None and not (name.startswith(before) and name.endswith(after) and len(name) >= len(before) + len(after)):
                 continue
             star = name[len(before):len(name) - len(after or "")] if after is not None else ""
-            found = next((f for t in targets for f in [self.file(t.replace("*", star, 1))] if f), None)
+            found = self.file(*(t.replace("*", star, 1) for t in targets))
             if found:
                 return found
         if re.match(r"(~~|@@)/", name):
             return self.file(posixpath.join(home, name[3:]))
         if re.match(r"[~@]/", name):
-            return next((f for to in ("src", "app", "") for f in [self.file(posixpath.join(home, to, name[2:]))] if f), None)
-        if name.startswith("#shared/"):
-            return self.file(posixpath.join(home, name[1:]))
-        if name.startswith("/"):
+            return self.file(*(posixpath.join(home, to, name[2:]) for to in ("src", "app", "")))
+        if name.startswith(("#shared/", "/")):
             return self.file(posixpath.join(home, name[1:]))
         for package, folder in self.packages.items():
             if name == package or name.startswith(package + "/"):
                 rest = name[len(package) + 1:]
-                return next((f for to in ("", "src") for f in [self.file(posixpath.join(folder, to, rest))] if f), None)
+                return self.file(*(posixpath.join(folder, to, rest) for to in ("", "src")))
         if re.match(r"(src|components|layouts|pages|boot|stores|assets)/", name):  # Quasar's own
             return self.file(posixpath.join(home, name)) if name.startswith("src/") else self.file(posixpath.join(home, "src", name))
         return None
@@ -252,52 +366,42 @@ class Project:
     def module(self, path, name):
         where, _, what = name.partition(":")
         dots = len(where) - len(where.lstrip("."))
-        parts = [p for p in where.strip(".").split(".") if p]
+        parts, here = [p for p in where.strip(".").split(".") if p], posixpath.dirname(path)
+        own = not dots and parts and parts[0] in OWN
         if dots:
-            here = posixpath.dirname(path)
-            for _ in range(dots - 1):
+            for _ in range(min(dots, 50) - 1):
                 here = posixpath.dirname(here)
             bases = [here]
+        elif own:  # Python's own, unless a script has a file of that name beside it
+            bases = [] if posixpath.join(here, "__init__.py") in self.there else [here]
         else:
-            bases, here = [], posixpath.dirname(path)
-            while True:
-                bases.append(here)
-                if not here:
-                    break
-                here = posixpath.dirname(here)
+            bases = [here]
+            while bases[-1]:
+                bases.append(posixpath.dirname(bases[-1]))
             bases.append("src")
-        for base in bases:
-            at = posixpath.join(base, *parts)
-            for t in ([posixpath.join(at, f"{what}.py")] if what else []) + [f"{at}.py", posixpath.join(at, "__init__.py")]:
-                if t in self.all and t != path:
-                    return t
-        alone = self.modules.get(parts[0], []) if len(parts) == 1 and not dots and parts[0] not in getattr(sys, "stdlib_module_names", ()) else []
-        return alone[0] if len(alone) == 1 and alone[0] != path else None
+        tries = [t for base in bases for at in [posixpath.join(base, *parts)] for t in ([posixpath.join(at, f"{what}.py"), posixpath.join(at, what, "__init__.py")] if what else []) + [f"{at}.py", posixpath.join(at, "__init__.py")]]
+        found = self.find([t for t in tries if t != path])
+        alone = self.modules.get(parts[0], []) if not found and len(parts) == 1 and not dots and not own else []
+        return found or (alone[0] if len(alone) == 1 and alone[0] != path else None)
 
     def nearest(self, path, some):
         """Of files with the same name the one that shares most folders with `path`, or None if that is two."""
-        def shared(other):
-            n = 0
-            for a, b in zip(path.split("/")[:-1], other.split("/")[:-1]):
-                if a != b:
-                    break
-                n += 1
-            return n
-        some = sorted((f for f in some if f != path), key=shared, reverse=True)
+        if len(some) > 500:
+            return None  # a name that says nothing, and too many to compare
+        folders = path.split("/")[:-1]
+        shared = lambda other: len(posixpath.commonprefix([folders, other.split("/")[:-1]]))
+        some = [f for f in some if f != path]
+        some = sorted([f for f in some if f in self.there] or some, key=shared, reverse=True)
         return None if not some or len(some) > 1 and shared(some[0]) == shared(some[1]) else some[0]
 
     def uses(self, path):
         """The files that this one uses, in the order in which it names them."""
         said = self.said.get(path, {})
+        stem = posixpath.splitext(posixpath.basename(path))[0]
         found = [self.meant(path, name) for name in said.get("uses", [])]
-        there = {n for f in found if f for n in self.called(f, posixpath.splitext(posixpath.basename(f))[0])}
-        found += [self.nearest(path, self.parts[tag]) for tag in said.get("tags", []) if tag in self.parts and tag not in there]  # without an import, by its name
-        if self.given and posixpath.splitext(path)[1] in SCRIPT | TEMPLATE:
-            text = self.text(path) or ""
-            own = set(said.get("gives", []))
-            code = "\n".join(halves(text)) if posixpath.splitext(path)[1] in TEMPLATE else text
-            words = once(re.findall(r"[A-Za-z_$][\w$]*", CODE.sub(" ", code)))
-            found += [self.nearest(path, self.given[w]) for w in words if w in self.given and w not in own]
+        # Without an import, by its name. A component may draw itself
+        found += [self.nearest(path, self.parts[tag]) for tag in said.get("tags", []) if tag in self.parts and tag not in self.called(path, stem)]
+        found += [self.nearest(path, self.given[call]) for call in said.get("calls", []) if call in self.given]
         return [f for f in once(found) if f and f != path]
 
 
@@ -308,56 +412,66 @@ def changes(root, since):
     """{path: "A", "M" or "D"}, with what isn't committed yet."""
     if since and not re.fullmatch(r"[0-9a-f]{40,64}", since):
         raise SystemExit("That isn't a commit")
-    git = lambda *args: [f for f in sh(["git", "-C", root, "--no-optional-locks", *args]).split("\0") if f]
-    try:
-        names = git("diff", "--name-status", "-z", "--no-renames", "--no-ext-diff", since or "HEAD", "--")
-    except RuntimeError:  # nothing is committed yet
-        names = []
+    begun = since or system.run(["git", "-C", root, "rev-parse", "-q", "--verify", "HEAD"], timeout=45).returncode == 0  # before the first commit everything is new
+    names = git(root, "diff", "--name-status", "-z", "--no-renames", "--no-ext-diff", "--ignore-submodules=dirty", since or "HEAD", "--") if begun else []
     out = {path: status[0] if status[0] in "AMD" else "M" for status, path in zip(names[::2], names[1::2])}
-    return {**out, **{f: "A" for f in git("ls-files", "-o", "--exclude-standard", "-z") if f not in out}}
+    return {**out, **{f: "A" for f in git(root, "ls-files", "-o" if begun else "-co", "--exclude-standard", "-z") if f not in out}}
 
 
 def read(root, since=None):
-    """{files: [{path, status, test, uses, others, some, tests}], between: [{path, uses}], limited}
-    `uses`: the files of the map that it uses, `also`: some that it uses and that didn't change. `others`: how many files that didn't change use it too, and `some` of them. `tests`: what tests it.
-    `between`: files that didn't change, but lie on the way from one that did to another."""
+    """{files: [{path, status, test, uses, others, some, also, alsos, tests, tested}], between: [{path, uses}], limited, late}
+    `uses`: the files of the map that it uses, `also`: some that it uses and that didn't change, and `alsos` how many. `others`: how many files that didn't change
+    use it too, and `some` of them. `tests`: some that test it, and `tested` how many. `between`: files that didn't change, but lie on the way from one that did
+    to another. `limited`: it isn't all there. `late`: because the time was up, so the next time there is more."""
     changed = changes(root, since)
     limited = len(changed) > CHANGED
     changed = dict(list(changed.items())[:CHANGED])
-    project = Project(root, changed)  # with those that are gone: whoever still uses one of them should show
-    uses = {f: project.uses(f) for f in project.code}
-    users = {}
-    for f, some in uses.items():
-        for u in some:
+    project = Project(root, [f for f, status in changed.items() if status == "D"])
+    uses, users = {}, {}
+    for f in sorted(project.code, key=lambda f: f not in changed):  # what changed first, in case the time is up
+        if project.over():
+            break
+        uses[f] = project.uses(f)
+        for u in uses[f]:
             users.setdefault(u, []).append(f)
     is_test = {f: bool(TEST.search(f)) for f in {*uses, *changed}}
-    above = lambda f: [u for u in users.get(f, []) if not is_test.get(u)]
+    above = lambda f: [u for u in users.get(f, []) if not is_test[u]]
     between = {}
     for f in changed:  # one that no changed file uses: does one lead to it over others?
         if is_test[f] or any(u in changed for u in above(f)):
             continue
+        if project.over():
+            break
         came, todo = {f: None}, deque([(f, 0)])
         while todo:
             at, far = todo.popleft()
-            hit = next((u for u in above(at) if u in changed and u not in came), None) if at != f else None
-            if hit:
-                down, step = hit, at
-                while step != f:
-                    between.setdefault(step, [])
-                    down, step = step, came[step]
+            if at != f and any(u in changed and u != f for u in above(at)):
+                while at != f:
+                    between[at] = True
+                    at = came[at]
                 break
             if far < HOPS:
                 for u in above(at):
                     if u not in came and u not in changed:
                         came[u] = at
                         todo.append((u, far + 1))
-    shown = {*changed, *between}
+    shown, left = {*changed, *between}, LINES
+
+    def within(path):
+        nonlocal left, limited
+        found = [u for u in uses.get(path, []) if u in shown and not is_test.get(u)]
+        drawn = found[:max(0, min(EACH, left))]
+        left -= len(drawn)
+        limited = limited or len(drawn) < len(found)
+        return drawn
+
     files = []
     for path, status in changed.items():
-        others = [u for u in above(path) if u not in shown]
-        files.append({"path": path, "status": status, "test": is_test[path], "uses": [u for u in uses.get(path, []) if u in shown and not is_test.get(u)],
-                      "others": len(others), "some": others[:SOME], "also": [u for u in uses.get(path, []) if u not in shown][:SOME], "tests": [u for u in users.get(path, []) if is_test.get(u)][:SOME]})
-    return {"files": files, "between": [{"path": f, "uses": [u for u in uses.get(f, []) if u in shown and not is_test.get(u)]} for f in between], "limited": limited or project.limited}
+        others, also, tests = [u for u in above(path) if u not in shown], [u for u in uses.get(path, []) if u not in shown], [u for u in users.get(path, []) if is_test[u]]
+        files.append({"path": path, "status": status, "test": is_test[path], "uses": within(path), "others": len(others), "some": others[:SOME], "also": also[:SOME], "alsos": len(also),
+                      "tests": tests[:SOME], "tested": len(tests)})
+    between = [{"path": f, "uses": within(f)} for f in between]
+    return {"files": files, "between": between, "limited": limited or project.limited or project.late, "late": project.late}
 
 
 def main():

@@ -3,13 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
-const { closely, isMissed, isShared, ofPlan, readingOrder, rowsOf, sorted, walkable, Maps } = await import("../mod/maps.js"),
+const { closely, isMissed, isShared, ofPlan, readingOrder, rowsOf, sorted, walkable, laidOut, Maps } = await import("../mod/maps.js"),
   { aboutFile, drawMap, viewSwitch } = await import("../mod/map-view.js"),
   { Board } = await import("../mod/board.js"),
   { theme } = await import("../mod/theme.js"),
   { kept } = await import("../mod/kept.js");
 
-const file = (path, uses = [], more = {}) => ({ path, status: "M", test: false, uses, others: 0, some: [], also: [], tests: [], ...more });
+const file = (path, uses = [], more = {}) => ({ path, status: "M", test: false, uses, others: 0, some: [], also: [], alsos: 0, tests: [], tested: 0, ...more });
 const BRANCH = {
   files: [
     file("docs/hours.md"),
@@ -18,7 +18,7 @@ const BRANCH = {
     file("src/Floor.vue", ["src/useDisco.ts"], { status: "A" }),
     file("src/old.ts", [], { status: "D", others: 1, some: ["src/Colony.vue"] }),
     file("src/penguin.ts"),
-    file("src/useDisco.ts", ["src/penguin.ts"], { status: "A", tests: ["tests/disco.test.ts"] }),
+    file("src/useDisco.ts", ["src/penguin.ts"], { status: "A", tests: ["tests/disco.test.ts"], tested: 1 }),
     file("tests/disco.test.ts", ["src/useDisco.ts"], { test: true }),
   ],
   between: [],
@@ -66,6 +66,7 @@ test("what to look at closely", () => {
     which = is => BRANCH.files.filter(f => is(f, map)).map(f => f.path);
   assert.deepEqual(which(isShared), ["src/Card.vue"], "a page that only the router opens isn't shared");
   assert.deepEqual(which(isMissed), ["src/old.ts"]);
+  assert.ok(isMissed(file("gone", [], { status: "D", tests: ["a.test.ts"], tested: 1 }), map), "a test that wants it breaks too");
   assert.deepEqual(
     closely(walkable({ files: [file("a", [], { others: 2 }), file("b", [], { others: 9 }), file("c")] })).shared.map(f => f.path),
     ["b", "a"],
@@ -89,7 +90,7 @@ function set({ view = "fits", map = BRANCH, all = [], plan = null } = {}) {
       "canopy.tab": "changes",
       "canopy.git": { root: "/w/a", repo: true, files: [{ path: "src/Card.vue", status: "M", add: 1, del: 0 }], all },
       "canopy.plans": plan ? { "/w/a": plan } : {},
-      ...(map ? { "canopy.map": { root: "/w/a", at: Math.random(), limited: false, ...map } } : {}),
+      ...(map ? { "canopy.map": { root: "/w/a", at: Math.random(), limited: false, ...map, laid: laidOut(map) } } : {}),
     }),
   );
   state.spaces = [{ id: "a", name: "a", folder: "/w/a", active: true, tabs: [] }];
@@ -117,11 +118,11 @@ test("a click opens what the branch changed, what isn't committed, or the file i
   set({ all: [{ path: "src/Disco.vue" }], map: { ...BRANCH, between: [] } });
   const page = part(() => [...drawMap(self(), "/w/a", null, theme()), ...aboutFile("/w/a", "src/Card.vue", theme())]),
     opened = () => kept.open.get()["/w/a"];
-  click(page, "map--0-src/Disco.vue");
+  click(page, "map/src/Disco.vue");
   assert.deepEqual([opened().path, opened().mode], ["src/Disco.vue", "branch"]);
-  click(page, "map--1-src/Card.vue");
+  click(page, "map/src/Disco.vue>src/Card.vue");
   assert.equal(opened().mode, "diff");
-  click(page, "map-to-src/Colony.vue");
+  click(page, "map-by-src/Colony.vue");
   assert.deepEqual([opened().path, opened().mode], ["src/Colony.vue", "file"]);
 });
 test("a large branch is folded at first, and a click unfolds", () => {
@@ -161,38 +162,80 @@ test("the plan board draws the same tree, and its folders with a click", () => {
   click(board, "board-ways");
   assert.match(page(), /Show how they fit[^]*src\//);
 });
-test("it is read while somebody looks, and again only when files changed", async () => {
-  const look = async maps => {
+test("no two elements have the same id, however often a file is used", () => {
+  const files = [file("top", ["a", "b", "c"]), ...["a", "b", "c"].map(n => file(n, ["deep", "leaf"])), file("deep", ["leaf"]), file("leaf", ["a"])];
+  for (const view of ["fits", "order"]) {
+    set({ view, map: { files, between: [] } });
+    const found = [];
+    state.clicks = { set: id => found.push(id) };
+    html(self(), "deep");
+    state.clicks = new Map();
+    assert.ok(found.length > files.length);
+    assert.deepEqual(
+      found.filter((id, i) => found.indexOf(id) !== i),
+      [],
+      view,
+    );
+  }
+});
+test("the largest branch is drawn in time", () => {
+  const files = Array.from({ length: 1000 }, (_, i) => file(`src/f${i}.ts`, [1, 2, 3, 4].map(n => i + n * n).filter(n => n < 1000).map(n => `src/f${n}.ts`), { others: i % 3 })); // prettier-ignore
+  set({ map: { files, between: [] } });
+  const began = Date.now();
+  html(self(), "src/f500.ts");
+  const took = Date.now() - began;
+  assert.ok(took < 200, `${took} ms`); // in Herdr it has 50, on a computer that isn't running all the tests at once
+  const all = rowsOf(walkable({ files }), [files[0]], () => false, 301);
+  assert.equal(all.length, 301, "no more is walked than is drawn");
+});
+test("it is read while somebody looks, and again when anything in the worktree changed", async () => {
+  const look = async (maps, more = {}) => {
     let done;
+    if (Object.keys(more).length) state.shared.set("canopy.git", { ...kept.git.get(), ...more });
     maps.look({ spawn: fn => (done = fn()) });
     await done;
   };
-  let read = 0;
-  set({ map: null });
-  state.exec = () => (read++, { code: 0, stdout: JSON.stringify(BRANCH), stderr: "" });
-  const maps = new Maps();
-  await look(maps);
+  let read = 0,
+    answer = { code: 0, stdout: JSON.stringify(BRANCH), stderr: "" };
+  const fresh = () => (set({ map: null }), state.shared.set("canopy.git", { ...kept.git.get(), stamp: 1 }), new Maps());
+  let maps = fresh();
+  state.exec = () => (read++, answer);
   await look(maps);
   assert.deepEqual([read, kept.map.get().root], [1, "/w/a"]);
+  await look(maps, { stamp: 2 });
+  assert.equal(read, 1, "not all the time");
   maps.due = 0;
   await look(maps);
-  assert.equal(read, 1, "nothing changed");
-  state.shared.set("canopy.git", { ...kept.git.get(), files: [] });
+  const at = kept.map.get().at;
+  assert.equal(read, 2, "the same files and counts can have other imports");
+  maps.due = 0;
   await look(maps);
-  assert.equal(read, 2);
+  assert.deepEqual([read, kept.map.get().at], [2, at], "nothing changed, and nothing is drawn again");
+  maps.due = Infinity;
+  await look(maps, { root: "/w/b", stamp: 3 });
+  assert.equal(read, 3, "another worktree doesn't wait for the pause of this one");
   for (const change of [
     ["canopy.view", "files"],
     ["canopy.tab", "files"],
   ]) {
     // prettier-ignore
-    set({ map: null });
+    maps = fresh();
     state.shared.set(...change);
-    await look(new Maps());
+    await look(maps);
   }
-  assert.equal(read, 2, "nobody looks at it");
-  set({ map: null });
-  state.exec = () => ({ code: 1, stdout: "", stderr: "ValueError: nope" });
-  await look(new Maps());
+  assert.equal(read, 3, "nobody looks at it");
+  maps = fresh();
+  answer = { code: 1, stdout: "", stderr: "ValueError: nope" };
+  await look(maps);
   assert.equal(kept.map.get().error, "nope");
+  await look(maps);
+  assert.equal(read, 4);
+  maps.due = 0;
+  answer = { code: 0, stdout: JSON.stringify({ ...BRANCH, late: true }), stderr: "" };
+  await look(maps);
+  assert.deepEqual([read, kept.map.get().error], [5, undefined], "an error isn't the last word");
+  maps.due = 0;
+  await look(maps);
+  assert.equal(read, 6, "what was late has more the next time");
   state.exec = null;
 });

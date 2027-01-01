@@ -9,18 +9,21 @@ import { kept } from "./kept.js";
 import { looking, wrong } from "./notice.js";
 import { legible } from "./palette.js";
 import { planOf } from "./plans.js";
-import { isMissed, isShared, mapOf, rowsOf, showView, viewNow, workedOut } from "./maps.js";
+import { isMissed, isShared, mapOf, rowsOf, showView, viewNow, wanting, workedOut } from "./maps.js";
 import { HEIGHT, ROUND, SPACE, TEXT } from "./sizes.js";
 import { many } from "./words.js";
 
 const LARGE = 60 /* rows: then only the first two levels are open at first */,
   SHOWN = 300,
+  NAMED = 6 /* files in a line of the card */,
   DEEP = 7; /* levels that are set in: the names would have no room beyond */
 const VIEWS = [
   ["files", "Files", "What changed, file by file"],
   ["fits", "Fits together", "Which file uses which, from where it starts down to the smallest piece"],
   ["order", "Reading order", "The smallest pieces first, then what is built with them"],
 ];
+/** How far a row of the tree is set in. */
+export const inset = depth => Math.min(depth, DEEP) * 14;
 const nameOf = path => path.slice(path.lastIndexOf("/") + 1),
   folderOf = path => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 
@@ -71,7 +74,7 @@ export const mark = (f, map, t) =>
 /** Opens what a file changed, or the file itself when it didn't. */
 export function openIn(root, f) {
   const committed = (kept.git.get()?.all ?? []).some(x => x.path === f.path);
-  openFile(root, f.path, f.between || !f.status ? "file" : committed ? "branch" : "diff");
+  openFile(root, f.path, !f.status ? "file" : committed ? "branch" : "diff");
 }
 const tipOf = (f, map) => {
   const by = [...(map.used.get(f.path) ?? []), ...(f.some ?? [])],
@@ -86,21 +89,20 @@ const tipOf = (f, map) => {
     .join("\n");
 };
 
-/** One row of the tree, or of the reading order with its `n`. */
-function row(self, r, map, root, shown, t, { n = null, folder = false } = {}) {
+/** One row: of the tree, or of a list, then without a `depth`, and in the reading order with its `n`. */
+function row(self, r, map, root, shown, t, { n = null, shut = false } = {}) {
   const f = r.file,
+    tree = r.depth !== undefined,
     color = f.between ? t.dim : t[MARK[f.status]],
-    id = `map/${f.path}`,
-    deep = Math.min(r.depth ?? 0, DEEP),
-    shut = r.kids > 0 && self.shutIn(id, r.depth);
+    deep = tree ? Math.min(r.depth, DEEP) : 0;
   return press(
     h_flex()
-      .id(`map-${n ?? ""}-${r.depth ?? 0}-${f.path}${r.again ? "-again" : ""}`)
+      .id(`map/${r.under ? `${r.under}>` : ""}${f.path}`) // one file uses another only once
       .relative()
       .flex_none()
       .w_full()
       .h(rowOf(25))
-      .pl(SPACE.normal + deep * 14)
+      .pl(SPACE.normal + inset(deep))
       .pr(SPACE.normal)
       .gap(5)
       .items_center()
@@ -115,7 +117,7 @@ function row(self, r, map, root, shown, t, { n = null, folder = false } = {}) {
         div()
           .absolute()
           .top(0)
-          .left(SPACE.normal + 6 + i * 14)
+          .left(SPACE.normal + 6 + inset(i))
           .w(1)
           .h(rowOf(25))
           .bg(t.input),
@@ -127,7 +129,7 @@ function row(self, r, map, root, shown, t, { n = null, folder = false } = {}) {
         : r.kids > 0
           ? press(h_flex().id(`map-fold-${f.path}`).flex_none().w(12).h(18).items_center().justify_center(), (_e, cx) => {
               cx.stop_propagation();
-              self.fold(id, r.depth);
+              if (!self.open.delete(`map/${f.path}`)) self.open.add(`map/${f.path}`);
               cx.notify();
             }).child(icon(shut ? "chevron-right" : "chevron-down", 10, t.dim))
           : div().flex_none().w(12),
@@ -148,24 +150,10 @@ function row(self, r, map, root, shown, t, { n = null, folder = false } = {}) {
         .truncate()
         .text_size(TEXT.small)
         .text_color(t.dim)
-        .child(folder ? folderOf(f.path) : r.again ? "see above" : shut ? `${r.kids} inside` : ""),
+        .child(!tree ? folderOf(f.path) : r.again ? "see above" : shut ? `${r.kids} inside` : ""),
     )
     .children(mark(f, map, t))
     .children(f.between ? [] : [h_flex().flex_none().w(12).justify_center().text_size(TEXT.note).font_semibold().text_color(color).child(f.status)]);
-}
-
-/** Which parts are folded: by your click, or because there is so much. */
-class Folds {
-  constructor(self, large) {
-    this.open = self.open;
-    this.large = large;
-  }
-  shutIn(id, depth) {
-    return this.open.has(id) !== (this.large && depth >= 1);
-  }
-  fold(id) {
-    if (!this.open.delete(id)) this.open.add(id);
-  }
 }
 
 /** What to look at closely, as a line to click: then only those files show, the one that reaches most first. */
@@ -214,37 +202,23 @@ export function drawMap(self, root, shown, t) {
   if (!read) return [pad(looking("Looking how the files fit together…", t))];
   if (read.error) return [pad(wrong(read.error, t))];
   const { map, starts, tests, alone, order, rest, close, all } = workedOut(read),
+    small = words => pad(div().text_size(TEXT.small).text_color(t.dim).child(words)),
     top = closely(self, close, t),
-    end = read.limited
-      ? [pad(div().text_size(TEXT.small).text_color(t.dim).child("This project is too large to read all of it, so something may be missing"))]
-      : [];
-  if (close[self.only]?.length)
-    return [...top, ...close[self.only].slice(0, SHOWN).map(file => row(self, { file }, map, root, shown, t, { folder: true })), ...end];
-  const some = (words, files) =>
-    files.length ? [heading(words, files.length, t), ...files.slice(0, SHOWN).map(file => row(self, { file }, map, root, shown, t, { folder: true }))] : [];
-  if (viewNow() === "order") {
-    return [
-      ...top,
-      ...order.slice(0, SHOWN).map((file, i) => row(self, { file }, map, root, shown, t, { n: i + 1, folder: true })),
-      ...some("Quick looks", rest),
-      ...end,
-    ];
-  }
-  const folds = new Folds(self, all > LARGE),
-    rows = rowsOf(map, starts, (path, depth) => folds.shutIn(`map/${path}`, depth));
+    end = read.limited ? [small("This project is too large to read all of it, so something may be missing")] : [];
+  const list = (files, numbered = false) => [
+    ...files.slice(0, SHOWN).map((file, i) => row(self, { file }, map, root, shown, t, { n: numbered ? i + 1 : null })),
+    ...(files.length > SHOWN ? [small(`And ${files.length - SHOWN} more`)] : []),
+  ];
+  const some = (words, files) => (files.length ? [heading(words, files.length, t), ...list(files)] : []);
+  if (close[self.only]?.length) return [...top, ...list(close[self.only]), ...end];
+  if (viewNow() === "order") return [...top, ...list(order, true), ...some("Quick looks", rest), ...end];
+  // Folded by your click, or because there is so much.
+  const shut = (path, depth) => self.open.has(`map/${path}`) !== (all > LARGE && depth >= 1),
+    rows = rowsOf(map, starts, shut, SHOWN + 1);
   return [
     ...top,
-    ...rows.slice(0, SHOWN).map(r => row(folds, r, map, root, shown, t)),
-    ...(rows.length > SHOWN
-      ? [
-          pad(
-            div()
-              .text_size(TEXT.small)
-              .text_color(t.dim)
-              .child(`And ${rows.length - SHOWN} more: fold what you have seen`),
-          ),
-        ]
-      : []),
+    ...rows.slice(0, SHOWN).map(r => row(self, r, map, root, shown, t, { shut: r.kids > 0 && shut(r.file.path, r.depth) })),
+    ...(rows.length > SHOWN ? [small("There is more: fold what you have seen")] : []),
     ...some("Tests", tests),
     ...some(starts.length ? "On their own" : "None of these uses another one", alone),
     ...end,
@@ -260,18 +234,18 @@ export function aboutFile(root, shown, t) {
   if (!f) return [];
   const w = current(),
     why = w?.path === root ? planOf(w)?.files.find(x => x.path === shown)?.why : null,
-    link = path => {
+    link = (path, id) => {
       const other = map.at.get(path);
       return press(
         div()
-          .id(`map-to-${path}`)
+          .id(`map-${id}-${path}`)
           .text_color(other && !other.between ? legible(t[MARK[other.status]], t) : t.muted)
           .hover(s => s.underline())
           .tooltip(other ? tipOf(other, map) : `${path}\nIt didn't change`),
         () => openIn(root, other ?? { path }),
       ).child(nameOf(path));
     };
-  const line = (words, paths, more = 0, none = null) =>
+  const line = (id, words, paths, more = 0, none = null) =>
     paths.length || none
       ? [
           h_flex()
@@ -284,15 +258,15 @@ export function aboutFile(root, shown, t) {
                 .min_w(0)
                 .flex_wrap()
                 .gap_x(SPACE.normal)
-                .children(paths.length ? paths.map(link) : [div().text_color(t.dim).child(none)])
+                .children(paths.length ? paths.map(path => link(path, id)) : [div().text_color(t.dim).child(none)])
                 .children(more > 0 ? [div().text_color(t.dim).child(`and ${more} more`)] : []),
             ),
         ]
       : [];
   const users = map.used.get(shown) ?? [],
-    others = (f.some ?? []).slice(0, Math.max(0, 5 - users.length)),
-    uses = [...(f.uses ?? []).filter(u => map.at.has(u)), ...(f.also ?? [])],
-    tests = f.tests ?? [];
+    by = [...users, ...(f.some ?? [])].slice(0, NAMED),
+    uses = [...f.uses, ...(f.also ?? [])].slice(0, NAMED),
+    missed = isMissed(f, map) ? wanting(f, map) : 0;
   return [
     v_flex()
       .id("map-about")
@@ -309,11 +283,11 @@ export function aboutFile(root, shown, t) {
       .child(div().truncate().text_size(TEXT.control).font_semibold().text_color(t.foreground).child(nameOf(shown)))
       .children(why ? [div().text_color(t.muted).child(why)] : [])
       .children(
-        isMissed(f, map)
+        missed
           ? [
               div()
                 .text_color(legible(t.negative, t, t.negative + TINT.soft))
-                .child(`It is deleted, but ${many(f.others + users.length, "file")} still ${f.others + users.length === 1 ? "uses" : "use"} it`),
+                .child(`It is deleted, but ${many(missed, "file")} still ${missed === 1 ? "uses" : "use"} it`),
             ]
           : isShared(f, map)
             ? [
@@ -323,15 +297,8 @@ export function aboutFile(root, shown, t) {
               ]
             : [],
       )
-      .children(
-        line(
-          "Used by",
-          [...users, ...others],
-          (map.used.get(shown)?.length ?? 0) + (f.others ?? 0) - users.length - others.length,
-          f.test ? null : "nothing that was found",
-        ),
-      )
-      .children(line("Uses", uses.slice(0, 6), uses.length - 6))
-      .children(line("Tested by", tests, 0, null)),
+      .children(line("by", "Used by", by, users.length + (f.others ?? 0) - by.length, f.test ? null : "nothing that was found"))
+      .children(line("uses", "Uses", uses, f.uses.length + (f.alsos ?? 0) - uses.length))
+      .children(line("tests", "Tested by", f.tests ?? [], (f.tested ?? 0) - (f.tests ?? []).length)),
   ];
 }

@@ -1,4 +1,5 @@
 """Run: python3 -m unittest discover -s tests. Which file of a branch uses which, read from real files in a repository of its own."""
+import json
 import os
 import shutil
 import subprocess
@@ -54,7 +55,7 @@ class Map(unittest.TestCase):
                 const f = () => import("./f.vue"), g = require("./g.json"), h = await import(/* webpackChunkName: "h" */ "./h")
                 // import no from "./no"
                 /* import no from "./no" */
-                const text = "http://x.y"; const say = `import no from "./no2"`
+                const text = "http://x.y"; const say = `import no from "./no"`, other = "import no from './no'", p = /[/*`]/
                 import type { I } from "./i"; import fs from "node:fs"; import x from "react"; import up from "../up"; import out from "../../out" """,
             **{f"src/{n}": "" for n in ("b.ts", "c.ts", "d.css", "e/index.ts", "f.vue", "g.json", "h.tsx", "i.d.ts", "no.ts")}, "up.js": ""}),
             ["src/b.ts", "src/c.ts", "src/d.css", "src/e/index.ts", "src/f.vue", "src/g.json", "src/h.tsx", "src/i.d.ts", "up.js"])
@@ -142,11 +143,95 @@ class Map(unittest.TestCase):
             self.assertTrue(maps.read(str(self.root))["limited"])
 
     def test_no_text_takes_it_long(self):
-        for text in ("import " * 40000, "'" * 50000, "/*" * 50000, "`" + "\\" * 50000, "<script>" * 20000, "<" * 50000, "export {" * 20000, "from" + " " * 50000, "<!--" * 30000, "<script" * 20000, "from a import (" * 20000, "{" * 90000, '"""' * 50001, "<a-b" * 50000, "from/* " * 30000, "'\"" * 50000):
+        for text in ("import " * 40000, "'" * 50000, "/*" * 50000, "`" + "\\" * 50000, "<script>" * 20000, "<" * 50000, "export {" * 20000, "from" + " " * 50000, "import" + " " * 400000, '"' + '\\"' * 190000, "`" + "\\`" * 190000, "=/[" * 100000, "export" + " " * 400000, "<!--" * 30000, "<script" * 20000, "from a import (" * 20000, "{" * 90000, '"""' * 50001, "<a-b" * 50000, "from/* " * 30000, "'\"" * 50000):
             for name in ("a.ts", "a.vue", "a.py", "a.scss"):
                 began = time.monotonic()
-                maps.understood(name, text)
+                maps.understood(name, text, True)
                 self.assertLess(time.monotonic() - began, 3, (name, text[:10]))
+
+
+    def one(self, text, *there, path="src/a.ts", **more):
+        """What `path` with this text uses, when these files are there."""
+        shutil.rmtree(self.root / "src", ignore_errors=True)
+        return self.uses(path, {**{f: "" for f in there}, **more.get("files", {}), path: text})
+
+    def test_a_file_that_was_converted_is_not_missed(self):
+        for gone, new, path, text in (("src/b.js", "src/b.ts", "src/a.ts", 'import "./b.js"'), ("src/b.ts", "src/b.tsx", "src/a.ts", 'import "./b"'), ("src/b.ts", "src/b/index.ts", "src/a.ts", 'import "./b"'),
+                                      ("src/utils.py", "src/utils/__init__.py", "src/a.py", "from . import utils")):
+            with self.subTest(new):
+                shutil.rmtree(self.root / "src", ignore_errors=True)
+                self.write({gone: "", path: text})
+                since = self.commit()
+                self.write({gone: None, new: ""})
+                files = {f["path"]: f for f in maps.read(str(self.root), since)["files"]}
+                self.assertEqual((files[gone]["others"], files[new]["others"]), (0, 1))
+
+    def test_a_wrong_commit_says_so_and_staged_files_count_before_the_first(self):
+        self.write({"a.ts": ""})
+        self.git("add", "-A")
+        self.assertEqual([f["path"] for f in maps.read(str(self.root))["files"]], ["a.ts"])
+        with self.assertRaises(RuntimeError):
+            maps.read(str(self.root), "a" * 40)
+
+    def test_names_that_a_file_has_from_elsewhere(self):
+        vue = {"package.json": '{"dependencies": {"nuxt": "4"}}', "src/utils/a.ts": "export const format = 1, currentUser = 2; export function euro() {}; export const currentPage = 3"}
+        here = ["src/components/Button.vue", "src/components/b/Tree.vue"]
+        self.assertEqual(self.one('<script setup>import { Button } from "primevue"</script><template><Button/></template>', *here, path="src/components/x/Tree.vue", files=vue), [])
+        self.assertEqual(self.one("<template><Tree/></template>", *here, path="src/components/x/Tree.vue", files=vue), [], "it draws itself")
+        for text, found in (('<p :title="euro(1)">', True), ("<p>Don't {{ euro(1) }} it's</p>", True), ("<script>const a = `${euro(1)}`</script>", True), ("<script>const a = [...euro()]</script>", True),
+                            ("<p v-if='currentPage'>", True), ("<script>b.euro(); const o = {format: 1}</script>", False), ("<script>function euro() {}; euro()</script>", False)):
+            with self.subTest(text):
+                self.assertEqual(self.one(text, path="src/x.vue", files=vue), ["src/utils/a.ts"] if found else [])
+
+    def test_python_has_modules_of_its_own(self):
+        self.assertEqual(self.one("import logging, types, other", "src/logging.py", "src/types.py", "src/__init__.py", "src/other.py", path="src/v.py"), ["src/other.py"])
+        self.assertEqual(self.one("import types", "src/types.py", path="src/v.py"), ["src/types.py"], "a script takes the one beside it")
+        self.assertEqual(self.one("from . import (one)\nfrom .b import x, \\\n  y", "src/one.py", "src/b/x.py", "src/b/y.py", path="src/v.py"), ["src/one.py", "src/b/x.py", "src/b/y.py"])
+
+    def test_styles_inside_and_beside(self):
+        text = '<script src="./z.ts"></script><style src="./y.css" /><template><B-c/></template><style lang="scss">@use "./x" with ($a: "./no"); @import "./p", "./q"; @import url(./r.css);\n// @use "./no"\n</style>'
+        names = ["src/z.ts", "src/y.css", "src/_x.scss", "src/p.scss", "src/q.css", "src/r.css"]
+        self.assertEqual(self.one(text, *names, "src/no.css", path="src/a.vue"), names)
+
+    def test_small_things_of_a_path(self):
+        self.assertEqual(self.uses("src/a.ts", {"index.ts": "", "src/a.ts": 'import ".."'}), ["index.ts"])
+        (self.root / "tsconfig.json").write_text('{"extends": ["./tsconfig.json", "./tsconfig.json"], "compilerOptions": {"paths": {"~x": ["./index.ts"]}}}', encoding="utf-8-sig")
+        self.assertEqual(self.uses("src/b.ts", {"src/b.ts": '\ufeffimport "~x"'}), ["index.ts"])
+
+    def test_a_folder_that_became_a_link_leads_nowhere(self):
+        outside = self.dir / "outside"
+        outside.mkdir()
+        (outside / "a.ts").write_text("export const secretName = 1")
+        self.write({"lib/a.ts": "", "b.ts": 'import "./lib/a"'})
+        since = self.commit()
+        shutil.rmtree(self.root / "lib")
+        try:
+            os.symlink(outside, self.root / "lib")
+        except OSError:
+            self.skipTest("no links here")
+        maps.read(str(self.root), since)
+        self.assertIsNone(maps.Project(str(self.root)).text("lib/a.ts"))
+        self.assertNotIn("secretName", next((self.dir / "map").glob("*.json")).read_text())
+
+    def test_what_is_kept_stays_small_and_may_be_broken(self):
+        self.write({"a.ts": 'import "./b"', "b.ts": "", "many.ts": "".join(f'import "x{i}";' for i in range(9000)) + 'import "\\u0001"'})
+        maps.read(str(self.root))
+        file = next((self.dir / "map").glob("*.json"))
+        good = json.loads(file.read_text())
+        self.assertEqual(len(good["files"]["many.ts"]["uses"]), maps.NAMES)
+        mark = good["files"]["a.ts"]["mark"]
+        for bad in ([], {"files": [], "written": good["written"]}, *({"written": good["written"], "files": {"a.ts": x}} for x in ("x", {"mark": mark, "uses": 5}, {"mark": mark, "uses": [5]}))):
+            file.write_text(json.dumps(bad))
+            self.assertEqual(maps.read(str(self.root))["files"][0]["uses"], ["b.ts"], bad)
+        file.write_text("[" * 200000)
+        self.assertEqual(maps.read(str(self.root))["files"][0]["uses"], ["b.ts"])
+        with mock.patch.object(maps, "LETTERS", 10):
+            self.assertTrue(maps.read(str(self.root))["late"])
+
+    def test_it_draws_no_more_than_fits(self):
+        self.write({"a.ts": "".join(f'import "./f{i}";' for i in range(150)), **{f"f{i}.ts": "" for i in range(150)}})
+        got = maps.read(str(self.root))
+        self.assertEqual((len(next(f for f in got["files"] if f["path"] == "a.ts")["uses"]), got["limited"], got["late"]), (maps.EACH, True, False))
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ import { TINT } from "./colors.js";
 import { CHANGE, agentName, current, frameColor, icon, isHome, mono, openFile, ownerOf, press } from "./data.js";
 import { fold } from "./focus.js";
 import { kept } from "./kept.js";
-import { mark } from "./map-view.js";
+import { inset, mark } from "./map-view.js";
 import { nothing } from "./notice.js";
 import { legible } from "./palette.js";
 import { against, asText, byFolder, changedIn, planOf, signOf } from "./plans.js";
@@ -150,9 +150,9 @@ export class Board {
       about = [f.from && `was ${f.from.split("/").pop()}`, f.why].filter(Boolean).join(", "),
       whole = `${WORD[f.change]}: ${f.path}${f.from ? `\nIt was ${f.from}` : ""}${f.why ? `\n${f.why}` : ""}`;
     const row = h_flex()
-      .id(`board-file-${f.path}${at?.again ? `-${at.depth}` : ""}`)
+      .id(`board-file-${at?.under ? `${at.under}>` : ""}${f.path}`)
       .px(SPACE.close)
-      .pl(SPACE.close + Math.min(at?.depth ?? 0, 7) * 14)
+      .pl(SPACE.close + inset(at?.depth ?? 0))
       .py(SPACE.hair)
       .gap(SPACE.normal)
       .items_center()
