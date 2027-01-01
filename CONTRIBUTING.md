@@ -18,6 +18,8 @@ Bugs and ideas: open an issue. For a bug, add your system, the AI tool and the c
 
 For something large, open an issue first.
 
+Do you use Claude Code? In this repository it opens a pull request only after the newest commit was reviewed: `.claude/hooks/pr-ready.sh` reminds it, and says what to do.
+
 ## What the tests insist on
 
 - Every color has a name, in `theme.json` or `mod/colors.js`, and so has every text size and corner, in `mod/sizes.js`.
