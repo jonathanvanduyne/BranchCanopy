@@ -1,7 +1,7 @@
 // The islands: what each is called, and everything that moves them. arrange.js works out how they lie, arranger.js draws the way there, and here it gets into the
 // layout's file, which Herdr reads again by itself: its command for this, layout.set, takes nothing from a script that is as deep as this tree.
 // What is in the islands goes on in the meantime: the chat, the terminals and the open file never start again.
-import { appHome, layout, openOverlay, readTextFile, run, settings, shared, writeTextFile } from "herdr";
+import { appHome, layout, notify, openOverlay, readTextFile, run, settings, shared, writeTextFile } from "herdr";
 import {
   GAP,
   ISLANDS,
@@ -10,11 +10,13 @@ import {
   alike,
   arrangementOf,
   barOf,
-  folding,
+  fitted,
+  hiding,
   nameOf,
   removed,
   sound,
   spotOf,
+  strays,
   treeWith,
   turned,
   visible,
@@ -76,10 +78,26 @@ export const READY = [
     })),
   }),
 }));
-export const START = READY[0].arr;
+/** An arrangement without what isn't there, such as a plan board that is turned off. */
+export const possible = arr => sound(arr, offered());
 
-export const arrangement = () => arrangementOf(layout());
-const zoom = () => settings().zoom || 1;
+/** What was asked for and Herdr doesn't show yet: { n, arr }, or null. */
+const coming = tree => {
+  const g = kept.going.get();
+  return g && !g.failed && nameOf(tree) < g.n && Date.now() - g.at < 3000 ? g : null;
+};
+/** How the islands lie, or will lie in a moment: who changes something builds on that. Null with another layout. */
+export function arrangement() {
+  const tree = layout(),
+    now = arrangementOf(tree);
+  return now && (coming(tree)?.arr ?? now);
+}
+/** Is the arrangement with this number there? `failed`: it never will be. */
+export const arrived = n => nameOf(layout()) >= n;
+export const failed = n => kept.going.get()?.n === n && Boolean(kept.going.get().failed);
+
+/** Pixels of the screen in one of the window's own. */
+export const zoom = () => settings().zoom || 1;
 /** How much room the islands have together in this arrangement: { x, w, h }, or null before the window was measured. The bar takes some of it. */
 export function room(arr) {
   const wide = (kept.wide.get() ?? 0) / zoom(),
@@ -95,16 +113,36 @@ const size = arr => {
 /** Where the islands begin, below the header. */
 export const topOf = () => (layout()?.children ?? []).slice(0, 2).reduce((sum, n) => sum + (n.size?.px ?? 0), 0);
 
-/** Puts an arrangement into the layout's file. */
-export async function keep(arr) {
+/** Writes it. The file is read first and only the places in it change: it may have been changed by somebody else, like an update. */
+async function write(arr, n) {
   const file = `${appHome()}/layouts/${shared("layout") ?? "BranchCanopy"}.json`;
-  try {
-    await writeTextFile(file, `${JSON.stringify(treeWith(layout(), arr), null, 2)}\n`, await readTextFile(file));
-    return true;
-  } catch (e) {
-    report("Couldn't move the islands", e);
-    return false;
+  for (let tries = 1; ; tries++) {
+    if (kept.going.get()?.n !== n) return; // by now another one is wanted
+    try {
+      const text = await readTextFile(file),
+        tree = JSON.parse(text ?? "null");
+      if (!tree || !arrangementOf(tree)) throw Error("The file of the layout isn't the one that BranchCanopy made. Install it again to get that back");
+      if (kept.going.get()?.n !== n) return;
+      await writeTextFile(file, `${JSON.stringify(treeWith(tree, arr, Math.max(n, nameOf(tree) + 1)), null, 2)}\n`, text);
+      return;
+    } catch (e) {
+      if (tries < 3) continue; // somebody wrote it in between
+      kept.going.set({ n, failed: true });
+      report("Couldn't move the islands", e);
+      return;
+    }
   }
+}
+/** Puts an arrangement into the layout's file. Something always shows, and it fits. Returns what it will be: { n, arr }, `n` for `arrived`. */
+export function keep(arr) {
+  const places = arr.columns.flatMap(c => c.places),
+    seen = places.some(p => !p.hidden) ? arr : hiding(arr),
+    to = fitted(seen, ...size(seen)),
+    tree = layout(),
+    n = Math.max(nameOf(tree), coming(tree)?.n ?? 0) + 1;
+  kept.going.set({ n, arr: to, at: Date.now() });
+  write(to, n);
+  return { n, arr: to };
 }
 const overlay = (kind, props) => {
   const r = room(arrangement());
@@ -112,68 +150,64 @@ const overlay = (kind, props) => {
     mod: "canopy",
     kind,
     frame: "none",
+    // A window with the same key takes the place of the one before: two quick changes don't lie over each other.
     ...(kind === "window"
-      ? { at: { x: 0, y: 0 }, width: Math.round(r.w + 2 * GAP + RAIL + 2), height: Math.round(r.h + topOf() + 2 * GAP) }
+      ? { key: "canopy-cards", at: { x: 0, y: 0 }, width: Math.round(r.w + 2 * GAP + RAIL + 2), height: Math.round(r.h + topOf() + 2 * GAP) }
       : { width: 1, height: 1 }),
     props: { part: "arranger", ...props },
   });
 };
-/** Goes to another arrangement: the islands glide there, as cards, while Herdr moves the real ones behind them. */
-export function rearrange(to) {
+/** Goes to another arrangement: the islands glide there, as cards, while Herdr moves the real ones behind them. `still`: at once. */
+export function rearrange(to, still = false) {
   const now = arrangement();
-  if (!now || !to || busy()) return;
-  if (moves() && room(now)) overlay("window", { mode: "glide", to, name: nameOf(layout()) });
-  return keep(to);
+  if (!now || !to || (busy() && !still)) return;
+  const { n, arr } = keep(to);
+  if (!still && moves() && room(now)) overlay("window", { mode: "glide", from: now, to: arr, n });
 }
-const remember = (arr, id) => {
-  const spot = spotOf(arr, id, ...size(arr));
-  if (spot) kept.spots.set({ ...kept.spots.get(), [id]: spot });
-};
 /** One island less. */
 export function withoutIsland(arr, id) {
-  remember(arr, id);
+  const spot = spotOf(arr, id, ...size(arr));
+  if (spot) kept.spots.set({ ...kept.spots.get(), [id]: spot });
   return removed(arr, id, ...size(arr));
 }
 /** And one more, where it was before. */
-export const withIsland = (arr, id) => added(arr, id, ...size({ ...arr, away: arr.away.filter(i => i !== id) }), kept.spots.get()?.[id] ?? null);
-export function putAway(...ids) {
-  const now = arrangement();
-  if (!now) return;
-  const to = ids.reduce(withoutIsland, now);
-  if (!alike(to, now)) rearrange(to);
+export const withIsland = (arr, id) => added(arr, id, ...size({ ...arr, away: arr.away.filter(i => i !== id) }), kept.spots.get()?.[id]);
+/** `from`: the arrangement to take them out of, if not the one that shows. */
+export function putAway(ids, from = arrangement()) {
+  if (!from) return;
+  const to = ids.reduce(withoutIsland, from);
+  if (!alike(to, from)) rearrange(to);
 }
 /** Shows an island, wherever it is: put away, behind another one, or hidden by the focus. `instead`: one that is hidden for it, if it has a place of its own. */
 export function bring(id, instead = null) {
-  const now = arrangement(),
-    at = now && whereIs(now, id);
+  const now = arrangement();
   if (!now || visible(now, id)) return;
-  if (!at) {
-    const to = withIsland(now, id),
-      other = instead && whereIs(to, instead)?.p;
-    if (other?.islands.length === 1) other.hidden = true;
-    return void rearrange(to);
-  }
-  if (at.p.shown !== id) run("layout.select", { stack: at.p.id.replace("place", "stack"), child: ISLANDS[id].node });
-  if (at.c.hidden || at.p.hidden) fold((p, c) => p.id === at.p.id || (!p.hidden && !c.hidden));
+  kept.wanted.set(id);
+  const to = whereIs(now, id) ? hiding(now, p => p.hidden) : withIsland(now, id),
+    { p } = whereIs(to, id),
+    other = instead && whereIs(to, instead)?.p;
+  Object.assign(p, { hidden: false, shown: id });
+  if (other?.islands.length === 1) other.hidden = true;
+  rearrange(to);
 }
-/** Hides places for a while, and shows others: `keeps` says for each whether it is there. `still`: at once, without the cards. */
+/** Hides places for a while, and shows others: `keeps` says for each whether it is there. */
 export function fold(keeps, still = false) {
-  const tree = layout(),
-    now = arrangementOf(tree);
-  if (!now) return;
-  const there = new Map(now.columns.flatMap(c => c.places.map(p => [p.id, keeps(p, c)]))),
-    todo = folding(tree, p => there.get(p.id));
-  if (!todo.length) return;
-  if (!still && moves() && room(now) && !busy()) {
-    const columns = now.columns.map(c => ({ ...c, hidden: false, places: c.places.map(p => ({ ...p, hidden: !there.get(p.id) })) }));
-    overlay("window", { mode: "glide", to: { ...now, columns } });
-  }
-  for (const [command, id] of todo) run(`layout.${command}`, { id });
+  const now = arrangement(),
+    changes = now?.columns.some(c => c.places.some(p => Boolean(p.hidden) === Boolean(keeps(p))));
+  if (changes)
+    rearrange(
+      hiding(now, p => !keeps(p)),
+      still,
+    );
+}
+/** An older version hid the islands themselves. Herdr remembers that, and their places would stay empty. */
+export function mend() {
+  for (const id of strays(layout())) run("layout.show", { id });
 }
 /** The two at a line, the other way around. */
 export function turn(line) {
   const now = arrangement();
-  if (now) return rearrange(turned(now, line));
+  if (now) rearrange(turned(now, line));
 }
 /** An island is dragged by its top: from here on the cards show where it would go. `grab`: where the mouse is, in the window. */
 export function startDrag(id, grab) {
@@ -187,17 +221,52 @@ export function openArranger() {
   if (now && !busy() && room(now)) overlay("dialog", { mode: "edit" });
 }
 
-/** The saved arrangements, and what is done with them. */
-export const saved = () => kept.layouts.get() ?? [];
+const MOST = 30;
+/** Yours: [{ name, arr }]. */
+export const saved = () => {
+  const all = kept.layouts.get();
+  return (Array.isArray(all) ? all : []).filter(s => typeof s?.name === "string" && sound(s.arr));
+};
+export const layouts = () => [...READY, ...saved()];
+/** A name as it can be shown: in one line, without what you can't see, and not too long. */
+export const named = text =>
+  [
+    ...String(text)
+      .replace(/[\p{C}\p{Zl}\p{Zp}\s]+/gu, " ")
+      .trim(),
+  ]
+    .slice(0, 40)
+    .join("")
+    .trim();
+/** One that none of `taken` is called: "Mine", "Mine 2". */
+export function unused(name, taken) {
+  for (let i = 1; ; i++) {
+    const one = i > 1 ? `${name} ${i}` : name;
+    if (!taken.includes(one)) return one;
+  }
+}
+/** Keeps an arrangement under a name. None that you have is written over. */
 export function save(name, arr) {
-  const one = { name: name.trim().slice(0, 40), arr: sound(arr) };
-  if (one.name && one.arr) kept.layouts.set([...saved().filter(s => s.name !== one.name), one].slice(-20));
+  const one = { name: named(name), arr: sound(arr) },
+    all = saved();
+  if (!one.name || !one.arr) return false;
+  if (all.length >= MOST) {
+    notify({ title: "The layout wasn't saved", body: `You have ${MOST} of them. Forget one first`, level: "warning" });
+    return false;
+  }
+  one.name = unused(one.name, layouts().map(s => s.name)); // prettier-ignore
+  kept.layouts.set([...all, one]);
+  return true;
 }
 export const forget = name => kept.layouts.set(saved().filter(s => s.name !== name));
 /** The next one of them after the one that shows, for a key. */
 export function nextLayout() {
-  const all = [...READY, ...saved()],
-    now = arrangement(),
-    at = now ? all.findIndex(s => alike(s.arr, now)) : -1;
-  if (now) rearrange(all[(at + 1) % all.length].arr);
+  const now = arrangement(),
+    all = layouts().flatMap(s => (possible(s.arr) ? [{ name: s.name, arr: possible(s.arr) }] : []));
+  if (!now) return;
+  const last = all.findIndex(s => s.name === kept.chosen.get() && alike(s.arr, now)), // two can look the same
+    at = last >= 0 ? last : all.findIndex(s => alike(s.arr, now)),
+    { name, arr } = all[(at + 1) % all.length];
+  kept.chosen.set(name);
+  rearrange(arr);
 }

@@ -13,7 +13,7 @@ const LINE = 2;
 export class Edge {
   init() {
     const { side, col, row } = props() ?? {};
-    if (["columns", "rows"].includes(side)) this.seam = new Seam(side, side === "rows" ? { col, row } : { col });
+    if (["columns", "rows"].includes(side)) this.seam = new Seam(side, { col, row });
   }
   render() {
     if (this.seam) return this.seam.render();

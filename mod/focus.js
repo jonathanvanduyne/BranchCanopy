@@ -3,54 +3,67 @@
 // chat and its terminals never start again.
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { agents, layout, props } from "herdr";
-import { ISLANDS, foldsOf, railOf } from "./arrange.js";
+import { agents, layout } from "herdr";
+import { GAP, foldsOf, hiding, shows, whereIs, widest } from "./arrange.js";
 import { iconButton } from "./button.js";
 import { badge } from "./chip.js";
 import { INK } from "./colors.js";
 import { current, isHome, openOn, prefers, prOf, showUpdates, spaceOf } from "./data.js";
-import { ABOUT, arrangement, bring, fold, openArranger, room } from "./islands.js";
+import { ABOUT, arrangement, bring, fold, mend, openArranger, rearrange, room } from "./islands.js";
 import { kept } from "./kept.js";
 import { HEIGHT, SPACE } from "./sizes.js";
 import { theme } from "./theme.js";
 
-const hiddenIn = now => now?.columns.some(c => c.hidden || c.places.some(p => p.hidden)) ?? false;
+const hiddenIn = now => now?.columns.some(c => c.places.some(p => p.hidden)) ?? false;
 /** Are some hidden for a while? */
 export const anyFolded = () => hiddenIn(arrangement());
+/** Only the chat, and it in front of whatever shares its place. Without a chat there is nothing to focus on. */
+function onlyChat(still = false) {
+  const now = arrangement(),
+    at = now && whereIs(now, "chat");
+  if (!at) return;
+  const to = hiding(now, p => !p.islands.includes("chat"));
+  whereIs(to, "chat").p.shown = "chat";
+  rearrange(to, still);
+}
 /** The button and the key: only the chat, or everything as it was. */
 export function focus() {
   const now = arrangement();
   if (hiddenIn(now)) return fold(() => true);
-  if (now?.columns.some(c => c.places.some(p => p.islands.includes("chat")))) return fold(p => p.islands.includes("chat"));
-  bring("chat");
+  if (now && !whereIs(now, "chat")) return bring("chat");
+  onlyChat();
 }
-/** Hides the files and the summary when the window opens, or shows them: what the settings say. */
-export const open = how => fold(p => how !== "focus" || p.islands.includes("chat"), true);
+/** What the settings say about the window when it opens: only the chat, or all of them. */
+export const open = how => (how === "focus" ? onlyChat(true) : fold(() => true, true));
 
-/** In a window that got too narrow the columns furthest from the chat make room, and they come back with it. */
+/** In a window that got too narrow, columns make room, and they come back with it: first the one furthest from the chat, and last the one that you asked for. */
 export function crowd() {
+  mend();
   const now = arrangement(),
     r = now && room(now);
   if (!r) return;
-  const chat = now.columns.findIndex(c => c.places.some(p => p.islands.includes("chat"))),
-    gone = kept.crowd.get() ?? [],
+  const gone = kept.crowd.get() ?? [],
     ids = c => c.places.flatMap(p => p.islands),
-    fits = some => some.reduce((sum, c) => sum + Math.max(...ids(c).map(id => ISLANDS[id].wide)) + 10, -10) <= r.w;
-  const shown = now.columns.filter(c => !c.hidden && c.places.some(p => !p.hidden));
-  if (shown.length > 1 && !fits(shown)) {
-    const far = [...shown]
-      .sort((a, b) => Math.abs(now.columns.indexOf(b) - chat) - Math.abs(now.columns.indexOf(a) - chat))
-      .find(c => !ids(c).includes("chat"));
-    if (!far) return;
-    kept.crowd.set([...gone, ...ids(far)]);
-    fold((p, c) => c.id !== far.id && !c.hidden && !p.hidden, true);
+    at = whereIs(now, kept.wanted.get()) ?? whereIs(now, "chat"),
+    far = c => Math.abs(now.columns.indexOf(c) - (at?.col ?? 0)) + (ids(c).includes("chat") ? 0 : 20),
+    wide = some => some.reduce((sum, c) => sum + widest(c) + GAP, -GAP);
+  const shown = now.columns.filter(shows);
+  if (shown.length > 1 && wide(shown) > r.w) {
+    const less = shown.filter(c => c !== at?.c).sort((a, b) => far(b) - far(a))[0];
+    kept.crowd.set([...gone, ...ids(less)]);
+    rearrange(
+      hiding(now, p => p.hidden || less.places.includes(p)),
+      true,
+    );
   } else if (gone.length) {
-    const back = now.columns.filter(c => c.hidden && ids(c).some(id => gone.includes(id)));
-    if (!back.length) kept.crowd.set([]);
-    else if (fits([...shown, ...back])) {
-      kept.crowd.set([]);
-      fold((p, c) => back.some(b => b.id === c.id) || (!c.hidden && !p.hidden), true);
-    }
+    const back = now.columns.filter(c => !shows(c) && ids(c).some(id => gone.includes(id)));
+    if (back.length && wide([...shown, ...back]) > r.w) return;
+    kept.crowd.set([]);
+    if (back.length)
+      rearrange(
+        hiding(now, p => p.hidden && !back.some(c => c.places.includes(p))),
+        true,
+      );
   }
 }
 
@@ -70,7 +83,7 @@ export function waiting(id, t) {
 }
 
 const divider = t => div().flex_none().w(HEIGHT.chip).h(1).bg(t.input);
-/** The bar. There is one on each side of the window, and the one that the chat isn't at shows. */
+/** The bar. arrange.js says when there is one, and on which side. */
 export class Rail {
   /** One of its buttons. `n`: what waits there, `color`: of that number. */
   item(id, mark, tip, { n = 0, color }, t, fn) {
@@ -103,10 +116,8 @@ export class Rail {
   }
   render() {
     const t = theme(),
-      tree = layout(),
-      w = current();
-    if (railOf(tree) !== props()?.side) return div(); // the hidden one
-    const away = foldsOf(tree),
+      w = current(),
+      away = foldsOf(layout()),
       there = ["chat", "summary", "plan", "files"].filter(id => away[id] && (id !== "plan" || (prefers("plan_board") && w && !isHome(w))));
     return v_flex()
       .id("canopy-rail")

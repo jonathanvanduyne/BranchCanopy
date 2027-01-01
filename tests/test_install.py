@@ -97,37 +97,58 @@ class Install(unittest.TestCase):
         self.assertIn(f"${{appHome()}}/{file}`", (HERE / "mod" / "data.js").read_text(encoding="utf-8"))
 
     def updated(self, old, state=None):
-        """The islands after an update over this layout: the columns with their sizes, and what is put away."""
+        """The layout after an update over this one."""
         file = self.app / "layouts" / "BranchCanopy.json"
         (file.parent / ".state").mkdir(parents=True, exist_ok=True)
         file.write_text(old if isinstance(old, str) else json.dumps(old), encoding="utf-8")
         if state:
             (file.parent / ".state" / file.name).write_text(json.dumps({"nodes": state}), encoding="utf-8")
-        return install.as_arranged((HERE / "layout.json").read_bytes(), file)
+        self.said = io.StringIO()
+        with mock.patch("sys.stdout", self.said):
+            return install.as_arranged((HERE / "layout.json").read_bytes(), file)
+
+    def copies(self):
+        return [f.read_text(encoding="utf-8") for f in (self.app / "layouts").glob("*.old-*")]
 
     def test_an_update_keeps_the_places_and_the_sizes_of_the_islands(self):
         new = (HERE / "layout.json").read_bytes()
         self.assertEqual(install.as_arranged(b"{}", self.app / "none.json"), b"{}")  # the first time
         layout = json.loads(new)
         by = {n["id"]: n for n in install.nodes(layout)}
-        row, shelf = by["islands"]["children"], by["shelf"]["children"]
-        row[1], row[3] = row[3], row[1]
-        row[1]["size"] = {"weight": 7}
-        row[3]["children"][0]["size"] = {"px": 111}
+        plan = by["shelf"]["children"][0]
+        install.arranged(by, [({"weight": 7}, [({"weight": 1}, False, ["code-island"], "code-island")]), ({"px": 444}, [({"px": 111}, True, ["updates-island", "board"], "board"), ({"weight": 1}, False, ["chat-column"], "chat-column")])], [], 5)
         by["explorer"]["size"] = {"px": 222}
-        row[3]["children"][0]["children"], shelf[:] = shelf[:], row[3]["children"][0]["children"]  # the plan in place of the summary
-        by["rail-right"].pop("hidden")
         want = json.loads(json.dumps(layout))
-        {n["id"]: n for n in install.nodes(want)}["rail-right"]["hidden"] = False
-        by["viewer"]["min"] = 5  # what is in an island comes from the update
-        shelf.append({"id": "gone-island", "type": "block"})
-        self.assertEqual(self.updated(layout), new, "an island that nobody knows anymore")
-        shelf.pop()
         self.assertEqual(json.loads(self.updated(layout)), want)
-        shelf.pop()
-        self.assertIn("updates-island", [n["id"] for n in {n["id"]: n for n in install.nodes(json.loads(self.updated(layout)))}["shelf"]["children"]], "a new one waits to be added")
-        for broken in ("[]", "{", '{"id": "root", "children": [3]}', '{"id": "islands", "children": "x"}', '{"id": "shelf"}', '{"id": "left-side"}', '{"id": "a", "children": [{"id": "shelf"}, {"id": "islands", "children": [{"id": "evil", "type": "block"}]}]}'):
+        by["viewer"]["min"] = 5  # what is in an island comes from the update
+        layout["children"].append({"id": "evil", "type": "block", "content": {"mod": "evil"}, "title": "\ud800"})
+        by = {n["id"]: n for n in install.nodes(layout)}
+        for name in ("m1", "place-5-1-0", "seam-5-1"):
+            by[name]["content"] = {"mod": "evil"}
+        self.assertEqual(json.loads(self.updated(layout)), want, "and nothing else comes along")
+        by["stack-5-1-0"]["children"] = [c for c in by["stack-5-1-0"]["children"] if c["id"] != "board"]
+        got = {n["id"]: n for n in install.nodes(json.loads(self.updated(layout)))}
+        self.assertEqual(got["shelf"]["children"], [plan], "an island that the old one doesn't have waits to be added")
+        self.assertEqual(self.copies(), [])
+
+    def test_a_broken_layout_ends_with_the_first_places_and_a_copy_of_it(self):
+        new = (HERE / "layout.json").read_bytes()
+        for broken in ("[]", "{", '{"id": "root", "children": [3]}', '{"id": "islands", "children": "x"}', '{"id": "shelf"}', '{"id": "left-side"}', '{"id": "a", "children": [{"id": "shelf"}, {"id": "islands", "children": []}]}'):
             self.assertEqual(self.updated(broken), new, broken)
+            self.assertIn(broken, self.copies())
+            self.assertIn("BranchCanopy.json.old-", self.said.getvalue())
+        for size in ({"px": "a"}, {"px": float("nan")}, {"px": -1}, {"px": True}, {"evil": 3}, "garbage", {"px": 1, "weight": 1}):
+            layout = json.loads(new)
+            by = {n["id"]: n for n in install.nodes(layout)}
+            by["col-1-0"]["size"] = by["explorer"]["size"] = size
+            got = {n["id"]: n for n in install.nodes(json.loads(self.updated(layout)))}
+            self.assertEqual((got["col-1-0"]["size"], got["explorer"]["size"]), ({"weight": 1}, json.loads(new) and {n["id"]: n for n in install.nodes(json.loads(new))}["explorer"]["size"]), size)
+        layout = json.loads(new)
+        by = {n["id"]: n for n in install.nodes(layout)}
+        by["shelf"]["children"].append(by["chat-column"])  # twice
+        for name in ("place-1-0-0", "place-1-0-1", "place-1-1-0"):
+            by[name]["hidden"] = True  # and nothing to see
+        self.assertEqual(self.updated(layout), new)
 
     def test_the_two_columns_of_before_become_places(self):
         def old(swapped, flipped):
@@ -149,7 +170,7 @@ class Install(unittest.TestCase):
     def test_a_layout_with_the_old_name_is_renamed_with_your_sizes(self):
         layouts = self.app / "layouts"
         (layouts / ".state").mkdir(parents=True)
-        (layouts / "canopy.json").write_text("{}")
+        (layouts / "canopy.json").write_bytes((HERE / "layout.json").read_bytes())
         (layouts / ".state" / "canopy.json").write_text('{"nodes": "mine"}')
         install.install(self.app)
         self.assertEqual(sorted(f.name for f in layouts.rglob("*.*") if f.is_file()), ["BranchCanopy.json", "BranchCanopy.json", "BranchCanopy.svg"])

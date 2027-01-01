@@ -26,7 +26,7 @@ const NARROW = 1300; // a window that has no room for the files, the chat and th
 /** Shows the board, or closes it. In a narrow window the files make room for it. */
 export function showBoard(on = !boardOf(layout())) {
   if (on === boardOf(layout())) return;
-  if (!on) return putAway("plan");
+  if (!on) return putAway(["plan"]);
   const wide = (kept.wide.get() ?? 0) / (settings().zoom || 1);
   bring("plan", wide && wide < NARROW ? "files" : null);
 }

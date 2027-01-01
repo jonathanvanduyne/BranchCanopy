@@ -6,14 +6,34 @@
 // all of them in, with the ones to add and the saved arrangements.
 import { div } from "gpui-kit";
 import { InputState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, layout, pickFiles, pickFolder, props, readTextFile, settings, writeTextFile } from "herdr";
-import { ISLANDS, TABS, alike, fits, moved, nameOf, nudged, rectsOf, sound, targetAt, whereIs } from "./arrange.js";
+import { checking, closeOverlay, pickFiles, pickFolder, props, readTextFile, writeTextFile } from "herdr";
+import { ISLANDS, TABS, alike, fits, hiding, moved, nudged, rectsOf, sound, targetAt, whereIs } from "./arrange.js";
 import { button, closeX, iconButton } from "./button.js";
+import { dot } from "./chip.js";
 import { TINT } from "./colors.js";
 import { frameColor, icon, moves, press, report } from "./data.js";
 import { field } from "./field.js";
-import { ABOUT, READY, arrangement, forget, keep, offered, room, save, saved, topOf, withIsland, withoutIsland } from "./islands.js";
-import { before, behind, holdKeys } from "./keys.js";
+import {
+  ABOUT,
+  READY,
+  arrangement,
+  arrived,
+  failed,
+  forget,
+  keep,
+  layouts,
+  named,
+  offered,
+  possible,
+  room,
+  save,
+  topOf,
+  unused,
+  withIsland,
+  withoutIsland,
+  zoom,
+} from "./islands.js";
+import { atRest, before, behind, holdKeys } from "./keys.js";
 import { legible } from "./palette.js";
 import { HEIGHT, ICON, ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
@@ -30,16 +50,16 @@ const HELD = { w: 300, h: 190 }, // an island on the mouse: small, so that you s
 const ENDING = ".canopy-layout.json";
 
 const bar = (w, h, color) => div().flex_none().h(h).w(w).rounded(ROUND.hair).bg(color);
-const rows = (widths, color, more = {}) =>
+const rows = (widths, color, gap = 11) =>
   v_flex()
-    .gap(more.gap ?? 11)
+    .gap(gap)
     .overflow_hidden()
     .children(
       widths.map(([w, mark = color]) =>
         h_flex()
           .gap(SPACE.normal)
           .items_center()
-          .child(div().flex_none().size(8).rounded(circle(8)).bg(mark))
+          .child(dot(mark, 8))
           .child(bar(w, 7, color)),
       ),
     );
@@ -61,7 +81,7 @@ function sketch(id, t) {
           .children([0, 1].map(() => div().flex_1().h(56).rounded(ROUND.item).bg(c))),
       )
       .child(head(44, 60, 90))
-      .child(rows([["62%"], ["48%"], ["70%"], ["40%"]], c, { gap: 16 }));
+      .child(rows([["62%"], ["48%"], ["70%"], ["40%"]], c, 16));
   if (id === "files")
     return page.child(head(54, 110, 60)).child(
       h_flex()
@@ -89,11 +109,11 @@ function sketch(id, t) {
           .gap(3)
           .children([t.positive, t.accent, c, c].map(color => div().flex_1().h(4).rounded(circle(4)).bg(color).opacity(0.6))),
       )
-      .child(rows([["60%", t.positive], ["72%", t.accent], ["50%"], ["56%"]], c, { gap: 14 }))
+      .child(rows([["60%", t.positive], ["72%", t.accent], ["50%"], ["56%"]], c, 14))
       .child(div().flex_none().h(80).rounded(ROUND.item).bg(c));
   return page
     .child(head(70, 70))
-    .child(rows([["64%", t.positive], ["40%"], ["72%", t.positive], ["56%"]], c, { gap: 14 }))
+    .child(rows([["64%", t.positive], ["40%"], ["72%", t.positive], ["56%"]], c, 14))
     .child(div().flex_1())
     .child(div().flex_none().h(36).rounded(ROUND.item).border_1().border_color(c));
 }
@@ -103,10 +123,8 @@ export class Arranger {
     const p = props() ?? {};
     this.mode = p.mode ?? "edit";
     this.still = !moves();
-    this.now = arrangement(); // what the cards show
+    this.now = p.from ?? arrangement(); // what the cards show
     this.was = this.now; // and what there was
-    this.name = p.name ?? nameOf(layout()); // another one says that Herdr has the new layout
-    this.writes = p.name !== undefined;
     this.seen = this.still;
     this.held = null;
     if (this.mode === "drag") this.held = { id: p.id, ...p.grab };
@@ -115,10 +133,10 @@ export class Arranger {
     // The cards are first drawn where the islands are: from there they can move.
     cx.timer.after(16, cx => {
       this.seen = true;
-      if (this.mode === "glide") this.land(p.to, cx);
+      if (this.mode === "glide") this.land({ n: p.n, arr: p.to }, cx);
       else if (this.mode === "edit") {
         this.spread = true;
-        this.now = { ...this.now, columns: this.now.columns.map(c => ({ ...c, hidden: false, places: c.places.map(p => ({ ...p, hidden: false })) })) };
+        this.now = hiding(this.now);
       }
       cx.notify();
     });
@@ -127,28 +145,23 @@ export class Arranger {
     closeOverlay(props().overlay);
   }
 
-  /** The cards go to their last places, and this goes away once the real islands are there. */
-  land(arr, cx, write = null) {
-    const began = Date.now(),
-      shape = a => JSON.stringify(a?.columns.map(c => [c.hidden, c.places.map(p => [p.hidden, p.islands, p.shown])]));
+  /** The cards go to their last places, and this goes away once the real islands are there. `to`: what `keep` said, or without `n` what there is already. */
+  land({ n = null, arr }, cx) {
+    const began = Date.now();
     this.landing = true;
     this.held = null;
     this.spread = false;
+    this.naming?.release();
+    this.naming = null;
     this.now = arr;
-    if (write) {
-      this.writes = true;
-      write();
-    }
-    const wanted = shape({
-      columns: arr.columns.map(c => ({
-        hidden: Boolean(c.hidden) || c.places.every(p => p.hidden),
-        places: c.places.map(p => ({ ...p, hidden: Boolean(p.hidden) })),
-      })),
-    });
-    const ready = () => shape(arrangement()) === wanted && (!this.writes || nameOf(layout()) !== this.name);
     const look = cx => {
-      const since = Date.now() - began;
-      if (since < (this.still ? 0 : SETTLES) || (!ready() && since < LATEST)) return cx.timer.after(40, look);
+      const since = Date.now() - began,
+        lost = n !== null && failed(n);
+      if (lost && this.now !== this.was) {
+        this.now = this.was; // it couldn't be written: back to where the real ones still are
+        cx.notify();
+      }
+      if (since < (this.still ? 0 : SETTLES) || (n !== null && !lost && !arrived(n) && since < LATEST)) return cx.timer.after(40, look);
       if (this.still) return this.close();
       this.leaving = true;
       cx.notify();
@@ -161,11 +174,11 @@ export class Arranger {
   finish(cx) {
     if (this.landing) return;
     const same = JSON.stringify(sound(this.now)) === JSON.stringify(sound(this.was));
-    this.land(same ? this.was : this.now, cx, same ? null : () => keep(this.now));
+    this.land(same ? { arr: arrangement() } : keep(this.now), cx);
   }
   /** Back to how it was before. */
   cancel(cx) {
-    if (!this.landing) this.land(this.was, cx);
+    if (!this.landing) this.land({ arr: arrangement() }, cx);
   }
 
   /** The room that the islands have, in this window's own pixels, and how much smaller it is drawn in the view to arrange in. */
@@ -178,9 +191,8 @@ export class Arranger {
   move(e, cx) {
     if (!this.held || this.landing) return;
     if (e.pressed_button !== "left") return this.drop(cx);
-    const zoom = settings().zoom || 1,
-      x = e.local_position.x / zoom,
-      y = e.local_position.y / zoom,
+    const x = e.local_position.x / zoom(),
+      y = e.local_position.y / zoom(),
       f = this.frame();
     Object.assign(this.held, { x, y });
     // They make room once the mouse rests for a moment. If they did it for every island that it only passes, the one you mean would run away.
@@ -188,15 +200,15 @@ export class Arranger {
       aim = to && JSON.stringify(to);
     if (aim !== this.aim) {
       this.aim = aim;
-      if (aim) cx.timer.after(RESTS, cx => this.room(aim, to, cx));
+      if (aim) cx.timer.after(RESTS, cx => this.room(aim, cx));
     }
     cx.notify();
   }
-  /** Makes room at `to`, if the mouse still means that place. */
-  room(aim, to, cx) {
+  /** Makes room at `aim`, if the mouse still means that place. */
+  room(aim, cx) {
     if (!this.held || this.landing || this.aim !== aim) return;
     const f = this.frame(),
-      next = moved(this.now, this.held.id, to, f.w, f.h);
+      next = moved(this.now, this.held.id, JSON.parse(aim), f.w, f.h);
     this.aim = null;
     if (alike(next, this.now) || !fits(next, f.w, f.h)) return;
     this.now = next;
@@ -205,13 +217,12 @@ export class Arranger {
   /** The mouse goes down on a card: once it moves, the card is on it. */
   takes(id, e, cx) {
     cx.stop_propagation();
-    const zoom = settings().zoom || 1;
-    this.press = { id, x: e.position.x / zoom, y: e.position.y / zoom };
+    this.press = { id, x: e.position.x / zoom(), y: e.position.y / zoom() };
     cx.notify();
   }
   drop(cx) {
     if (!this.held) return;
-    if (this.aim) this.room(this.aim, JSON.parse(this.aim), cx);
+    if (this.aim) this.room(this.aim, cx);
     this.held = null;
     this.aim = null;
     if (this.mode === "drag") this.finish(cx);
@@ -221,41 +232,49 @@ export class Arranger {
     const f = this.frame(),
       { key } = e;
     if (this.naming) {
-      if (key === "escape") this.naming = null;
+      if (key === "escape") this.unname();
       else if (key === "enter") this.keepName();
       else return;
     } else if (key === "escape") this.cancel(cx);
-    else if (this.mode !== "edit") return;
+    else if (this.mode !== "edit" || !atRest(this.handle))
+      return; // the key is for the button that the keyboard is on
     else if (key === "enter") this.finish(cx);
     else if (/^(left|right|up|down)$/.test(key) && this.picked) this.now = nudged(this.now, this.picked, key, f.w, f.h);
-    else if (key === "delete" || key === "backspace") {
-      if (this.picked) this.now = withoutIsland(this.now, this.picked);
-    } else if (/^[1-9]$/.test(key)) {
-      const one = [...READY, ...saved()][key - 1];
-      if (one) this.now = this.possible(one.arr);
-    } else return;
+    else if ((key === "delete" || key === "backspace") && this.picked) this.away(this.picked);
+    else if (/^[1-9]$/.test(key) && layouts()[key - 1]) this.choose(layouts()[key - 1]);
+    else return;
     cx.notify();
     cx.stop_propagation();
   }
-  keepName() {
-    const name = this.naming.value();
-    if (!name.trim()) return;
-    save(name, this.now);
-    this.naming = null;
+  away(id) {
+    this.now = withoutIsland(this.now, id);
+    if (!whereIs(this.now, this.picked)) this.picked = null;
   }
-  /** An arrangement without what isn't there, such as a plan board that is turned off. */
-  possible(arr) {
-    const may = offered();
-    return (
-      sound({ columns: arr.columns.map(c => ({ ...c, places: c.places.map(p => ({ ...p, islands: p.islands.filter(id => may.includes(id)) })) })) }) ?? this.now
-    );
+  choose(one) {
+    this.now = possible(one.arr) ?? this.now;
+    this.picked = null;
+  }
+  keepName() {
+    if (save(this.naming.value(), this.now)) this.unname();
+  }
+  /** The field for the name goes, and the keys are this view's again. */
+  unname() {
+    this.naming.release();
+    this.naming = null;
+    this.handle.focus();
   }
   share(one, cx) {
     cx.spawn(async () => {
       try {
         const folder = await pickFolder({ prompt: "Save here" });
-        if (folder)
-          await writeTextFile(`${folder}/${one.name.replace(/[^\p{L}\p{N} _-]/gu, "").trim() || "layout"}${ENDING}`, `${JSON.stringify(one, null, 2)}\n`);
+        if (!folder) return;
+        const name = one.name.replace(/[^\p{L}\p{N} _-]/gu, "").trim() || "layout";
+        for (let i = 1; ; i++) {
+          const file = `${folder}/${i > 1 ? `${name} ${i}` : name}${ENDING}`;
+          if ((await readTextFile(file)) !== null) continue; // nothing is written over
+          await writeTextFile(file, `${JSON.stringify(one, null, 2)}\n`);
+          return;
+        }
       } catch (e) {
         report("Couldn't save the layout", e);
       }
@@ -269,8 +288,9 @@ export class Arranger {
         const got = JSON.parse((await readTextFile(path)) ?? ""),
           arr = sound(got?.arr);
         if (!arr) throw Error("There is no layout in this file");
-        save(typeof got.name === "string" ? got.name : "From a file", arr);
-        this.now = this.possible(arr);
+        // Nothing is kept by only looking at it: under `Save this` it has its name already.
+        this.choose({ arr });
+        this.called = named(got.name ?? "");
         cx.notify();
       } catch (e) {
         report("Couldn't read the layout", e);
@@ -333,12 +353,7 @@ export class Arranger {
                 .absolute()
                 .top(SPACE.normal)
                 .right(SPACE.normal)
-                .child(
-                  closeX(`card-away-${id}`, HEIGHT.small, `Put ${ABOUT[id].name} away`, t, (_e, cx) => {
-                    this.now = withoutIsland(this.now, id);
-                    cx.notify();
-                  }),
-                ),
+                .child(closeX(`card-away-${id}`, HEIGHT.small, `Put ${ABOUT[id].name} away`, t, () => this.away(id))),
             ]
           : [],
       );
@@ -414,8 +429,8 @@ export class Arranger {
   /** What is below the cards in the view to arrange in: the islands that aren't there, the layouts as pictures, and the way out. */
   dock(f, t) {
     const away = offered().filter(id => !whereIs(this.now, id)),
-      all = [...READY, ...saved()],
-      here = all.findIndex(s => alike(this.possible(s.arr), this.now)),
+      all = layouts(),
+      here = all.findIndex(s => alike(possible(s.arr) ?? s.arr, this.now)),
       quiet = legible(t.muted, t, null, { ground: t.chrome });
     const tile = (id, on, tip, fn, inside, name, holds = el => el) =>
       v_flex()
@@ -470,10 +485,7 @@ export class Arranger {
         `layout-${i}`,
         i === here,
         [s.words ?? s.name, i < 9 ? `Key ${i + 1}` : null].filter(Boolean).join("\n"),
-        () => {
-          this.now = this.possible(s.arr);
-          this.picked = null;
-        },
+        () => this.choose(s),
         [
           ...rectsOf(s.arr, f.w, f.h).map(r =>
             div()
@@ -500,13 +512,7 @@ export class Arranger {
                       size: HEIGHT.chip,
                     }),
                   )
-                  .child(
-                    closeX(`forget-${i}`, HEIGHT.chip, `Forget ${s.name}`, t, (_e, cx) => {
-                      cx.stop_propagation();
-                      forget(s.name);
-                      cx.notify();
-                    }),
-                  ),
+                  .child(closeX(`forget-${i}`, HEIGHT.chip, `Forget ${s.name}`, t, () => forget(s.name))),
               ]
             : []),
         ],
@@ -557,7 +563,16 @@ export class Arranger {
                     false,
                     "Keep what you see under a name",
                     () => {
-                      this.naming = InputState.new({ placeholder: "A name for it" });
+                      this.naming = InputState.new({
+                        placeholder: "A name for it",
+                        value: this.called
+                          ? unused(
+                              this.called,
+                              layouts().map(s => s.name),
+                            )
+                          : "",
+                      });
+                      this.called = null;
                       this.naming.focus();
                     },
                     [middle(icon("plus", ICON.normal, quiet))],
@@ -617,9 +632,8 @@ export class Arranger {
       })
       .on_window_mouse_move((e, cx) => {
         if (this.press && e.pressed_button === "left" && !this.held) {
-          const zoom = settings().zoom || 1,
-            { id, x, y } = this.press;
-          if (Math.hypot(e.position.x / zoom - x, e.position.y / zoom - y) > 5) this.held = { id, x, y };
+          const { id, x, y } = this.press;
+          if (Math.hypot(e.position.x / zoom() - x, e.position.y / zoom() - y) > 5) this.held = { id, x, y };
         }
         this.move(e, cx);
       })

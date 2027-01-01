@@ -49,21 +49,6 @@
       "resizable": false,
       "children": [
         {
-          "id": "rail-left",
-          "type": "block",
-          "size": {
-            "px": 44
-          },
-          "hidden": true,
-          "content": {
-            "mod": "canopy",
-            "props": {
-              "part": "rail",
-              "side": "left"
-            }
-          }
-        },
-        {
           "id": "islands",
           "type": "row",
           "resizable": false,
@@ -362,21 +347,6 @@
               }
             }
           ]
-        },
-        {
-          "id": "rail-right",
-          "type": "block",
-          "size": {
-            "px": 44
-          },
-          "hidden": true,
-          "content": {
-            "mod": "canopy",
-            "props": {
-              "part": "rail",
-              "side": "right"
-            }
-          }
         },
         {
           "id": "shelf",

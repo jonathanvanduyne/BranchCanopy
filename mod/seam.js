@@ -3,11 +3,11 @@
 // Herdr has lines of its own, but nothing can lie on those.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { run, settings } from "herdr";
+import { run } from "herdr";
 import { cornerOf, dragged, lineAt, squeezed } from "./arrange.js";
 import { INK } from "./colors.js";
 import { icon, press } from "./data.js";
-import { arrangement, putAway, room, turn } from "./islands.js";
+import { arrangement, putAway, room, turn, zoom } from "./islands.js";
 import { HEIGHT, ICON, ROUND } from "./sizes.js";
 import { theme } from "./theme.js";
 
@@ -26,7 +26,8 @@ export class Drag {
     cx.stop_propagation();
     const now = arrangement(),
       r = now && room(now);
-    this.zoom = settings().zoom || 1;
+    this.before = now;
+    this.zoom = zoom();
     this.at = e.position;
     this.last = "";
     this.from = r
@@ -47,10 +48,8 @@ export class Drag {
     const by = ({ down }) => (down ? e.position.y - this.at.y : e.position.x - this.at.x) / this.zoom,
       away = this.from.map(line => squeezed(line.from, by(line))).find(Boolean);
     if (away) {
-      // It gets back the size it had before you began, so that it can be used when it comes back.
-      for (const { from } of this.from) for (const size of dragged(from, 0)) run("layout.resize", size);
       this.from = null;
-      putAway(...away);
+      putAway(away, this.before); // with the sizes from before you began, so that it can be used when it comes back
       return cx.notify();
     }
     const sizes = this.from.flatMap(line => dragged(line.from, by(line))),
@@ -65,8 +64,6 @@ export class Drag {
   }
 }
 
-const TIPS = { columns: ["mods/canopy/swap.svg", "Swap these two"], rows: ["mods/canopy/flip.svg", "Swap these two"] };
-
 export class Seam {
   /** `line`: { col } or { col, row }, as arrange.js names them. */
   constructor(side, line) {
@@ -80,7 +77,6 @@ export class Seam {
       side = this.side,
       tall = side === "columns",
       { on } = this.drag,
-      [mark, tip] = TIPS[side],
       lit = on || this.over;
     const root = div()
         .id(`seam-${side}`)
@@ -127,12 +123,12 @@ export class Seam {
                 .rounded(ROUND.hair)
                 .bg(shown ? t.chrome : INK.clear)
                 .cursor_pointer()
-                .tooltip(tip)
+                .tooltip("Swap these two")
                 .on_hover((over, cx) => {
                   this.near = over;
                   cx.notify();
                 })
-                .when(shown, el => el.child(icon(mark, WIDE, this.near ? t.foreground : t.dim))),
+                .when(shown, el => el.child(icon(tall ? "mods/canopy/swap.svg" : "mods/canopy/flip.svg", WIDE, this.near ? t.foreground : t.dim))),
               () => turn(this.line),
             ),
           ),
@@ -149,7 +145,7 @@ export function remember(room, pixels) {
 /** The chat's corner where two lines meet: { top, right }, or null without one. */
 export function cornerNow(drag) {
   const at = cornerOf(arrangement());
-  if (at && drag && !drag.on) drag.lines = at.lines;
+  if (at && !drag.on) drag.lines = at.lines;
   return at;
 }
 /** The handle in it. It lies over what is there, so leave it CORNER pixels. */

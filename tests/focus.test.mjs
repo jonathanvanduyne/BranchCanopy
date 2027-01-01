@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
-import { foldsOf, railOf } from "../mod/arrange.js";
-import { find, herdr, lies, own } from "./islands.mjs";
+import { ISLANDS, arrangementOf, foldsOf } from "../mod/arrange.js";
+import { begin, find, herdr, lies, own, railOf, untouched } from "./islands.mjs";
 const { Rail, anyFolded, crowd, focus, open } = await import("../mod/focus.js"),
   { READY, arrangement, bring, fold, nextLayout, putAway, rearrange, save, saved, forget, openArranger, startDrag } = await import("../mod/islands.js"),
   { Drag } = await import("../mod/seam.js"),
@@ -13,10 +13,7 @@ const { Rail, anyFolded, crowd, focus, open } = await import("../mod/focus.js"),
 state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
 const now = () => lies(arrangement());
 function start({ wide = 1440, motion = "less", ...config } = {}) {
-  state.layout = own();
-  state.ran = [];
-  state.files = {};
-  state.overlays = [];
+  begin();
   state.shared = new Map([["canopy.wide", wide], ["canopy.high", 820], ["canopy.config", { repos: [], motion, ...config }]]); // prettier-ignore
 }
 
@@ -45,16 +42,15 @@ test("one island comes back by itself, and nothing is asked for twice", async ()
   focus();
   await herdr();
   bring("summary");
-  assert.deepEqual(state.ran.map(([command, { id }]) => [command, id.replace(/-.*/, "")]), [["layout.show", "place"], ["layout.show", "seam"]]); // prettier-ignore
   await herdr();
   assert.deepEqual([now(), railOf(state.layout)], ["summary / chat | (files)", "right"]);
   bring("summary");
-  assert.deepEqual(state.ran, []);
+  assert.ok(untouched());
 });
 test("an island that you put away has a place on the bar, and comes back where it was", async () => {
   start();
   for (const id of ["summary", "chat", "files"]) {
-    putAway(id);
+    putAway([id]);
     await herdr();
     assert.ok(!now().includes(id));
     assert.equal(railOf(state.layout), "right");
@@ -62,9 +58,9 @@ test("an island that you put away has a place on the bar, and comes back where i
     await herdr();
     assert.deepEqual([now(), railOf(state.layout)], ["summary / chat | files", null], id);
   }
-  putAway("plan");
-  assert.deepEqual(state.files, {}, "it wasn't there");
-  putAway("summary", "files", "chat");
+  putAway(["plan"]);
+  assert.ok(untouched(), "it wasn't there");
+  putAway(["summary", "files", "chat"]);
   await herdr();
   assert.equal(now(), "chat", "one always stays");
 });
@@ -86,7 +82,7 @@ test("a file that you open brings the files back, one that opens by itself doesn
   fold(p => !p.islands.includes("files"));
   await herdr();
   openFile("/w/a", "a.ts", "branch", null, false);
-  assert.deepEqual(state.ran, []);
+  assert.ok(untouched());
   openFile("/w/a", "a.ts");
   await herdr();
   assert.equal(foldsOf(state.layout).files, false);
@@ -105,11 +101,8 @@ test("the bar says what waits, and leads there", async () => {
   }))
     state.shared.set(key, value);
   state.spaces = [{ id: "a", name: "a", folder: "/w/a", active: true, tabs: [] }];
-  const rail = new Rail();
-  state.props = { side: "left" };
-  assert.doesNotMatch(rail.render().html(), /Source Control/, "the other one is empty");
-  state.props = { side: "right" };
-  const html = rail.render().html();
+  const rail = new Rail(),
+    html = rail.render().html();
   assert.match(html, />1</);
   assert.match(html, />2</);
   click(rail, "rail-changes");
@@ -118,7 +111,7 @@ test("the bar says what waits, and leads there", async () => {
   click(rail, "rail-summary");
   await herdr();
   assert.equal(railOf(state.layout), null);
-  putAway("chat");
+  putAway(["chat"]);
   await herdr();
   state.agents = [{ space: "a", status: "blocked" }];
   assert.match(rail.render().html(), /It needs you[^]*>1</, "a chat that waits for you says so");
@@ -196,11 +189,11 @@ test("layouts are kept under their names, and a key goes from one to the next", 
 });
 test("things move over the islands only when they may move at all", async () => {
   start({ motion: "less" });
-  putAway("summary");
+  putAway(["summary"]);
   await herdr();
   assert.deepEqual(state.overlays, []);
   start({ motion: "all" });
-  putAway("summary");
+  putAway(["summary"]);
   await herdr();
   assert.deepEqual(state.overlays.map(o => [o.kind, o.props.mode]), [["window", "glide"]]); // prettier-ignore
   startDrag("chat", { x: 5, y: 5 });
@@ -213,20 +206,157 @@ test("things move over the islands only when they may move at all", async () => 
 });
 test("with a layout that isn't this one, nothing happens and nothing breaks", () => {
   start();
-  state.layout = { id: "root", type: "column", children: [] };
+  begin({ id: "root", type: "column", children: [] });
   for (const does of [
     focus,
     crowd,
     nextLayout,
     openArranger,
-    () => putAway("chat"),
+    () => putAway(["chat"]),
     () => bring("files"),
     () => open("focus"),
     () => startDrag("chat", { x: 1, y: 1 }),
   ])
     does();
-  state.props = { side: "right" };
   new Rail().render();
-  assert.deepEqual([state.ran, state.overlays, state.files], [[], [], {}]);
+  assert.deepEqual([state.ran, state.overlays, untouched()], [[], [], true]);
   assert.ok(find(own(), "islands"));
+});
+/** An arrangement as `lies` writes it: "chat | files*+summary / plan". */
+const from = text => {
+  const columns = text.split(" | ").map(c => ({
+    size: { weight: 1 },
+    places: c.split(" / ").map(p => {
+      const islands = p.replace(/[()*]/g, "").split("+");
+      return { size: { weight: 1 }, hidden: p.startsWith("("), islands, shown: /(\w+)\*/.exec(p)?.[1] ?? islands[0] };
+    }),
+  }));
+  const there = columns.flatMap(c => c.places.flatMap(p => p.islands));
+  return { columns, away: Object.keys(ISLANDS).filter(id => !there.includes(id)) };
+};
+const go = async text => {
+  rearrange(from(text), true);
+  await herdr();
+  assert.equal(now(), text);
+};
+test("what an older version hid by itself shows again", async () => {
+  start();
+  begin(own(), ["updates-island"]);
+  assert.ok(find(state.layout, "updates-island").hidden);
+  crowd();
+  await herdr();
+  assert.ok(!find(state.layout, "updates-island").hidden);
+  crowd();
+  assert.deepEqual(state.ran, [], "and that's all it does");
+});
+test("an island comes into sight wherever it was", async () => {
+  for (const [lay, id, want] of [
+    ["chat | (files*+summary)", "summary", "chat | files+summary*"],
+    ["chat | (files)", "summary", "summary / chat | (files)"],
+    ["(files) | chat", "summary", "summary / (files) | chat"],
+    ["(files*+chat) | summary", "chat", "files+chat* | summary"],
+  ]) {
+    start();
+    await go(lay);
+    bring(id);
+    await herdr();
+    assert.ok(!foldsOf(state.layout)[id], `${id} in ${lay}: ${now()}`);
+    if (want) assert.equal(now(), want);
+  }
+});
+test("put away in a column that the focus hides, it still comes back into sight", async () => {
+  start();
+  await go("chat | summary / files");
+  putAway(["summary"]);
+  await herdr();
+  focus();
+  await herdr();
+  assert.equal(now(), "chat | (files)");
+  bring("summary");
+  await herdr();
+  assert.equal(now(), "chat | summary / (files)");
+});
+test("something always shows, and the focus is always on the chat", async () => {
+  start();
+  focus();
+  await herdr();
+  putAway(["chat"]);
+  await herdr();
+  assert.equal(now(), "summary | files", "the last one in sight is put away: the others come");
+  open("focus");
+  await herdr();
+  assert.equal(now(), "summary | files", "without a chat there is nothing to focus on");
+  await go("files*+chat | summary");
+  focus();
+  await herdr();
+  assert.equal(now(), "files+chat* | (summary)");
+});
+test("two things at once: the second builds on the first, and only the newest cards stay", async () => {
+  start({ motion: "all" });
+  putAway(["summary"]);
+  putAway(["files"]);
+  await herdr();
+  assert.equal(now(), "chat");
+  assert.deepEqual(new Set(state.overlays.map(o => o.key)).size, 1);
+});
+test("somebody else wrote the layout in between: what they changed stays", async () => {
+  start();
+  const file = "/app/layouts/BranchCanopy.json",
+    theirs = own();
+  find(theirs, "strip").size = { px: 77 };
+  state.files[file] = JSON.stringify(theirs);
+  putAway(["summary"]);
+  await herdr();
+  assert.deepEqual([now(), find(state.layout, "strip").size], ["chat | files", { px: 77 }]);
+});
+test("in a narrow window the one that you asked for stays, and the others make room", async () => {
+  start({ wide: 740 });
+  const settle = async () => {
+    for (let i = 0; i < 4; i++) {
+      crowd();
+      await herdr();
+    }
+    return now();
+  };
+  assert.equal(await settle(), "summary / chat | (files)");
+  bring("files");
+  await herdr();
+  assert.equal(await settle(), "(summary) / (chat) | files");
+  bring("chat");
+  await herdr();
+  assert.equal(await settle(), "(summary) / chat | (files)");
+});
+test("a layout for a larger window fits into this one", async () => {
+  start();
+  const arr = { columns: [["chat", 99999], ["files", 1]].map(([id, px]) => ({ size: { px }, places: [{ size: { px: 99999 }, islands: [id] }] })) }; // prettier-ignore
+  assert.ok(save("Huge", arr));
+  rearrange({ ...saved()[0].arr });
+  await herdr();
+  assert.ok(arrangementOf(state.layout).columns.every(c => c.size.weight && c.places.every(p => p.size.weight)));
+});
+test("names can be read, and none is written over", () => {
+  start();
+  const one = READY[1].arr;
+  for (const name of ["Mine", "Mine", "Standard", "a\nb\u0000\u202Egpj.exe", "\u200b", "\ud800", "x".repeat(39) + "🦦🦦"]) save(name, one);
+  assert.deepEqual(saved().map(s => s.name), ["Mine", "Mine 2", "Standard 2", "a b gpj.exe", `${"x".repeat(39)}🦦`]); // prettier-ignore
+  while (save("Mine", one));
+  assert.equal(saved().length, 30);
+  assert.match(JSON.stringify(state.told), /Forget one first/);
+  assert.equal(saved()[0].name, "Mine", "the first is still there");
+  for (const odd of [{}, [null], [{ name: "x" }], "x"]) {
+    state.shared.set("canopy.layouts", odd);
+    assert.deepEqual(saved(), []);
+  }
+});
+test("the key for the next layout gets past two that look the same, and leaves out what is turned off", async () => {
+  start({ plan_board: false });
+  save("My build", READY[2].arr);
+  save("Only files", from("files"));
+  const seen = [];
+  for (let i = 0; i < 7; i++) {
+    nextLayout();
+    await herdr();
+    seen.push(now());
+  }
+  assert.deepEqual(seen, ["chat", "chat | files", "files | summary / chat", "chat | files", "files", "summary / chat | files", "chat"]);
 });

@@ -133,6 +133,12 @@ export const kept = {
   palettes: part("palettes", ["setup.js"]),
   /** [{ name, arr }]: arrangements of the islands that you gave a name */
   layouts: part("layouts", ["islands.js"]),
+  /** { n, arr, at } or { n, failed }: the arrangement that the layout's file gets, until Herdr shows it */
+  going: part("going", ["islands.js"]),
+  /** The name of the layout that the key chose last */
+  chosen: part("chosen", ["islands.js"]),
+  /** The island that you asked for last: in a narrow window, it stays */
+  wanted: part("wanted", ["islands.js"]),
   /** The islands that are hidden for now because the window is too narrow */
   crowd: part("crowd", ["focus.js"]),
   /** { island: { col, row, alone, w, h } }: where each was before it was put away, for when it comes back */

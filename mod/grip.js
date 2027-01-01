@@ -2,14 +2,14 @@
 // island away. And the names over a place that several islands share.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { layout, props, run } from "herdr";
-import { ISLANDS, arrangementOf } from "./arrange.js";
+import { props, run } from "herdr";
+import { ISLANDS } from "./arrange.js";
 import { closeX } from "./button.js";
 import { badge } from "./chip.js";
 import { INK } from "./colors.js";
 import { icon, press } from "./data.js";
 import { waiting } from "./focus.js";
-import { ABOUT, openArranger, putAway, startDrag } from "./islands.js";
+import { ABOUT, arrangement, openArranger, putAway, startDrag } from "./islands.js";
 import { HEIGHT, ICON, ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
 
@@ -19,7 +19,10 @@ export function holds(self, id, el) {
   return el
     .on_mouse_down("left", (e, cx) => {
       cx.stop_propagation();
-      if (e.click_count === 2) return openArranger();
+      if (e.click_count === 2) {
+        self.held = null; // of the first of the two clicks
+        return openArranger();
+      }
       self.held = { id, at: e.position };
       cx.notify();
     })
@@ -40,7 +43,7 @@ export function holds(self, id, el) {
 export function grip(self, id, t) {
   self.grip ??= {};
   const over = self.grip.over,
-    alone = (arrangementOf(layout())?.columns.flatMap(c => c.places) ?? []).length < 2;
+    alone = (arrangement()?.columns.flatMap(c => c.places) ?? []).length < 2;
   return h_flex()
     .absolute()
     .top(0)
@@ -88,7 +91,7 @@ export function grip(self, id, t) {
         )
         .children(
           over && !alone
-            ? [closeX(`away-${id}`, HEIGHT.chip - 2, `Put ${ABOUT[id].name} away\nIt keeps its place in the bar at the edge`, t, () => putAway(id))]
+            ? [closeX(`away-${id}`, HEIGHT.chip - 2, `Put ${ABOUT[id].name} away\nIt keeps its place in the bar at the edge`, t, () => putAway([id]))]
             : over
               ? [div().w(HEIGHT.chip - 2)]
               : [],
@@ -101,9 +104,9 @@ export class Tabs {
   render() {
     const t = theme(),
       stack = props()?.stack,
-      p = arrangementOf(layout())
+      p = arrangement()
         ?.columns.flatMap(c => c.places)
-        .find(p => p.id.slice("place".length) === stack?.slice("stack".length));
+        .find(p => p.id === stack?.replace("stack", "place"));
     if (!p) return div();
     return h_flex()
       .id("canopy-tabs")
@@ -136,7 +139,7 @@ export class Tabs {
           )
             .child(icon(ABOUT[id].mark, ICON.small, on ? t.accent : t.muted))
             .child(ABOUT[id].name)
-            .child(closeX(`tab-away-${id}`, HEIGHT.chip - 2, `Put ${ABOUT[id].name} away`, t, (_e, cx) => (cx.stop_propagation(), putAway(id))))
+            .child(closeX(`tab-away-${id}`, HEIGHT.chip - 2, `Put ${ABOUT[id].name} away`, t, (_e, cx) => (cx.stop_propagation(), putAway([id]))))
             .children(n ? [badge(n, color, t.chrome, t)] : []);
         }),
       );

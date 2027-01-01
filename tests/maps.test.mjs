@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
+import { own } from "./islands.mjs";
 import { treeWith } from "../mod/arrange.js";
 const { closely, isMissed, isShared, ofPlan, readingOrder, rowsOf, sorted, walkable, laidOut, Maps } = await import("../mod/maps.js"),
   { aboutFile, drawMap, viewSwitch } = await import("../mod/map-view.js"),
@@ -83,7 +84,7 @@ test("a plan has a tree before there is any code", () => {
 
 function set({ view = "fits", map = BRANCH, all = [], plan = null } = {}) {
   state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
-  state.layout = JSON.parse(readFileSync(new URL("../layout.json", import.meta.url), "utf8"));
+  state.layout = own();
   state.shared = new Map(
     Object.entries({
       "canopy.config": { repos: ["/shop"] },

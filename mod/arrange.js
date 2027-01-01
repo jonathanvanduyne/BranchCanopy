@@ -2,8 +2,8 @@
 // works on the tree of layout.json, and changes nothing by itself: islands.js and seam.js do.
 // Without imports, so that Node can test it. install.py puts the same columns back after an update.
 //
-// An arrangement: { columns: [{ id, size, hidden, places: [{ id, size, hidden, islands: ["chat"], shown: "chat" }] }], away: ["plan"] }. A `size` is
-// { px } or { weight }, a share of what those in pixels leave.
+// An arrangement: { columns: [{ id, size, places: [{ id, size, hidden, islands: ["chat"], shown: "chat" }] }], away: ["plan"] }. A `size` is { px } or { weight }, a
+// share of what those in pixels leave. A column is there as long as one of its places shows.
 
 /** Every island: its node in the tree, and the smallest size in which it can be used. */
 export const ISLANDS = {
@@ -32,35 +32,31 @@ export function arrangementOf(tree) {
     columns: columns.map(c => ({
       id: c.id,
       size: c.size ?? { weight: 1 },
-      hidden: Boolean(c.hidden),
-      places: c.children.filter(begins("place-")).map(p => {
-        const stack = p.children.find(begins("stack-")),
-          islands = (stack ?? p).children.map(n => ofNode(n.id)).filter(Boolean);
-        return { id: p.id, size: p.size ?? { weight: 1 }, hidden: Boolean(p.hidden), islands, shown: ofNode(stack?.active) ?? islands[0] };
+      places: (c.children ?? []).filter(begins("place-")).map(p => {
+        const stack = p.children?.find(begins("stack-")),
+          islands = ((stack ?? p).children ?? []).map(n => ofNode(n.id)).filter(Boolean);
+        return { id: p.id, size: p.size ?? { weight: 1 }, hidden: Boolean(p.hidden || c.hidden), islands, shown: ofNode(stack?.active) ?? islands[0] };
       }),
     })),
     away: (find(tree, "shelf")?.children ?? []).map(n => ofNode(n.id)).filter(Boolean),
   };
 }
-/** Is this an arrangement that can be built? It may come from a file of somebody else: every island is there once at most, and nothing else is. */
-export function sound(arr) {
+/** The arrangement without anything else that came with it, or null if it is none. It may come from a file of somebody else: every island is there once at most, and
+ * only the ones that `may` be. */
+export function sound(arr, may = Object.keys(ISLANDS)) {
   const size = s => s && Object.keys(s).length === 1 && [s.px, s.weight].some(n => Number.isFinite(n) && n > 0 && n < 100000);
   if (!Array.isArray(arr?.columns) || !arr.columns.length || arr.columns.length > 9) return null;
   const seen = new Set();
   const columns = arr.columns.map(c => ({
     size: size(c?.size) ? c.size : { weight: 1 },
     places: (Array.isArray(c?.places) ? c.places.slice(0, 9) : []).flatMap(p => {
-      const islands = (Array.isArray(p?.islands) ? p.islands : []).filter(
-        id => typeof id === "string" && Object.hasOwn(ISLANDS, id) && !seen.has(id) && seen.add(id),
-      );
+      const islands = (Array.isArray(p?.islands) ? p.islands : []).filter(id => may.includes(id) && !seen.has(id) && seen.add(id));
       return islands.length ? [{ size: size(p.size) ? p.size : { weight: 1 }, islands, shown: islands.includes(p.shown) ? p.shown : islands[0] }] : [];
     }),
   }));
   const kept = columns.filter(c => c.places.length);
   return kept.length ? { columns: kept, away: Object.keys(ISLANDS).filter(id => !seen.has(id)) } : null;
 }
-/** Only how the islands lie, without what belongs to this window: for a saved layout. */
-export const plain = arr => sound(arr);
 /** Do two of them look the same, apart from sizes? */
 export const alike = (a, b) =>
   JSON.stringify(a.columns.map(c => c.places.map(p => p.islands))) === JSON.stringify(b.columns.map(c => c.places.map(p => p.islands)));
@@ -71,33 +67,44 @@ export const whereIs = (arr, id) => placesOf(arr).find(({ p }) => p.islands.incl
 /** Can you see it? Not when it is put away, nor behind another one in its place. */
 export const visible = (arr, id) => {
   const at = whereIs(arr, id);
-  return Boolean(at) && !at.c.hidden && !at.p.hidden && at.p.shown === id;
+  return Boolean(at) && !at.p.hidden && at.p.shown === id;
 };
+
+/** The same arrangement with those places hidden that `hides` says, and the others in sight. */
+export const hiding = (arr, hides = () => false) => ({
+  ...arr,
+  columns: arr.columns.map(c => ({ ...c, places: c.places.map(p => ({ ...p, hidden: Boolean(hides(p)) })) })),
+});
 
 // --- sizes ---------------------------------------------------------------------------------
 
 const highest = p => Math.max(...p.islands.map(id => ISLANDS[id].high)) + (p.islands.length > 1 ? TABS : 0),
-  widest = c => Math.max(...c.places.flatMap(p => p.islands.map(id => ISLANDS[id].wide)));
-const open = some => some.filter(x => !x.hidden);
+  weight = x => x.size.weight ?? 1;
+/** The smallest width in which all of a column can be used. */
+export const widest = c => Math.max(...c.places.flatMap(p => p.islands.map(id => ISLANDS[id].wide)));
+const open = c => c.places.filter(p => !p.hidden);
+/** Is anything of this column in sight? */
+export const shows = c => open(c).length > 0;
 /** How many pixels each gets of `room`, as Herdr works it out: those in pixels first, and the others share the rest, none below its smallest size. */
 function shared(items, room) {
   const out = items.map(x => (x.size.px ? Math.max(x.size.px, x.min) : null));
   let left = room - sum(out, n => n ?? 0);
   const todo = new Set(items.flatMap((x, i) => (out[i] === null ? [i] : [])));
   while (todo.size) {
-    const all = sum([...todo], i => items[i].size.weight ?? 1),
-      small = [...todo].filter(i => (Math.max(0, left) * (items[i].size.weight ?? 1)) / all < items[i].min);
-    for (const i of small.length ? small : todo) {
-      out[i] = small.length ? items[i].min : (Math.max(0, left) * (items[i].size.weight ?? 1)) / all;
+    const all = sum([...todo], i => weight(items[i])),
+      share = i => (Math.max(0, left) * weight(items[i])) / all,
+      small = [...todo].filter(i => share(i) < items[i].min);
+    for (const i of small.length ? small : [...todo]) {
+      out[i] = small.length ? items[i].min : share(i);
       todo.delete(i);
     }
-    if (small.length) left -= sum(small, i => items[i].min);
+    left -= sum(small, i => items[i].min);
   }
   return out;
 }
 /** Where everything that shows is, in a room of this size: [{ col, row, c, p, x, y, w, h }]. */
 export function rectsOf(arr, wide, high) {
-  const columns = arr.columns.map((c, col) => ({ c, col })).filter(({ c }) => !c.hidden && open(c.places).length),
+  const columns = arr.columns.map((c, col) => ({ c, col })).filter(({ c }) => shows(c)),
     widths = shared(
       columns.map(({ c }) => ({ size: c.size, min: widest(c) })),
       wide - GAP * (columns.length - 1),
@@ -120,20 +127,23 @@ export function rectsOf(arr, wide, high) {
   });
 }
 /** Is there room for all of it, with none below its smallest size? */
-export const fits = (arr, wide, high) => {
-  const columns = open(arr.columns).filter(c => open(c.places).length);
-  return (
-    sum(columns, widest) + GAP * (columns.length - 1) <= wide && columns.every(c => sum(open(c.places), highest) + GAP * (open(c.places).length - 1) <= high)
-  );
+export function fits(arr, wide, high) {
+  const need = (list, least) => sum(list, x => Math.max(x.size.px ?? 0, least(x))) + GAP * (list.length - 1),
+    columns = arr.columns.filter(shows);
+  return need(columns, widest) <= wide && columns.every(c => need(open(c), highest) <= high);
+}
+/** The same one, without sizes in pixels if those don't fit here: it may have been made for a larger window. */
+export const fitted = (arr, wide, high) => {
+  const free = x => ({ ...x, size: x.size.px ? { weight: 1 } : x.size });
+  return fits(arr, wide, high) ? arr : { ...arr, columns: arr.columns.map(c => ({ ...free(c), places: c.places.map(free) })) };
 };
-/** The same arrangement with every size as the share that it has now: then one more can take its part of it. */
+/** The same arrangement with every size as the share that it has now: then one more can take its part of it. What is hidden for a while gets the share that it would
+ * have with everything in sight. */
 function evened(arr, wide, high) {
-  const out = copy(arr),
-    all = { columns: out.columns.map(c => ({ ...c, hidden: false, from: c, places: c.places.map(p => ({ ...p, hidden: false, from: p })) })) };
-  // What is put away for a while gets the share that it would have with everything in sight.
-  for (const { c, p, w, h } of [...rectsOf(all, wide, high).map(r => ({ ...r, c: r.c.from, p: r.p.from })), ...rectsOf(out, wide, high)]) {
-    c.size = { weight: Math.round(w) };
-    p.size = { weight: Math.round(h) };
+  const out = copy(arr);
+  for (const { col, row, w, h } of [hiding(arr), arr].flatMap(a => rectsOf(a, wide, high))) {
+    out.columns[col].size = { weight: Math.round(w) };
+    out.columns[col].places[row].size = { weight: Math.round(h) };
   }
   return out;
 }
@@ -152,8 +162,7 @@ const without = (arr, id) => {
   arr.away = arr.away.filter(i => i !== id);
   return arr;
 };
-const weight = x => x.size.weight ?? 1,
-  mean = list => Math.round(sum(list, weight) / Math.max(1, list.length)) || 1;
+const mean = list => Math.round(sum(list, weight) / Math.max(1, list.length)) || 1;
 
 /** The island in another place. `to`: { kind: "column", col } for a new one before that column, { kind: "row", col, row } for a place above that one, or
  * { kind: "tab", col, row } to share it. What it leaves goes to those next to it, and a new place gets an even share. */
@@ -169,27 +178,23 @@ export function moved(arr, id, to, wide, high) {
     without(out, id);
     p.islands.push(id);
     p.shown = id;
+    p.hidden = false;
     return out;
   }
   const place = { size: { weight: 1 }, hidden: false, islands: [id], shown: id };
   if (to.kind === "column") {
-    const others = open(out.columns).filter(c => !(whole && c === from.c)),
-      before = out.columns[to.col];
-    const column = { size: { weight: whole ? weight(from.c) : Math.max(mean(others) || 1, 1) }, hidden: false, places: [place] };
+    const column = { size: { weight: whole ? weight(from.c) : mean(out.columns.filter(shows)) }, places: [place] };
     without(out, id);
-    const at = before ? out.columns.indexOf(before) : -1;
-    out.columns.splice(at >= 0 ? at : before ? Math.min(to.col, out.columns.length) : out.columns.length, 0, column);
+    const at = out.columns.indexOf(target);
+    out.columns.splice(at < 0 ? to.col : at, 0, column);
     return out;
   }
-  const next = target.places[to.row],
-    same = alone && from.c === target;
-  place.size = { weight: same ? weight(from.p) : mean(open(target.places).filter(p => !(alone && p === from?.p))) };
-  const at = next ? null : target.places.length;
-  if (next && alone && next === from.p) return out; // above itself
+  const next = target.places[to.row];
+  if (alone && next === from.p) return out; // above itself
+  place.size = { weight: alone && from.c === target ? weight(from.p) : mean(open(target)) };
   without(out, id);
-  const index = at ?? target.places.indexOf(next);
-  target.places.splice(index < 0 ? target.places.length : index, 0, place);
-  if (!out.columns.includes(target)) out.columns.splice(Math.min(to.col, out.columns.length), 0, target);
+  target.places.splice(next ? target.places.indexOf(next) : target.places.length, 0, place);
+  if (!out.columns.includes(target)) out.columns.splice(to.col, 0, target); // it was the only one there
   return out;
 }
 /** Where it would land if you let go with the mouse at `x` and `y`: a target for `moved`, or null to leave it where it is. Near a side of an island it becomes a
@@ -211,7 +216,7 @@ export function removed(arr, id, wide, high) {
   out.away.push(id);
   return out;
 }
-/** What to know of an island to put it back where it was: { col, row, alone, weight, px }. */
+/** What to know of an island to put it back where it was: { col, row, alone, w, h }, the last two in pixels. */
 export function spotOf(arr, id, wide, high) {
   const at = whereIs(arr, id),
     r = at && rectsOf(arr, wide, high).find(r => r.p === at.p);
@@ -235,8 +240,8 @@ export function added(arr, id, wide, high, spot = null) {
     const out = moved(arr, id, to, wide, high);
     if (!fits(out, wide, high)) continue;
     const { c, p } = whereIs(out, id);
-    if (to.kind === "column" && at.w) part(out.columns, c, at.w);
-    if (to.kind === "row" && at.h) part(c.places, p, at.h);
+    if (to.kind === "column" && at.w) part(out.columns.filter(shows), c, at.w);
+    if (to.kind === "row" && at.h) part(open(c), p, at.h);
     return out;
   }
   // No room anywhere: it shares the largest place, if it can be not the chat's.
@@ -246,10 +251,7 @@ export function added(arr, id, wide, high, spot = null) {
 }
 /** Gives one of them this many pixels of what they have together, at most four fifths of it. */
 function part(all, one, pixels) {
-  const has = sum(
-      all.filter(x => x !== one && !x.hidden),
-      weight,
-    ), // as many as they were pixels, before it came
+  const has = sum(all, x => (x === one ? 0 : weight(x))), // as many as they were pixels, before it came
     mine = Math.min(pixels, has * 0.8);
   one.size = { weight: Math.round((has * mine) / Math.max(1, has - GAP - mine)) || 1 };
 }
@@ -276,7 +278,7 @@ export function turned(arr, { col, row }) {
   const out = copy(arr),
     list = row === undefined ? out.columns : out.columns[col].places,
     i = row ?? col,
-    before = list.slice(0, i).findLastIndex(x => !x.hidden);
+    before = list.slice(0, i).findLastIndex(row === undefined ? shows : p => !p.hidden);
   if (before >= 0) [list[before], list[i]] = [list[i], list[before]];
   return out;
 }
@@ -315,69 +317,26 @@ export function squeezed({ before, after }, by) {
 /** The corner of the chat where a line beside it meets one above or below it: { right, top, lines }, or null without one of them. */
 export function cornerOf(arr) {
   const at = arr && whereIs(arr, "chat");
-  if (!at || at.c.hidden || at.p.hidden) return null;
-  const shows = c => !c.hidden && open(c.places).length,
+  if (!at || at.p.hidden) return null;
+  const sees = p => !p.hidden,
     after = (list, i, ok) => list.findIndex((x, j) => j > i && ok(x)),
     right = after(arr.columns, at.col, shows),
-    below = after(at.c.places, at.row, p => !p.hidden),
+    below = after(at.c.places, at.row, sees),
     left = arr.columns.slice(0, at.col).some(shows),
-    above = at.c.places.slice(0, at.row).some(p => !p.hidden);
+    above = at.c.places.slice(0, at.row).some(sees);
   if ((right < 0 && !left) || (below < 0 && !above)) return null;
   return { right: right >= 0, top: above, lines: [{ col: right >= 0 ? right : at.col }, { col: at.col, row: above ? at.row : below }] };
 }
 
-// --- putting away for a while ----------------------------------------------------------------
+// --- the bar at the edge ---------------------------------------------------------------------
 
-/** What to do so that only the places show that `keep` says: [["hide" or "show", id]], only for what isn't so yet. The lines between them go along, and the bar at
- * the edge of the window comes, also for an island that you put away. */
-export function folding(tree, keep) {
-  const arr = arrangementOf(tree),
-    out = [];
-  if (!arr) return out;
-  const set = (id, hide) => {
-    const node = find(tree, id);
-    if (node && Boolean(node.hidden) !== hide) out.push([hide ? "hide" : "show", id]);
-  };
-  const line = (row, node, any) => {
-    const i = row.children.findIndex(n => n.id === node.id),
-      seam = row.children[i - 1];
-    if (seam?.id.startsWith("seam-")) set(seam.id, !any);
-  };
-  let columns = false,
-    away = false;
-  for (const c of arr.columns) {
-    const column = find(tree, c.id);
-    let places = false;
-    for (const p of c.places) {
-      const shows = keep(p);
-      away ||= !shows;
-      set(p.id, !shows);
-      line(column, p, shows && places);
-      places ||= shows;
-    }
-    set(c.id, !places);
-    line(find(tree, "islands"), c, places && columns);
-    columns ||= places;
-  }
-  const side = away || onBar(arr) ? sideOf(arr) : null;
-  for (const at of ["left", "right"]) set(`rail-${at}`, side !== at);
-  return out;
-}
-/** Is one put away that has its place on the bar? The plan has a button over the chat instead. */
-const onBar = arr => arr.away.some(id => id !== "plan");
-/** The side of the window that the bar is on with this arrangement, or null without one. */
-export const barOf = arr => (onBar(arr) || placesOf(arr).some(({ c, p }) => c.hidden || p.hidden) ? sideOf(arr) : null);
-/** On which side of the window the bar goes: the one that the chat isn't at. */
-export const sideOf = arr => {
+/** The side of the window that the bar is on with this arrangement, or null without one. It has a place for what is hidden and for what you put away, except the
+ * plan, which has a button over the chat instead. It is where the chat isn't. */
+export function barOf(arr) {
+  if (!arr.away.some(id => id !== "plan") && !placesOf(arr).some(({ p }) => p.hidden)) return null;
   const at = whereIs(arr, "chat");
   return at && at.col > 0 && at.col === arr.columns.length - 1 ? "left" : "right";
-};
-/** Where the bar is now, or null while there is none. */
-export const railOf = tree =>
-  ["left", "right"].find(side => {
-    const node = find(tree, `rail-${side}`);
-    return node && !node.hidden;
-  }) ?? null;
+}
 /** Which islands you can't see now: { files, summary, chat, plan }. */
 export function foldsOf(tree) {
   const arr = arrangementOf(tree);
@@ -391,52 +350,61 @@ export const boardOf = tree => !foldsOf(tree).plan;
 const edge = (id, props, size = GAP) => ({ id, type: "block", size: { px: size }, content: { mod: "canopy", props: { part: "edge", ...props } } });
 /** The number in the names of its columns: another one with each arrangement. */
 export const nameOf = tree => Math.max(0, ...(find(tree, "islands")?.children ?? []).map(c => Number(/^col-(\d+)-/.exec(c.id ?? "")?.[1] ?? 0)));
-/** The tree with the islands in this arrangement. Each node of it gets a new name: Herdr keeps the sizes that you drag by name, and they belong to the
- * arrangement before. The islands keep theirs, so what is in them goes on. */
-export function treeWith(tree, arr) {
+/** The islands that Herdr hides by themselves, without their places: an older version did that. */
+export const strays = tree => Object.values(ISLANDS).flatMap(({ node }) => (find(tree, node)?.hidden ? [node] : []));
+/** The tree with the islands in this arrangement, and the number `n` in every name that isn't an island's. Herdr keeps by name what you drag and hide, and that
+ * belongs to the arrangement before. The islands keep their names, so what is in them goes on. install.py builds the same. */
+export function treeWith(tree, arr, n = nameOf(tree) + 1) {
   const out = copy(tree),
-    row = find(out, "islands"),
-    n = nameOf(tree) + 1;
+    bar = barOf(arr);
   const island = id => {
     const { size: _size, hidden: _hidden, min: _min, ...node } = copy(find(tree, ISLANDS[id].node));
     return node;
   };
-  const columns = arr.columns.map((c, i) => ({
-    id: `col-${n}-${i}`,
+  const hide = (node, on) => (on ? { ...node, hidden: true } : node);
+  /** One after the other, with a line before each that has another one in sight before it. */
+  const lined = (list, sees, line, make) => {
+    let any = false;
+    return list.flatMap((x, i) => {
+      const seam = i ? [hide(line(i), !any || !sees(x))] : [];
+      any ||= sees(x);
+      return [...seam, hide(make(x, i), !sees(x))];
+    });
+  };
+  const place = (p, id) => ({
+    id: `place-${id}`,
     type: "column",
     resizable: false,
-    size: c.size,
-    min: Math.max(...c.places.flatMap(p => p.islands.map(id => ISLANDS[id].wide))),
-    children: c.places.flatMap((p, j) => {
-      const id = `${n}-${i}-${j}`,
-        place = {
-          id: `place-${id}`,
-          type: "column",
-          resizable: false,
-          size: p.size,
-          min: highest(p),
-          children:
-            p.islands.length === 1
-              ? [island(p.islands[0])]
-              : [
-                  edge(`tabs-${id}`, { part: "tabs", stack: `stack-${id}` }, TABS),
-                  { id: `stack-${id}`, type: "stack", active: ISLANDS[p.shown].node, resizable: false, children: p.islands.map(island) },
-                ],
-        };
-      return j ? [edge(`seam-${id}`, { side: "rows", col: i, row: j }), place] : [place];
+    size: p.size,
+    min: highest(p),
+    children:
+      p.islands.length === 1
+        ? [island(p.islands[0])]
+        : [
+            edge(`tabs-${id}`, { part: "tabs", stack: `stack-${id}` }, TABS),
+            { id: `stack-${id}`, type: "stack", active: ISLANDS[p.shown].node, resizable: false, children: p.islands.map(island) },
+          ],
+  });
+  const columns = lined(
+    arr.columns,
+    shows,
+    i => edge(`seam-${n}-${i}`, { side: "columns", col: i }),
+    (c, i) => ({
+      id: `col-${n}-${i}`,
+      type: "column",
+      resizable: false,
+      size: c.size,
+      min: widest(c),
+      children: lined(
+        c.places,
+        p => !p.hidden,
+        j => edge(`seam-${n}-${i}-${j}`, { side: "rows", col: i, row: j }),
+        (p, j) => place(p, `${n}-${i}-${j}`),
+      ),
     }),
-  }));
-  row.children = [
-    edge("m1", { side: "room" }),
-    ...columns.flatMap((c, i) => (i ? [edge(`seam-${n}-${i}`, { side: "columns", col: i }), c] : [c])),
-    edge("m2", { side: "none" }),
-  ];
+  );
+  const rail = side => (bar === side ? [edge(`rail-${n}`, { part: "rail" }, RAIL)] : []);
+  find(out, "islands").children = [...rail("left"), edge("m1", { side: "room" }), ...columns, edge("m2", { side: "none" }), ...rail("right")];
   find(out, "shelf").children = arr.away.map(island);
-  const hidden = new Set(placesOf(arr).flatMap(({ c, p }) => (c.hidden || p.hidden ? p.islands : [])));
-  for (const [how, id] of folding(out, p => !hidden.has(p.islands[0]))) {
-    const node = find(out, id);
-    if (how === "hide") node.hidden = true;
-    else delete node.hidden;
-  }
   return out;
 }

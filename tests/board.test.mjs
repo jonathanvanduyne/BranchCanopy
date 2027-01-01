@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
 import { boardOf, foldsOf } from "../mod/arrange.js";
-import { herdr } from "./islands.mjs";
+import { begin, herdr } from "./islands.mjs";
 const { Board, placed, showBoard, DIAGRAM } = await import("../mod/board.js"),
   { Plans, against, asText, byFolder, changedIn, planOf } = await import("../mod/plans.js"),
   { current } = await import("../mod/data.js"),
@@ -36,7 +36,7 @@ const PLAN = {
 };
 function set({ plan = PLAN, files = [], all = [], wide = 1600, config = {} } = {}) {
   state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
-  state.layout = JSON.parse(readFileSync(new URL("../layout.json", import.meta.url), "utf8"));
+  begin();
   state.shared = new Map(
     Object.entries({
       "canopy.config": { repos: ["/shop"], motion: "less", ...config },
@@ -50,8 +50,6 @@ function set({ plan = PLAN, files = [], all = [], wide = 1600, config = {} } = {
   );
   state.spaces = [{ id: "a", name: "a", folder: "/w/a", active: true, tabs: [] }];
   state.agents = [];
-  state.ran = [];
-  state.files = {};
 }
 const board = () => {
   const b = new Board();
@@ -167,9 +165,9 @@ test("a new plan shows by itself only while the chat has the window", async () =
         await new Promise(done => setTimeout(done, 5));
       };
     state.exec = () => ({ code: 0, stdout: "null", stderr: "" });
-    state.files = { "/app/canopy-data/plans.json": "{}" };
+    state.files["/app/canopy-data/plans.json"] = "{}";
     await look();
-    state.files = { "/app/canopy-data/plans.json": JSON.stringify({ "/w/a": { ...PLAN, at: 5 } }) };
+    state.files["/app/canopy-data/plans.json"] = JSON.stringify({ "/w/a": { ...PLAN, at: 5 } });
     await look();
     assert.equal(planOf(current()).title, "Sleepy penguins");
     await herdr();

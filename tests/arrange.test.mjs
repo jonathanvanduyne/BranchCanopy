@@ -1,13 +1,17 @@
 // Run: node --test tests/*.mjs. How the islands lie, and what moves and resizes them.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { delimiter } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
 import * as lie from "../mod/arrange.js";
+import { begin, herdr, lies as short } from "./islands.mjs";
 
 const { Drag, cornerNow } = await import("../mod/seam.js"),
   { Edge } = await import("../mod/edge.js"),
-  { READY, START } = await import("../mod/islands.js");
+  { READY, arrangement } = await import("../mod/islands.js");
 state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
 const own = JSON.parse(readFileSync(new URL("../layout.json", import.meta.url), "utf8")),
   W = 1420,
@@ -15,16 +19,13 @@ const own = JSON.parse(readFileSync(new URL("../layout.json", import.meta.url), 
   first = lie.arrangementOf(own);
 const nodes = node => [node, ...(node.children ?? []).flatMap(nodes)],
   named = id => nodes(own).find(n => n.id === id);
-/** An arrangement in short: columns by " | ", places by " / ", and the one that shows first of those that share a place. */
-const short = arr =>
-  arr.columns.map(c => c.places.map(p => p.islands.map(i => (p.islands.length > 1 && p.shown === i ? `${i}*` : i)).join("+")).join(" / ")).join(" | ");
 const go = (arr, id, to) => lie.moved(arr, id, to, W, H);
 
 test("the layout that comes with it is the one that Standard goes back to", () => {
   assert.equal(short(first), "summary / chat | files");
   assert.deepEqual(first.away, ["plan"]);
-  assert.ok(lie.alike(first, START));
-  assert.deepEqual(lie.sound(first), START, "with the same sizes");
+  assert.ok(lie.alike(first, READY[0].arr));
+  assert.deepEqual(lie.sound(first), READY[0].arr, "with the same sizes");
   assert.deepEqual(READY.map(r => short(r.arr)), ["summary / chat | files", "chat | plan", "chat | files", "files | summary / chat"]); // prettier-ignore
 });
 test("an island goes to a side of another one, above or below it, or into its place", () => {
@@ -147,7 +148,7 @@ test("the tree has every island once, in names of its own, with the same in them
       const { size: _s, hidden: _h, min: _m, ...was } = named(node);
       assert.deepEqual(inside(node), was, node);
     }
-    assert.ok(!ids.some(i => /^(col|place|seam|stack|tabs)-/.test(i) && all.includes(i)), "Herdr would give a name that it knows its old size");
+    assert.ok(!ids.some(i => /^(col|place|seam|stack|tabs|rail)-/.test(i) && all.includes(i)), "Herdr would give a name that it knows its old size");
     assert.equal(short(lie.arrangementOf(tree)), short(arr));
     assert.deepEqual(lie.arrangementOf(tree).away.sort(), arr.away.sort());
   }
@@ -180,19 +181,46 @@ test("whatever you do, nothing gets lost, and everything has its size", () => {
   }
 });
 
+test("install.py builds the same tree, so an update changes nothing", () => {
+  const random = (all, n) => all[n % all.length],
+    trees = [own];
+  let arr = first;
+  for (let i = 0; i < 40; i++) {
+    const to = lie.targetAt(arr, random(Object.keys(lie.ISLANDS), i * 7), (i * 389) % W, (i * 211) % H, W, H);
+    if (to) arr = lie.moved(arr, random(Object.keys(lie.ISLANDS), i * 7), to, W, H);
+    if (i % 5 === 4) arr = lie.removed(arr, random(["files", "summary", "plan"], i), W, H);
+    trees.push(lie.treeWith(trees.at(-1), i % 3 ? arr : lie.hiding(arr, p => !p.islands.includes("chat") && lie.whereIs(arr, "chat"))));
+  }
+  const script = `import json, sys, tempfile, pathlib
+import install
+new = pathlib.Path("layout.json").read_bytes()
+out = []
+with tempfile.TemporaryDirectory() as d:
+    file = pathlib.Path(d) / "BranchCanopy.json"
+    for tree in json.load(sys.stdin):
+        file.write_text(json.dumps(tree), encoding="utf-8")
+        out.append(json.loads(install.as_arranged(new, file)))
+print(json.dumps(out))`;
+  const r = spawnSync(process.env.PY ?? "python3", ["-c", script], {
+    input: JSON.stringify(trees),
+    encoding: "utf8",
+    cwd: fileURLToPath(new URL("..", import.meta.url)),
+    env: { ...process.env, PYTHONPATH: `.${delimiter}mod`, PYTHONDONTWRITEBYTECODE: "1", PYTHONUTF8: "1" },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), trees);
+});
+
 // --- in the window -------------------------------------------------------------------------
 
 const still = { notify() {}, stop_propagation() {} };
 function opened() {
-  state.layout = JSON.parse(JSON.stringify(own));
+  begin();
   state.shared = new Map([
     ["canopy.wide", (W + 20) * 2],
     ["canopy.high", H * 2],
     ["canopy.config", { repos: [], motion: "less" }],
   ]);
-  state.ran = [];
-  state.files = {};
-  state.overlays = [];
   state.zoom = 2;
 }
 test("the mouse is followed until its button is up, in the pixels of the window's zoom", () => {
@@ -247,8 +275,8 @@ test("a click on the button puts the other order into the layout's file", async 
     const edge = new Edge();
     edge.init();
     click(edge, `turn-${line.side}-${line.col}-${line.row ?? ""}`);
-    await new Promise(done => setTimeout(done));
-    assert.equal(short(lie.arrangementOf(JSON.parse(state.files["/app/layouts/BranchCanopy.json"]))), want);
+    await herdr();
+    assert.equal(short(arrangement()), want);
   }
   state.zoom = 1;
 });

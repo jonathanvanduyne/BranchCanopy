@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -54,65 +55,121 @@ def nodes(node):
         yield from nodes(child)
 
 
+# Every island, and the smallest size in which it can be used. mod/arrange.js has the same, and builds the same tree when you move them: tests/arrange.test.mjs compares the two.
+ISLANDS = {"code-island": (420, 160), "updates-island": (320, 120), "chat-column": (320, 160), "board": (300, 160)}
+GAP, TABS, RAIL = 10, 30, 44
+
+
 def as_arranged(new, file):
-    """The new layout with the islands where you put them, and as large: in the window they are moved in Herdr's file of the layout (mod/islands.js), and an update would undo it."""
+    """The new layout with the islands where you put them, and as large: in the window they are moved in Herdr's file of the layout (mod/islands.js), and an update
+    would undo it. Nothing but the places and sizes comes from the old file. If it says none, you get the new one as it is, and a copy of the old one."""
+    if not file.is_file():
+        return new
     try:
-        old = json.loads(file.read_text(encoding="utf-8"))
-        tree = json.loads(new)
-        here, before = ({n["id"]: n for n in nodes(t)} for t in (tree, old))
-        if "shelf" in before:
-            keep_places(here, before)
-        elif "left-side" in before:
-            try:
-                clicks = json.loads((file.parent / ".state" / file.name).read_text(encoding="utf-8"))["nodes"]
-            except (OSError, ValueError, KeyError, TypeError):
-                clicks = {}
-            from_two_columns(here, before, clicks)
-    except (OSError, ValueError, AttributeError, KeyError, TypeError, IndexError, RecursionError):  # there is none, or not one as this knows it
+        tree, old = json.loads(new), json.loads(file.read_text(encoding="utf-8"))
+        before = {n["id"]: n for n in nodes(old)}
+        columns, away, n = two_columns(before, clicks(file)) if "left-side" in before else places_of(before)
+        here = {n["id"]: n for n in nodes(tree)}
+        arranged(here, columns, away, n)
+        here["explorer"]["size"] = size_of(before.get("explorer", {}), here["explorer"]["size"])
+    except (OSError, ValueError, AttributeError, KeyError, TypeError, IndexError, RecursionError):
+        copy = file.with_name(f"{file.name}.old-{checksum(file.read_bytes())[:8]}")
+        put(copy, file.read_bytes())
+        print(f"The islands are back in their first places: the old layout wasn't one that this version knows. It is now {copy}")
         return new
     return new if tree == json.loads(new) else (json.dumps(tree, indent=2, ensure_ascii=False) + "\n").encode()
 
 
-def keep_places(here, before):
-    """The places of the old one, with the islands of the new one in them. An island that the old one didn't know waits to be added."""
-    wraps = ("col-", "place-", "stack-", "seam-", "tabs-")
-    islands = {n["id"]: n for row in ("islands", "shelf") for n in nodes(here[row]) if not n["id"].startswith(wraps) and n["id"] != row}
-    top = [i for i in islands if not any(i != o and i in (n["id"] for n in nodes(islands[o])) for o in islands) and i not in ("m1", "m2")]
-    seen = set()
-
-    def taken(node):
-        if node["id"] in top:
-            seen.add(node["id"])
-            return islands[node["id"]]
-        if not node["id"].startswith((*wraps, "m1", "m2")):
-            raise KeyError(node["id"])
-        return {**node, **({"children": [taken(c) for c in node["children"]]} if "children" in node else {})}
-
-    places = [taken(n) for n in before["islands"]["children"]]
-    away = [taken(n) for n in before["shelf"]["children"]]
-    here["islands"]["children"] = places
-    here["shelf"]["children"] = away + [islands[i] for i in top if i not in seen]
-    for name in ("rail-left", "rail-right"):
-        here[name]["hidden"] = bool(before[name].get("hidden"))
-    if "explorer" in here and "size" in before.get("explorer", {}):
-        here["explorer"]["size"] = before["explorer"]["size"]
+def clicks(file):
+    """What Herdr keeps by the name of a node: how far you dragged it."""
+    found = load(file.parent / ".state" / file.name, {})
+    found = found.get("nodes") if isinstance(found, dict) else None
+    return found if isinstance(found, dict) else {}
 
 
-def from_two_columns(here, before, clicks):
+def size_of(node, otherwise):
+    size = node.get("size") if isinstance(node, dict) else None
+    if isinstance(size, dict) and len(size) == 1:
+        [(name, value)] = size.items()
+        if name in ("px", "weight") and type(value) in (int, float) and 0 < value < 100000:
+            return {name: value}
+    return otherwise
+
+
+def places_of(before):
+    """How the islands lie: ([(size, [(size, hidden, islands, the one in front)])], what is put away, the number in the names)."""
+    seen, columns, even = set(), [], {"weight": 1}
+
+    def known(node):
+        new = [c["id"] for c in node["children"] if c["id"] in ISLANDS and c["id"] not in seen]
+        seen.update(new)
+        return new
+
+    for column in before["islands"]["children"]:
+        name = re.fullmatch(r"col-(\d{1,15})-\d+", column["id"])
+        if not name:
+            continue
+        n, places = int(name[1]), []
+        for place in column["children"]:
+            if place["id"].startswith("place-"):
+                stack = next((c for c in place["children"] if c["id"].startswith("stack-")), place)
+                islands = known(stack)
+                if islands:
+                    places.append((size_of(place, even), place.get("hidden") is True, islands, stack.get("active") if stack.get("active") in islands else islands[0]))
+        if places:
+            columns.append((size_of(column, even), places))
+    if not columns:
+        raise ValueError("no islands")
+    if all(hidden for _, places in columns for _, hidden, _, _ in places):  # something always shows
+        columns = [(wide, [(high, False, islands, front) for high, _, islands, front in places]) for wide, places in columns]
+    return columns, known(before["shelf"]) + [i for i in ISLANDS if i not in seen], n
+
+
+def two_columns(before, clicked):
     """Before the islands could go anywhere there were two columns, which could be swapped, and so could the summary and the chat in one of them."""
     first = lambda node, *ids: [c["id"] for c in before[node]["children"] if c["id"] in ids][0]
-    row = here["islands"]["children"]
-    at = [i for i, n in enumerate(row) if n["id"].startswith("col-")]
-    for column, was in zip(at, ("left-side", "right-side")):
-        row[column]["size"] = clicks.get(was, {}).get("size") or before[was].get("size") or row[column]["size"]
-    places = row[at[0]]["children"]
-    places[0]["size"] = clicks.get("updates-island", {}).get("size") or before["updates-island"].get("size") or places[0]["size"]
-    if "size" in before.get("explorer", {}):
-        here["explorer"]["size"] = before["explorer"]["size"]
+    size = lambda node, otherwise: size_of(clicked.get(node), size_of(before[node], otherwise))
+    left = [(size("updates-island", {"px": 320}), False, ["updates-island"], "updates-island"), ({"weight": 1}, False, ["chat-column"], "chat-column")]
     if first("left", "updates-island", "chat-column") == "chat-column":
-        places[0], places[-1] = places[-1], places[0]
+        left.reverse()
+    columns = [(size("left-side", {"weight": 2}), left), (size("right-side", {"weight": 3}), [({"weight": 1}, False, ["code-island"], "code-island")])]
     if first("islands", "left-side", "right-side") == "right-side":
-        row[at[0]], row[at[1]] = row[at[1]], row[at[0]]
+        columns.reverse()
+    return columns, ["board"], 1
+
+
+def arranged(here, columns, away, n):
+    """Puts the islands of the new layout into these places."""
+    edge = lambda name, size=GAP, **props: {"id": name, "type": "block", "size": {"px": size}, "content": {"mod": "canopy", "props": {"part": "edge", **props}}}
+    wrap = lambda name, children, **more: {"id": name, "type": "column", "resizable": False, **more, "children": children}
+    hide = lambda node, hidden: {**node, "hidden": True} if hidden else node
+    island = lambda name: {k: v for k, v in here[name].items() if k not in ("size", "hidden", "min")}
+
+    def lined(items, line):
+        """One after the other, [(node, hidden)], with a line before each that has another one in sight before it."""
+        out, any_ = [], False
+        for i, (node, hidden) in enumerate(items):
+            out += ([hide(line(i), hidden or not any_)] if i else []) + [hide(node, hidden)]
+            any_ = any_ or not hidden
+        return out
+
+    row = []
+    for i, (wide, places) in enumerate(columns):
+        inside = []
+        for j, (high, hidden, islands, front) in enumerate(places):
+            name, least, children = f"{n}-{i}-{j}", max(ISLANDS[x][1] for x in islands), [island(x) for x in islands]
+            if len(islands) > 1:
+                least += TABS
+                children = [edge(f"tabs-{name}", TABS, part="tabs", stack=f"stack-{name}"), {"id": f"stack-{name}", "type": "stack", "active": front, "resizable": False, "children": children}]
+            inside.append((wrap(f"place-{name}", children, size=high, min=least), hidden))
+        column = lined(inside, lambda j: edge(f"seam-{n}-{i}-{j}", side="rows", col=i, row=j))
+        row.append((wrap(f"col-{n}-{i}", column, size=wide, min=max(ISLANDS[x][0] for p in places for x in p[2])), all(p[1] for p in places)))
+    rail = [edge(f"rail-{n}", RAIL, part="rail")] if any(x != "board" for x in away) or any(p[1] for _, places in columns for p in places) else []
+    chat = next((i for i, (_, places) in enumerate(columns) if any("chat-column" in p[2] for p in places)), 0)
+    on_left = 0 < chat == len(columns) - 1
+    shelf = [island(x) for x in away]
+    here["islands"]["children"] = [*(rail if on_left else []), edge("m1", side="room"), *lined(row, lambda i: edge(f"seam-{n}-{i}", side="columns", col=i)), edge("m2", side="none"), *([] if on_left else rail)]
+    here["shelf"]["children"] = shelf
 
 
 def put_all(mod, files):
@@ -156,7 +213,9 @@ def install(app):
     rename_layout(app / "layouts")
     shown = app / "layouts" / f"{LAYOUT}.json"
     put(shown.with_suffix(".svg"), (HERE / "layout.svg").read_bytes())  # the picture first: the layout names it
-    put(shown, as_arranged((HERE / "layout.json").read_bytes(), shown))
+    layout = as_arranged((HERE / "layout.json").read_bytes(), shown)
+    if not shown.is_file() or shown.read_bytes() != layout:
+        system.write_whole(shown, layout.decode())  # in one go: how you arranged the islands is in there
     subprocess.run([python, "-m", "compileall", "-q", str(mod)], stdout=subprocess.DEVNULL)  # else Python would do that anew at every look at your worktrees
     return mod
 

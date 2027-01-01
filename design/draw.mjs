@@ -244,7 +244,9 @@ state.herdr = {
   },
   exec: async (...what) => (state.exec ? state.exec(...what) : { code: 0, stdout: "null", stderr: "" }),
   readTextFile: async file => state.files[file] ?? null,
-  writeTextFile: async (file, text) => {
+  /** Like Herdr's: only over what you read, and without that only where nothing is. */
+  writeTextFile: async (file, text, was = null) => {
+    if ((state.files[file] ?? null) !== was) throw Error("The file changed outside Herdr");
     state.files[file] = text;
   },
   readFile: later,
