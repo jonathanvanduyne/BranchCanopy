@@ -24,6 +24,7 @@ import {
   chose,
   failed,
   forget,
+  gone,
   keep,
   layouts,
   named,
@@ -105,6 +106,7 @@ export class Arranger {
   }
   close() {
     closeOverlay(props().overlay);
+    gone(props().overlay);
     if (this.field) return writeOn(this.field);
     // Not if you went to another worktree in the meantime: that would take you back.
     if (this.typed && focused()?.terminal === this.typed) run("pane.focus", { terminal: this.typed });
@@ -198,7 +200,7 @@ export class Arranger {
   move(e, cx) {
     if (!this.held || this.landing) return;
     if (e.pressed_button !== "left") return this.letGo(cx);
-    Object.assign(this.held, { x: e.local_position.x / zoom(), y: e.local_position.y / zoom() });
+    Object.assign(this.held, { x: e.position.x / zoom(), y: e.position.y / zoom() });
     this.shift = Boolean(e.modifiers?.shift);
     this.aim();
     cx.notify();

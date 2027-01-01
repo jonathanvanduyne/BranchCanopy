@@ -323,7 +323,8 @@ test("two things at once: the second builds on the first, and only the newest ca
   putAway(["files"]);
   await herdr();
   assert.equal(now(), "chat");
-  assert.deepEqual(new Set(state.overlays.map(o => o.key)).size, 1);
+  assert.equal(state.closed, "o1", "the newer cards take the place of the older ones");
+  assert.deepEqual([...new Set(state.overlays.map(o => o.key))], [undefined], "under a key, Herdr would remember where somebody dragged them");
 });
 test("somebody else wrote the layout in between: what they changed stays", async () => {
   start();

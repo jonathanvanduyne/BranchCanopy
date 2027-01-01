@@ -1,7 +1,7 @@
 // The islands: what each is called, and everything that moves them. arrange.js works out how they lie, arranger.js draws the way there, and here it gets into the
 // layout's file, which Herdr reads again by itself: its command for this, layout.set, takes nothing from a script that is as deep as this tree.
 // What is in the islands goes on in the meantime: the chat, the terminals and the open file never start again.
-import { appHome, layout, notify, openOverlay, readTextFile, run, settings, shared, writeTextFile } from "herdr";
+import { appHome, closeOverlay, layout, notify, openOverlay, readTextFile, run, settings, shared, writeTextFile } from "herdr";
 import {
   GAP,
   ISLANDS,
@@ -156,18 +156,28 @@ export function keep(arr) {
   write(to, n);
   return { n, arr: to };
 }
-/** The cards, all over the window, also when that changes its size. For a movement Herdr calls it a window of its own: that doesn't darken what is below. One with the
- * same key takes the place of the one before, so two quick changes don't lie over each other. The view to arrange in is a dialog, because only to that the keyboard
- * comes back after the command palette or another window, instead of to the chat below. */
-const overlay = props =>
-  openOverlay({
+/** The cards, all over the window, also when that changes its size. For a movement Herdr calls it a window of its own: that doesn't darken what is below. It gets no
+ * `key`, because under one Herdr remembers where a window was dragged to, and somebody who is quick with the mouse would drag the whole layer of cards away for good.
+ * So the one before is closed here: two quick changes don't lie over each other. The view to arrange in is a dialog, because only to that the keyboard comes back after
+ * the command palette or another window, instead of to the chat below. */
+function overlay(props) {
+  const edit = props.mode === "edit",
+    was = kept.cards.get();
+  if (Date.now() - was?.at < 60000) closeOverlay(was.id); // Herdr counts them from one again after a restart
+  const id = openOverlay({
     mod: "canopy",
-    ...(props.mode === "edit" ? { kind: "dialog", modal: true } : { kind: "window", key: "canopy-cards", at: { x: 0, y: 0 } }),
+    ...(edit ? { kind: "dialog", modal: true } : { kind: "window", at: { x: 0, y: 0 } }),
     frame: "none",
     width: 1,
     height: 1,
     props: { part: "arranger", ...props },
   });
+  kept.cards.set(edit ? null : { id, at: Date.now() });
+}
+/** The cards are gone. */
+export const gone = id => {
+  if (kept.cards.get()?.id === id) kept.cards.set(null);
+};
 /** Goes to another arrangement: the islands glide there, as cards, while Herdr moves the real ones behind them. `still`: at once. */
 export function rearrange(to, still = false) {
   const now = arrangement();

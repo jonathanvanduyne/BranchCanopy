@@ -143,6 +143,8 @@ export const kept = {
   layouts: part("layouts", ["islands.js"]),
   /** { n, arr, at } or { n, failed, at }: the arrangement that the layout's file gets, until Herdr shows it */
   going: part("going", ["islands.js"]),
+  /** { id, at }: the overlay with the cards, while islands move */
+  cards: part("cards", ["islands.js"]),
   /** [arrangement]: how the islands were before each of your last changes */
   steps: part("steps", ["islands.js"]),
   /** { when, x, y, shift }: where an island was last let go by its handle: see arranger.js */

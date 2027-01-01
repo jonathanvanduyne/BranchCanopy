@@ -243,9 +243,7 @@ state.herdr = {
   closeOverlay: id => {
     state.closed = id;
   },
-  openOverlay: spec => {
-    state.overlays.push(spec);
-  },
+  openOverlay: spec => `o${state.overlays.push(spec)}`,
   run: (...what) => {
     state.ran.push(what);
   },
