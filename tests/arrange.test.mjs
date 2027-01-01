@@ -138,17 +138,27 @@ test("a line resizes the two at it, and nobody gets smaller than their smallest 
 });
 test("a line stays where both sides are the same size, and where it goes on from the one beside it", () => {
   const across = lie.lineAt(first, { col: 1 }, W, H),
-    marks = lie.marksOf(first, { col: 1 }, across, W, H),
+    { marks } = across,
     [{ by }] = marks;
   assert.deepEqual(marks, [{ by: 141, why: "even" }]);
-  assert.deepEqual([by - 8, by + 8, by + 9].map(n => lie.caughtBy(marks, n)), [marks[0], marks[0], { by: by + 9, why: null }]); // prettier-ignore
-  assert.deepEqual(lie.rectsOf(lie.resized(first, { col: 1 }, across, by), W, H).map(r => r.w), [705, 705, 705]); // prettier-ignore
+  assert.deepEqual([by - 8, by + 8, by + 9].map(n => lie.caughtBy(across, n)), [marks[0], marks[0], { by: by + 9, why: null }]); // prettier-ignore
+  const two = { marks: [{ by: 0, why: "even" }, { by: 5, why: "beside" }] }; // prettier-ignore
+  assert.deepEqual(
+    [0, 2, 5, 9, 1].map(n => lie.caughtBy(two, n).by),
+    [0, 0, 5, 5, 0],
+    "the nearest one counts, and a click is no drag",
+  );
+  const near = lie.lineAt(lie.resized(first, across, by - 4), { col: 1 }, W, H);
+  assert.deepEqual([0, 2].map(n => lie.caughtBy(near, n)), [0, 0].map(by => ({ by, why: null })), "a click close to a mark leaves it where it is"); // prettier-ignore
+  assert.deepEqual(lie.lineAt(first, { col: 1 }, 800, H).marks, [], "nobody gets too small for it");
+  assert.deepEqual(lie.lineAt(first, { col: 0, row: 1 }, W, 300).marks, [], "and there is none where they don't even fit");
+  assert.deepEqual(lie.rectsOf(lie.resized(first, across, by), W, H).map(r => r.w), [705, 705, 705]); // prettier-ignore
 
   const four = go(go(first, "plan", { kind: "column", col: 2 }), "plan", { kind: "row", col: 1, row: 1 }),
     at = { col: 1, row: 1 },
     down = lie.lineAt(four, at, W, H),
-    beside = lie.marksOf(four, at, down, W, H).find(m => m.why === "beside"),
-    after = lie.rectsOf(lie.resized(four, at, down, beside.by), W, H),
+    beside = down.marks.find(m => m.why === "beside"),
+    after = lie.rectsOf(lie.resized(four, down, beside.by), W, H),
     top = id => after.find(r => r.p.islands.includes(id)).y;
   assert.equal(short(four), "summary / chat | files / plan");
   assert.equal(top("plan"), top("chat"));

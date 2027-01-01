@@ -12,7 +12,8 @@ export const ISLANDS = {
   chat: { node: "chat-column", wide: 320, high: 160 },
   plan: { node: "board", wide: 300, high: 160 },
 };
-const CATCH = 8; // so close to one of its marks, a line stays on it
+const CATCH = 8, // so close to one of its marks, a line stays on it
+  MOVES = 3; // fewer pixels are a click
 export const GAP = 10, // between two islands, and around all of them
   TABS = 30, // the row of names over a place that several share
   RAIL = 44;
@@ -325,46 +326,50 @@ export function lineAt(arr, { col, row }, wide, high) {
       return r ? [{ x, i, size: r[size], min: down ? highest(x) : widest(x), ids: down ? x.islands : x.places.flatMap(p => p.islands) }] : [];
     }),
     at = shown.findIndex(s => s.i === (down ? row : col));
-  return at > 0 ? { shown, before: shown[at - 1], after: shown[at], simple: shown.length === 2 && shown.filter(s => s.x.size.px).length === 1 } : null;
+  if (at <= 0) return null;
+  const line = { col, row, shown, before: shown[at - 1], after: shown[at], simple: shown.length === 2 && shown.filter(s => s.x.size.px).length === 1 };
+  const full = sum(shown, s => s.size) + gaps(shown) > (down ? high : wide) + 1; // they don't even fit: then nothing is where it seems to be
+  return { ...line, marks: full ? [] : marksOf(line, rects, high) };
 }
 /** The sizes of all that share the room with the line, when it is `by` pixels further. Nobody gets smaller than their smallest size. */
-function sizesAt({ shown, before, after }, by) {
+function sizesAt({ shown, before, after, simple }, by) {
   const both = before.size + after.size,
     first = Math.round(clamp(before.size + by, before.min, both - after.min));
-  return shown.map(s => (s === before ? first : s === after ? Math.round(both) - first : Math.round(s.size)));
+  return shown.flatMap(s => {
+    const now = s === before ? first : s === after ? Math.round(both) - first : Math.round(s.size);
+    return simple ? (s.x.size.px ? [{ ...s, size: { px: now } }] : []) : [{ ...s, size: { weight: now } }];
+  });
 }
 /** What to give layout.resize when the mouse is `by` pixels further: [{ id, px or weight }]. */
-export function dragged(line, by) {
-  const now = sizesAt(line, by);
-  return line.shown.flatMap(({ x }, i) => (line.simple ? (x.size.px ? [{ id: x.id, px: now[i] }] : []) : [{ id: x.id, weight: now[i] }]));
-}
+export const dragged = (line, by) => sizesAt(line, by).map(({ x, size }) => ({ id: x.id, ...size }));
 /** The same arrangement with that line (as `lineAt` has it) `by` pixels further. */
-export function resized(arr, { col, row }, line, by) {
+export function resized(arr, line, by) {
   const out = copy(arr),
-    now = sizesAt(line, by),
-    list = row === undefined ? out.columns : out.columns[col].places;
-  line.shown.forEach(({ x, i }, n) => {
-    if (!line.simple) list[i].size = { weight: now[n] };
-    else if (x.size.px) list[i].size = { px: now[n] };
-  });
+    list = line.row === undefined ? out.columns : out.columns[line.col].places;
+  for (const { i, size } of sizesAt(line, by)) list[i].size = size;
   return out;
 }
 /** Where a line likes to be: { by: pixels from where it is, why }. That is where both sides are the same size ("even"), and where it goes on from a line in the
  * column beside it ("beside"). */
-export function marksOf(arr, { col, row }, line, wide, high) {
-  const marks = [{ by: (line.after.size - line.before.size) / 2, why: "even" }];
+function marksOf({ col, row, before, after }, rects, high) {
+  const marks = [{ by: (after.size - before.size) / 2, why: "even" }];
   if (row !== undefined) {
-    const rects = rectsOf(arr, wide, high),
-      end = r => r.y + r.h,
-      mine = end(rects.find(r => r.p === line.before.x)),
-      shown = [...new Set(rects.map(r => r.col))],
-      beside = [-1, 1].map(by => shown[shown.indexOf(col) + by]);
-    marks.push(...rects.filter(r => beside.includes(r.col) && end(r) < high - GAP).map(r => ({ by: end(r) - mine, why: "beside" })));
+    const end = r => r.y + r.h,
+      mine = end(rects.find(r => r.p === before.x)),
+      columns = [...new Set(rects.map(r => r.col))],
+      beside = r => Math.abs(columns.indexOf(r.col) - columns.indexOf(col)) === 1;
+    marks.push(...rects.filter(r => beside(r) && end(r) < high - GAP).map(r => ({ by: end(r) - mine, why: "beside" })));
   }
-  return marks.filter(({ by }) => line.before.size + by >= line.before.min && line.after.size - by >= line.after.min);
+  return marks.filter(({ by }) => before.size + by >= before.min && after.size - by >= after.min);
 }
-/** The mouse is `by` pixels further. Close to one of its marks, the line stays on that: { by, why }. */
-export const caughtBy = (marks, by) => marks.find(m => Math.abs(m.by - by) <= CATCH) ?? { by, why: null };
+/** The mouse is `by` pixels further. Close to one of its marks, the line stays on the nearest: { by, why }. Until the mouse has really moved nothing does, or a
+ * click close to a mark would already resize. */
+export function caughtBy(line, by) {
+  line.moved ||= Math.abs(by) >= MOVES;
+  if (!line.moved) return { by: 0, why: null };
+  const far = m => Math.abs(m.by - by);
+  return line.marks.filter(m => far(m) <= CATCH).sort((a, b) => far(a) - far(b))[0] ?? { by, why: null };
+}
 /** The islands that the drag made less than half as large as they can be used: then you want them out of the way. Never the chat. */
 export function squeezed({ before, after }, by) {
   const small = [

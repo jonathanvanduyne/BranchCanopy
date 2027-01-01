@@ -635,13 +635,6 @@ test("the island on the mouse goes along with every move, and the dotted place b
     near = (a, b, far) => a.every((n, i) => Math.abs(n - b[i]) < far),
     taken = middle(boxOf(o, "card-summary"));
   assert.ok(near(taken, middle(boxOf(o, "landing")), 1), "taken up, it doesn't jump");
-  let low = taken[1];
-  for (const y of [78, 90, 110, 140]) {
-    o.move(290, y);
-    const now = middle(boxOf(o, "card-summary"))[1];
-    assert.ok(now > low + 2, "pulled down by its top, it goes down, also at the very start");
-    low = now;
-  }
   let last = null;
   for (const at of [800, 900, 1000, 1100, 1200]) {
     o.move(at, 160);
@@ -658,6 +651,22 @@ test("the island on the mouse goes along with every move, and the dotted place b
   const want = boxOf(o, "landing");
   o.move(1100, 160, null);
   assert.deepEqual([boxOf(o, "card-summary"), boxOf(o, "landing")], [want, undefined], "and there it lands");
+});
+test("pulled down by its top, the island goes down, from the very start", () => {
+  for (const [id, x, y] of [
+    ["summary", 290, 70],
+    ["chat", 290, 400],
+    ["files", 1008, 70],
+  ]) {
+    const o = opened({ mode: "drag", id, grab: { x, y } });
+    let low = boxOf(o, `card-${id}`).top;
+    for (const by of [10, 20, 40, 70]) {
+      o.move(x, y + by);
+      const { top } = boxOf(o, `card-${id}`);
+      assert.ok(top > low + 0.5, `${id} ${by}`);
+      low = top;
+    }
+  }
 });
 test("in the view to arrange in, the line between two cards resizes them, in one step that can be undone", () => {
   const o = opened({ mode: "edit" }),
@@ -689,4 +698,73 @@ test("in the view to arrange in, the line between two cards resizes them, in one
   o.view.undo();
   o.view.undo();
   assert.equal(sizes(), before);
+});
+test("while a line is on the mouse the keys wait, and every way out of it leaves nothing behind", async () => {
+  const mouse = (x, pressed_button = "left") => ({ position: { x, y: 400 }, pressed_button, modifiers: {} }),
+    take = o => o.view.grasp("line-1-", { col: 1 }, mouse(500), o.clock);
+  const o = opened({ mode: "edit" }),
+    before = JSON.stringify(o.view.now);
+  // As Herdr says it: to whoever is drawn.
+  const says = (what, e) => {
+    state.mouse = [];
+    o.view.render(cx);
+    state.mouse.find(([name]) => name === `on_window_mouse_${what}`)[1](e, o.clock);
+    state.mouse = null;
+  };
+  take(o);
+  says("move", mouse(530));
+  says("move", mouse(500));
+  says("up", mouse(500));
+  assert.deepEqual([JSON.stringify(o.view.now), o.view.steps.length], [before, 0], "back where it was, there is nothing to undo");
+  o.view.picked = "summary";
+  take(o);
+  says("move", mouse(540));
+  for (const key of ["right", "delete", "3", "enter"]) o.key(key);
+  o.key("z", "ctrl-z");
+  assert.deepEqual([o.now(), o.view.landing], ["summary / chat | files", undefined]);
+  says("up", mouse(540));
+  assert.deepEqual([o.view.line, o.view.steps.length], [null, 1]);
+  click(o.view, "layout-save");
+  take(o);
+  says("move", mouse(560));
+  o.key("escape");
+  assert.ok(o.view.line === null && o.view.naming, "Escape is for the line, and not for the name");
+  take(o);
+  o.view.finish(o.clock);
+  assert.equal(o.view.line, null);
+  await o.wait();
+});
+test("a line is lit under the mouse, and not anymore when it went from under it", () => {
+  const o = opened({ mode: "edit" }),
+    blue = () => o.html().split(`border-radius:3px;background:${state.theme.accent}`).length - 1;
+  const rest = blue();
+  o.view.near = "line-0-1";
+  assert.equal(blue(), rest + 1);
+  o.key("3");
+  o.html();
+  o.view.undo();
+  assert.equal(blue(), rest);
+});
+test("what just moved, or came back, has a colored frame until it has landed", async () => {
+  const framed = o => ["files", "summary", "chat"].filter(id => o.view.render(cx).styleOf(`card-${id}`)?.["border-color"] === state.theme.accent);
+  const o = opened({ mode: "drag", id: "summary", grab: { x: 290, y: 70 } });
+  o.move(1100, 160);
+  o.move(1100, 160, null);
+  assert.deepEqual(framed(o), ["summary"]);
+  await o.wait();
+  const back = opened({ mode: "glide", n: 1, from: from("(summary) / chat | (files)"), to: from("summary / chat | files") });
+  assert.deepEqual(framed(back), ["files", "summary"]);
+});
+test("a layout from a larger window fits before it is shown, so that no line jumps when it is taken", () => {
+  const o = opened({ mode: "edit" }),
+    arr = from("summary / chat | files");
+  for (const c of arr.columns) c.size = { px: 1300 };
+  o.view.choose({ arr });
+  const f = o.view.frame(),
+    wide = () => boxOf(o, "card-files").width / f.scale,
+    was = wide();
+  assert.ok(was < 1000);
+  o.view.grasp("line-1-", { col: 1 }, { position: { x: 500, y: 400 } }, o.clock);
+  o.view.pull({ position: { x: 480, y: 400 }, pressed_button: "left" }, o.clock);
+  assert.ok(Math.abs(wide() - was) < 30);
 });

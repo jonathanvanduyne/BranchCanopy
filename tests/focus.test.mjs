@@ -163,6 +163,11 @@ test("close to the same size on both sides a dragged line stays there, and shows
     at = x => ({ position: { x, y: 0 }, pressed_button: "left" }),
     weights = () => state.ran.at(-1) && state.ran.slice(-2).map(([, { weight }]) => weight);
   seam.drag.start(at(0), on);
+  seam.drag.move(at(0), on);
+  seam.drag.move(at(2), on);
+  seam.drag.end(on);
+  assert.deepEqual([state.ran, undoable()], [[], false], "a click does nothing");
+  seam.drag.start(at(0), on);
   seam.drag.move(at(100), on);
   const thin = seam.render().html();
   assert.notEqual(...weights());
@@ -512,7 +517,7 @@ test("the handle opens once the mouse rests on it, and two quick drags are no do
   holds(self.grip, "summary", el);
   got.move({ position: { x: 90, y: 90 }, pressed_button: "left" }, cx);
   assert.equal(state.overlays[0].props.mode, "drag");
-  got.up({ position: { x: 700, y: 400 }, modifiers: { shift: true } });
+  got.up({ position: { x: 700, y: 400 }, modifiers: { shift: true } }, cx);
   const { when, ...where } = state.shared.get("canopy.released");
   assert.ok(when >= state.overlays[0].props.at, "the cards hear that you let go");
   assert.deepEqual(where, { x: 700, y: 400, shift: true }, "and where");
@@ -520,7 +525,7 @@ test("the handle opens once the mouse rests on it, and two quick drags are no do
   state.shared.delete("canopy.released");
   self.grip.dragged = 0;
   press(1);
-  got.up({ position: { x: 700, y: 400 } });
+  got.up({ position: { x: 700, y: 400 } }, cx);
   assert.deepEqual(
     [state.overlays[0]?.props.grab.x, state.overlays[0]?.props.hand.x, state.shared.get("canopy.released")?.x],
     [1, 700, 700],
@@ -528,7 +533,11 @@ test("the handle opens once the mouse rests on it, and two quick drags are no do
   );
   state.overlays = [];
   press(1);
-  got.up({ position: { x: 2, y: 2 } });
+  const lit = () => grip(self, "summary", theme()).html().includes(`height:4px;border-radius:2px;background:${theme().accent}`);
+  let drawn = 0;
+  assert.ok(lit(), "it is lit as long as you hold it");
+  got.up({ position: { x: 2, y: 2 } }, { ...cx, notify: () => drawn++ });
+  assert.deepEqual([lit(), drawn], [false, 1]);
   assert.deepEqual([state.overlays, self.grip.held], [[], null], "a click takes nothing along");
 });
 test("what a line says goes with it, also when it never hears that it was let go", async () => {

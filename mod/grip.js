@@ -42,7 +42,8 @@ export function holds(self, id, el, twice = true) {
         cx.notify();
       })
       // Let go before the cards are there, nobody else would hear of it.
-      .on_window_mouse_up("left", ({ position: at, modifiers }) => {
+      .on_window_mouse_up("left", ({ position: at, modifiers }, cx) => {
+        if (self.held?.id === id) cx.notify(); // the handle is lit as long as it is held
         if (self.held?.id === id && far(at)) take(at); // so quick that the mouse wasn't followed yet
         if (self.held?.id === id) self.held = null;
         if (since() < SOON) kept.released.set({ when: Date.now() + 1, x: at.x, y: at.y, shift: Boolean(modifiers?.shift) });

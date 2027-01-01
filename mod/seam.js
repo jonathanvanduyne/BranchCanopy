@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { layout, run } from "herdr";
-import { caughtBy, cornerOf, dragged, lineAt, marksOf, nameOf, squeezed } from "./arrange.js";
+import { caughtBy, cornerOf, dragged, lineAt, nameOf, squeezed } from "./arrange.js";
 import { INK } from "./colors.js";
 import { icon, press } from "./data.js";
 import { arrangement, putAway, room, settled, step, turn, zoom } from "./islands.js";
@@ -12,8 +12,17 @@ import { kept } from "./kept.js";
 import { HEIGHT, ICON, ROUND } from "./sizes.js";
 import { theme } from "./theme.js";
 
-export const LINE = 2,
+const LINE = 2,
   CAUGHT = 4; // while it stays at a size that it likes: see `marksOf`
+/** The line itself, for the middle of a flex box. */
+export function rule(tall, lit, caught, t) {
+  const el = div()
+      .flex_none()
+      .rounded(ROUND.hair)
+      .bg(lit ? t.accent : INK.clear),
+    thick = caught ? CAUGHT : LINE;
+  return tall ? el.h_full().w(thick) : el.w_full().h(thick);
+}
 const WIDE = 10; // the line, and the gap that it is in the middle of. The icon is as wide as the gap: a pixel more or less would put it beside the middle
 /** The drag of a line, or of two from a corner. `lines`: which ones, as arrange.js names them. The mouse is followed all over the window until its button is up. */
 export class Drag {
@@ -34,15 +43,9 @@ export class Drag {
     this.name = nameOf(layout());
     this.zoom = zoom();
     this.at = e.position;
-    this.last = "";
     if (kept.leaving.get()) kept.leaving.set(null);
-    this.from = r
-      ? this.lines.flatMap(line => {
-          const from = lineAt(now, line, r.w, r.h);
-          return from ? [{ from, down: line.row !== undefined, marks: marksOf(now, line, from, r.w, r.h) }] : [];
-        })
-      : null;
-    this.first = JSON.stringify((this.from ?? []).flatMap(line => dragged(line.from, 0)));
+    this.from = r ? this.lines.flatMap(line => lineAt(now, line, r.w, r.h) ?? []) : null;
+    this.first = this.last = JSON.stringify((this.from ?? []).flatMap(line => dragged(line, 0)));
     cx.notify();
   }
   move(e, cx) {
@@ -51,15 +54,15 @@ export class Drag {
     if (e.pressed_button !== "left" || nameOf(layout()) !== this.name) {
       return this.end(cx);
     }
-    const by = ({ down }) => (down ? e.position.y - this.at.y : e.position.x - this.at.x) / this.zoom,
-      away = this.from.map(line => squeezed(line.from, by(line))).find(Boolean) ?? null;
+    const by = ({ row }) => (row === undefined ? e.position.x - this.at.x : e.position.y - this.at.y) / this.zoom,
+      away = this.from.map(line => squeezed(line, by(line))).find(Boolean) ?? null;
     if (String(away) !== String(this.away)) {
       this.away = away;
       kept.leaving.set(away && { in: this.name, ids: away }); // the island says it itself: see grip.js
     }
-    const to = this.from.map(line => caughtBy(line.marks, by(line))),
+    const to = this.from.map(line => caughtBy(line, by(line))),
       caught = to.some(one => one.why),
-      sizes = this.from.flatMap((line, i) => dragged(line.from, to[i].by)),
+      sizes = this.from.flatMap((line, i) => dragged(line, to[i].by)),
       now = JSON.stringify(sizes);
     if (caught !== this.caught) {
       this.caught = caught;
@@ -79,7 +82,7 @@ export class Drag {
     if (nameOf(layout()) !== this.name) return cx.notify();
     if (away)
       putAway(away, before); // with the sizes from before you began, so that it can be used when it comes back
-    else if (this.last && this.last !== this.first) step(before);
+    else if (this.last !== this.first) step(before);
     cx.notify();
   }
   /** Makes an element what is dragged. */
@@ -103,35 +106,20 @@ export class Seam {
       side = this.side,
       tall = side === "columns",
       { on, caught } = this.drag,
-      lit = on || this.over,
-      thick = caught ? CAUGHT : LINE;
-    const root = div()
+      root = h_flex()
         .id(`seam-${side}`)
         .relative()
         .size_full()
+        .items_center()
+        .justify_center()
         .on_hover((over, cx) => {
           this.over = over;
           cx.notify();
-        }),
-      line = div()
-        .absolute()
-        .bg(lit ? t.accent : INK.clear);
+        });
     const shown = this.over || this.near; // the button only shows while the mouse is on the line
     return this.drag
       .hold(tall ? root.cursor_col_resize() : root.cursor_row_resize())
-      .child(
-        tall
-          ? line
-              .top(0)
-              .bottom(0)
-              .left((WIDE - thick) / 2)
-              .w(thick)
-          : line
-              .left(0)
-              .right(0)
-              .top((WIDE - thick) / 2)
-              .h(thick),
-      )
+      .child(rule(tall, on || this.over, caught, t))
       .child(
         h_flex()
           .absolute()

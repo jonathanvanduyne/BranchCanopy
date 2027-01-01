@@ -110,6 +110,8 @@ export const failed = n => kept.going.get()?.n === n && Boolean(kept.going.get()
 
 /** Pixels of the screen in one of the window's own. */
 export const zoom = () => settings().zoom || 1;
+/** Where the mouse is, in this window's own pixels. */
+export const mouseAt = ({ x, y }) => ({ x: x / zoom(), y: y / zoom() });
 /** How much room the islands have together in this arrangement: { x, w, h }, or null before the window was measured. The bar takes some of it. */
 export function room(arr) {
   const wide = (kept.wide.get() ?? 0) / zoom(),
@@ -289,8 +291,7 @@ export function turn(line) {
 export function startDrag(id, grab, to = grab) {
   const now = arrangement();
   if (!now || busy() || !room(now)) return;
-  const own = at => ({ x: at.x / zoom(), y: at.y / zoom() });
-  overlay({ mode: "drag", id, at: Date.now(), grab: own(grab), hand: own(to) });
+  overlay({ mode: "drag", id, at: Date.now(), grab: mouseAt(grab), hand: mouseAt(to) });
 }
 /** The view to arrange all of them in. */
 export function openArranger() {

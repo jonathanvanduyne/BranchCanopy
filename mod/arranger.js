@@ -19,9 +19,10 @@ import {
   alike,
   barOf,
   caughtBy,
+  dragged,
+  fitted,
   hiding,
   lineAt,
-  marksOf,
   nearest,
   nudged,
   placesFor,
@@ -33,7 +34,7 @@ import {
   whereIs,
 } from "./arrange.js";
 import { button, closeX, iconButton } from "./button.js";
-import { INK, TINT } from "./colors.js";
+import { TINT } from "./colors.js";
 import { Copy } from "./copies.js";
 import { frameColor, icon, moves, press, report } from "./data.js";
 import { field } from "./field.js";
@@ -62,12 +63,12 @@ import {
   want,
   withIsland,
   withoutIsland,
-  zoom,
+  mouseAt,
 } from "./islands.js";
 import { kept } from "./kept.js";
 import { aloud, atRest, before, behind, holdKeys, reach, writeOn } from "./keys.js";
 import { legible } from "./palette.js";
-import { CAUGHT, LINE } from "./seam.js";
+import { rule } from "./seam.js";
 import { HEIGHT, ICON, ROUND, SPACE, TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
 
@@ -84,7 +85,7 @@ const LIFT = 0.88, // how large the one on the mouse is, of its place
 const ENDING = ".canopy-layout.json";
 
 /** Between `from` and `to`. Beyond them it only goes a little further: an edge gives way, and isn't a wall. */
-const within = (at, from, to) => (at < from ? from - (from - at) / 5 : at > to ? to + (at - to) / 5 : at);
+const gives = (at, from, to) => (at < from ? from - (from - at) / 5 : at > to ? to + (at - to) / 5 : at);
 /** Where a point of the window is among the islands, in the frame `f`. */
 const inFrame = (f, x, y) => ({ x: (x - f.left) / f.scale, y: (y - f.top) / f.scale });
 
@@ -103,7 +104,7 @@ export class Arranger {
     this.seen = false;
     this.held = null;
     this.line = null; // the line between two cards that is on the mouse
-    this.marked = null; // what just moved: it has a colored frame until it has arrived
+    this.marked = []; // what just moved: it has a colored frame until it has arrived
     // Who had the keyboard gets it back: a field on an island, or the chat.
     this.field = p.field ?? null;
     if (this.mode !== "glide") writeOn(null); // who just asked for it has to wait
@@ -129,7 +130,7 @@ export class Arranger {
     cx.timer.after(16, cx => {
       this.seen = true;
       if (this.mode === "glide") {
-        this.marked = Object.keys(ISLANDS).find(id => visible(p.to, id) && !visible(this.now, id)) ?? null;
+        this.marked = Object.keys(ISLANDS).filter(id => visible(p.to, id) && !visible(this.now, id));
         this.land({ n: p.n, arr: p.to }, cx);
       } else if (this.mode === "edit") {
         this.spread = true;
@@ -153,7 +154,7 @@ export class Arranger {
   land({ n = null, arr }, cx) {
     const began = Date.now();
     this.landing = true;
-    this.held = null;
+    this.held = this.line = null;
     this.spread = false;
     this.naming?.release();
     this.naming = null;
@@ -241,7 +242,7 @@ export class Arranger {
   move(e, cx) {
     if (!this.held || this.landing) return;
     if (e.pressed_button !== "left") return this.letGo(cx);
-    Object.assign(this.held, { x: e.position.x / zoom(), y: e.position.y / zoom() });
+    Object.assign(this.held, mouseAt(e.position));
     this.shift = Boolean(e.modifiers?.shift);
     this.aim();
     cx.notify();
@@ -250,7 +251,7 @@ export class Arranger {
   takes(id, e, cx) {
     cx.stop_propagation();
     this.handle.focus();
-    this.press = { id, x: e.position.x / zoom(), y: e.position.y / zoom() };
+    this.press = { id, ...mouseAt(e.position) };
     cx.notify();
   }
   /** Was the button let go before the cards were there? The handle heard it then, and where that was. */
@@ -264,7 +265,7 @@ export class Arranger {
     if (!this.held) return;
     const up = this.released() ?? here;
     if (up) {
-      Object.assign(this.held, { x: up.x / zoom(), y: up.y / zoom() });
+      Object.assign(this.held, mouseAt(up));
       this.shift = up.shift;
       this.aim();
     }
@@ -276,7 +277,7 @@ export class Arranger {
       { base } = this,
       at = whereIs(base, id);
     this.held = null;
-    if (this.mode === "drag") this.marked = id;
+    if (this.mode === "drag") this.marked = [id];
     if (this.off) this.now = at && !at.p.hidden ? withoutIsland(base, id) : base; // so that it knows its place
     if (this.mode === "drag") {
       if (at?.p.hidden && !this.off) want(id);
@@ -306,19 +307,22 @@ export class Arranger {
   key(e, cx) {
     const f = this.frame(),
       { key } = e;
-    if (this.naming) {
+    if (this.line) {
+      // It is on the mouse: the other keys wait.
+      if (key === "escape") {
+        this.now = this.line.base;
+        this.line = null;
+      }
+    } else if (this.naming && !this.held) {
       if (key === "escape") this.unname();
       else if (key === "enter") this.keepName();
       else return;
-    } else if (key === "escape" && this.line) {
-      this.now = this.line.base;
-      this.line = null;
     } else if (key === "escape" && this.held && this.spread) {
       this.now = this.base;
       this.held = this.press = null;
       this.off = false;
     } else if (key === "escape") this.cancel(cx);
-    else if (this.mode !== "edit" || this.held || this.line) return;
+    else if (this.mode !== "edit" || this.held) return;
     else if (/^(?:cmd|ctrl)-z$/.test(e.keystroke ?? "")) this.undo();
     else if (!atRest(this.handle))
       return; // the key is for the button that the keyboard is on
@@ -331,7 +335,9 @@ export class Arranger {
     cx.stop_propagation();
   }
   choose(one) {
-    this.change(possible(one.arr));
+    const arr = possible(one.arr),
+      f = this.frame();
+    this.change(arr && fitted(arr, f.w, f.h)); // it may have been made in a larger window
     this.picked = null;
     chose(one.name ?? null);
   }
@@ -410,7 +416,7 @@ export class Arranger {
       .overflow_hidden()
       .rounded(ROUND.card)
       .border_2()
-      .border_color(held || on || (this.landing && this.marked === id) ? t.accent : frameColor(t))
+      .border_color(held || on || this.marked.includes(id) ? t.accent : frameColor(t))
       .bg(t.background)
       .opacity(gone || back ? 0 : 1)
       .when(held, el => el.shadow_lg())
@@ -498,7 +504,7 @@ export class Arranger {
         h = whole.h * LIFT;
       const along = (mouse, start, size, own, first, room) => {
         const at = start + (size - own) / 2 + leans(mouse - start - size / 2);
-        return within(at, first, first + room - own);
+        return gives(at, first, first + room - own);
       };
       return [
         id,
@@ -508,16 +514,16 @@ export class Arranger {
           w,
           h,
         },
-        { held, whole },
+        { held },
       ];
     });
-    const place = out.find(([, , how]) => how.whole)?.[2].whole;
+    const place = rects.find(r => r.p.islands.includes(this.held?.id));
     const draw = which => out.filter(([, , how]) => which(how)).map(([id, r, how]) => this.card(id, r, how, t));
     return [
       ...draw(how => how.back || how.gone),
       ...draw(how => !how.back && !how.gone && !how.held),
       ...shared.map(r => this.names(r, { x: f.left + r.x * f.scale, y: f.top + r.y * f.scale }, t)),
-      ...(place ? [this.place(place, t)] : []),
+      ...(place ? [this.place(at(place), t)] : []),
       ...draw(how => how.held),
     ];
   }
@@ -541,15 +547,14 @@ export class Arranger {
   lines(f, t) {
     const rects = rectsOf(this.now, f.w, f.h),
       wide = GAP * f.scale,
-      on = this.line;
-    return rects.flatMap((r, i) => {
-      const before = rects[i - 1],
-        below = before?.col === r.col,
-        at = below ? { col: r.col, row: r.row } : { col: r.col },
-        name = `line-${at.col}-${at.row ?? ""}`,
-        lit = on?.name === name,
-        thick = lit && on.why ? CAUGHT : LINE;
-      if (!before || (!below && rects.some(o => o.col === r.col && o.row < r.row))) return [];
+      on = this.line,
+      all = rects.slice(1).map((r, i) => {
+        const below = rects[i].col === r.col;
+        return { r, below, at: below ? { col: r.col, row: r.row } : { col: r.col }, name: `line-${r.col}-${below ? r.row : ""}` };
+      });
+    if (!all.some(line => line.name === this.near)) this.near = null; // it went from under the mouse
+    return all.map(({ r, below, at, name }) => {
+      const held = on?.name === name;
       const hit = h_flex()
         .id(name)
         .absolute()
@@ -564,11 +569,8 @@ export class Arranger {
           cx.notify();
         })
         .on_mouse_down("left", (e, cx) => this.grasp(name, at, e, cx));
-      const line = div()
-        .flex_none()
-        .rounded(ROUND.hair)
-        .bg(lit || (!on && this.near === name) ? t.accent : INK.clear);
-      return [this.glides(below ? hit.cursor_row_resize() : hit.cursor_col_resize()).child(below ? line.w_full().h(thick) : line.h_full().w(thick))];
+      const lit = held || (!on && this.near === name);
+      return this.glides(below ? hit.cursor_row_resize() : hit.cursor_col_resize()).child(rule(!below, lit, held && on.why, t));
     });
   }
   /** The mouse goes down on a line between two cards. */
@@ -581,24 +583,24 @@ export class Arranger {
     if (!from) return;
     this.line = {
       name,
-      at,
       from,
       base: this.now,
-      marks: marksOf(this.now, at, from, f.w, f.h),
+      by: 0,
       scale: f.scale,
-      x: e.position.x / zoom(),
-      y: e.position.y / zoom(),
+      ...mouseAt(e.position),
     };
     cx.notify();
   }
   /** That line goes where the mouse is. */
   pull(e, cx) {
-    const { at, from, base, marks, scale, x, y } = this.line;
+    const { from, base, scale, x, y } = this.line;
     if (e.pressed_button !== "left") return this.release(cx);
-    const way = at.row === undefined ? e.position.x / zoom() - x : e.position.y / zoom() - y,
-      { by, why } = caughtBy(marks, way / scale);
-    this.line.why = why;
-    this.now = resized(base, at, from, by);
+    const to = mouseAt(e.position),
+      { by, why } = caughtBy(from, (from.row === undefined ? to.x - x : to.y - y) / scale);
+    if (by === this.line.by) return;
+    Object.assign(this.line, { by, why });
+    const sizes = by => JSON.stringify(dragged(from, by));
+    this.now = sizes(by) === sizes(0) ? base : resized(base, from, by);
     cx.notify();
   }
   release(cx) {
@@ -909,8 +911,9 @@ export class Arranger {
       })
       .on_window_mouse_move((e, cx) => {
         if (this.press && e.pressed_button === "left" && !this.held) {
-          const { id, x, y } = this.press;
-          if (Math.hypot(e.position.x / zoom() - x, e.position.y / zoom() - y) > 5) this.lift(id, x, y);
+          const { id, x, y } = this.press,
+            to = mouseAt(e.position);
+          if (Math.hypot(to.x - x, to.y - y) > 5) this.lift(id, x, y);
         }
         if (this.line) this.pull(e, cx);
         else this.move(e, cx);
