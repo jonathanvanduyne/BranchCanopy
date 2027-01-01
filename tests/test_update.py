@@ -37,8 +37,8 @@ NOTES = """# What is new
 class Notes(unittest.TestCase):
     def test_the_notes_as_the_window_gets_them(self):
         self.assertEqual(update.notes(NOTES), [
-            {"date": "2 January", "items": [{"kind": "New", "title": "Penguins.", "text": "They wave."}, {"kind": "Fixed", "title": "An emoji in a name opens", "text": ""}]},
-            {"date": "1 January", "items": [{"kind": "Better", "title": "Faster", "text": ""}]}])
+            {"date": "2 January", "items": [{"kind": "New", "title": "Penguins.", "text": "They wave.", "named": True, "line": 5}, {"kind": "Fixed", "title": "An emoji in a name opens", "text": "", "named": False, "line": 7}]},
+            {"date": "1 January", "items": [{"kind": "Better", "title": "Faster", "text": "", "named": False, "line": 14}]}])
         self.assertEqual([i["title"] for i in update.news(NOTES, NOTES.replace("- Faster", ""))], ["Faster"])
         self.assertEqual((update.notes(""), update.notes(None), update.notes("- x\n### New\n- y"), update.news("", NOTES)), ([], [], [], []))
 
@@ -86,14 +86,15 @@ class Updating(unittest.TestCase):
     def has(self, name):
         return (self.app / "mods" / "canopy" / name).read_text(encoding="utf-8")
 
-    def test_from_what_is_new_to_having_it_and_back(self):
+    def test_from_what_is_new_to_having_it_and_back_along_the_timeline(self):
         got = update.state()
-        self.assertEqual((got["now"]["branch"], got["now"]["changed"], got["newer"], got["before"], got["fresh"], got["branches"]), ("main", False, False, None, [], []))
+        self.assertEqual((got["now"]["branch"], got["now"]["changed"], got["newer"], got["fresh"], got["tries"]), ("main", False, False, [], []))
+        self.assertEqual(self.stops(got), [("One", True, False)], "before GitHub was asked, only what is here is known")
         self.assertFalse(update.state("ask")["newer"])
         self.commit("Second", {"CHANGELOG.md": "## 2 January\n### New\n- Two\n## 1 January\n### New\n- One\n", "mod/new-part.js": "// two\n"})
         self.assertFalse(update.state("quiet")["newer"], "it asked just now")
         got = update.state("ask")
-        self.assertEqual((got["newer"], [i["title"] for i in got["news"]], [i["title"] for d in got["notes"] for i in d["items"]]), (True, ["Two"], ["One"]))
+        self.assertEqual((got["newer"], [i["title"] for i in got["news"]], self.stops(got)), (True, ["Two"], [("Two", False, True), ("One", True, True)]))
 
         update.run("main")
         got = update.state()
@@ -103,24 +104,57 @@ class Updating(unittest.TestCase):
             update.main()
         self.assertEqual(update.state()["fresh"], [], "it shows once")
 
-        update.run("before")
+        update.run("main", got["stops"][1]["sha"])
         got = update.state()
-        self.assertEqual((got["going"]["state"], got["newer"], got["fresh"]), ("done", True, []))
+        self.assertEqual((got["going"]["state"], got["newer"], got["fresh"], self.stops(got)), ("done", True, [], [("Two", False, True), ("One", True, True)]))
         self.assertFalse((self.app / "mods" / "canopy" / "new-part.js").exists())
-        update.run("before")  # and forward again
+        update.run("main")  # and forward again
         self.assertEqual(self.has("new-part.js"), "// two\n")
+
+    def stops(self, got):
+        return [(s["title"], s["had"], s["can"]) for s in got["stops"]]
+
+    def test_the_timeline_knows_what_came_at_once_and_from_where(self):
+        self.commit("Two (#12)", {"CHANGELOG.md": "## 2 January\n### New\n- **Moon.** It is grey. It is far.\n- **Sun.**\n### Fixed\n- A star. It blinked.\n## 1 January\n### Better\n- Late\n### New\n- One\n"})
+        two = self.git("rev-parse", "HEAD")
+        with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": f"{int(time.time()) + 60} +0000"}):
+            self.commit("Three", {"CHANGELOG.md": "## 2 January\n### New\n- **Moon.** It is grey. It is far.\n- **Sun.**\n### Fixed\n- A comet. It was late\n- A star. It blinked.\n## 1 January\n### Better\n- Late\n### New\n- One\n"})
+        stops = update.state("ask")["stops"]
+        self.assertEqual([(s["day"], s["pr"], s["title"], s["text"], [m["title"] for m in s["more"]]) for s in stops], [
+            ("2 January", None, "A comet", "It was late", []),
+            ("2 January", 12, "Moon", "It is grey. It is far.", ["A star. It blinked."]),
+            ("2 January", None, "Sun", "", []),
+            ("1 January", None, "Late", "", []),
+            ("1 January", None, "One", "", [])])
+        self.assertEqual([s["sha"] == two for s in stops], [False, True, False, False, False], "one commit is one version to go to")
+        self.assertEqual([s["can"] for s in stops], [True, True, False, False, True])
+
+    def test_no_way_back_to_one_that_cannot_update_itself(self):
+        code = (self.src / "mod" / "update.py").read_text(encoding="utf-8")
+        self.commit("Without", {"CHANGELOG.md": "## 1 January\n### New\n- Two\n- One\n", "mod/update.py": None})
+        self.commit("With", {"mod/update.py": code})
+        self.assertEqual(self.stops(update.state("ask")), [("Two", False, False), ("One", True, True)])
 
     def test_a_branch_to_try_out(self):
         self.git("checkout", "-q", "-b", "feat/moon")
-        self.commit("As grey as the moon", {"mod/moon.js": "// moon\n"})
+        self.commit("As grey as the moon", {"mod/moon.js": "// moon\n", "CHANGELOG.md": "## 2 January\n### Fixed\n- A star\n### New\n- **Moon.** It is grey.\n## 1 January\n### New\n- One\n"})
+        self.git("update-ref", "refs/pull/7/head", "HEAD")
+        self.git("checkout", "-q", "-b", "quiet", "main")
+        self.commit("Nothing to see", {"mod/quiet.js": "// shh\n"})
         self.git("checkout", "-q", "main")
-        self.assertEqual([(b["name"], b["about"]) for b in update.state("ask")["branches"]], [("feat/moon", "As grey as the moon")])
+        got = update.state("ask")["tries"]
+        self.assertEqual([(b["branch"], b["pr"], b["title"], b["text"], [m["title"] for m in b["more"]], b["can"]) for b in got], [("feat/moon", 7, "Moon", "It is grey.", ["A star"], True)], "one that says nothing new isn't on the timeline")
         update.run("feat/moon")
         self.assertEqual((update.state()["now"]["branch"], self.has("moon.js")), ("feat/moon", "// moon\n"))
         self.git("checkout", "-q", "feat/moon")
         self.commit("Greyer", {"mod/moon.js": "// greyer\n"})
         self.assertTrue(update.state("ask")["newer"], "the branch that you try got newer")
-        update.run("main")
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "--squash", "feat/moon")
+        self.git("commit", "-qm", "Moon (#7)")
+        got = update.state("ask")
+        self.assertEqual((got["tries"], got["stops"][0]["pr"]), ([], 7), "once it is merged, it is on the line itself")
+        update.run("main", got["stops"][-1]["sha"])
         self.assertEqual((update.state()["now"]["branch"], (self.app / "mods" / "canopy" / "moon.js").exists()), ("main", False))
 
     def test_what_goes_wrong_leaves_your_version(self):
@@ -130,7 +164,7 @@ class Updating(unittest.TestCase):
         self.git("checkout", "-q", "main")
         self.git("checkout", "-q", "-b", "bad")
         self.commit("Bad", {"install.py": "raise SystemExit('no such luck')\n", "mod/main.js": "bad"})
-        for to, words in {"old": "no way back", "bad": "no such luck", "gone": "gone", "before": "no version before"}.items():
+        for to, words in {"old": "no way back", "bad": "no such luck", "gone": "gone"}.items():
             update.run(to)
             got = update.state()["going"]
             self.assertEqual((got["state"], words in got["error"]), ("failed", True), got)
@@ -140,14 +174,12 @@ class Updating(unittest.TestCase):
             update.run("main")
             self.assertEqual(update.state()["going"]["state"], "failed")
 
-    def test_going_back_that_fails_halfway_leaves_your_version_too(self):
-        self.commit("Second", {"mod/new-part.js": "// two\n"})
+    def test_one_that_fails_halfway_leaves_your_version_too(self):
+        was = self.has("main.js")
+        self.commit("Half", {"install.py": f"from pathlib import Path\nPath({str(self.app / 'mods' / 'canopy' / 'main.js')!r}).write_text('half')\nraise SystemExit('disk full')\n"})
         update.run("main")
-        half = self.app / "canopy-data" / "update" / "before" / "install.py"
-        half.write_text(f"from pathlib import Path\nPath({str(self.app / 'mods' / 'canopy' / 'main.js')!r}).write_text('half')\nraise SystemExit('disk full')\n", encoding="utf-8")
-        update.run("before")
         self.assertIn("disk full", update.state()["going"]["error"])
-        self.assertEqual((self.has("main.js"), self.has("new-part.js")), ((self.src / "mod" / "main.js").read_text(encoding="utf-8"), "// two\n"))
+        self.assertEqual(self.has("main.js"), was)
 
     def test_what_you_saw_is_what_you_get(self):
         self.commit("Seen", {"mod/new-part.js": "// seen\n"})
@@ -196,12 +228,12 @@ class Updating(unittest.TestCase):
     def test_one_at_a_time_and_one_that_was_cut_off_says_so(self):
         lock = update.system.hold(update.at("lock"))
         update.save(update.at("going.json"), {"to": "main", "state": "running", "at": time.time() - 60})
-        update.run("before")
+        update.run("main")
         self.assertEqual(update.going()["state"], "running")
         os.close(lock)
         self.assertEqual(update.going()["state"], "failed")
 
-    def test_changes_of_your_own_are_kept_to_go_back_to(self):
+    def test_changes_of_your_own_are_kept(self):
         (self.src / "mod" / "mine.js").write_text("// mine\n")
         self.by_hand()
         self.assertTrue(update.state()["now"]["changed"])
@@ -209,7 +241,7 @@ class Updating(unittest.TestCase):
         self.commit("Next", {"mod/next.js": "// next\n"})
         update.run("main")
         self.assertFalse((self.app / "mods" / "canopy" / "mine.js").exists())
-        update.run("before")
+        subprocess.run([sys.executable, update.at("before", "install.py"), "--no-switch"], check=True, capture_output=True, env={**os.environ, "HERDR_APP_HOME": str(self.app)})
         self.assertEqual(self.has("mine.js"), "// mine\n")
 
     def test_in_the_background_while_its_own_files_change(self):

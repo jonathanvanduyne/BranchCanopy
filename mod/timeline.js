@@ -1,364 +1,40 @@
-// The timeline on the settings' page About: what isn't in main yet, what is newer than yours, where your window is, and everything that came before. update.py
-// reads the stops from the release notes and from git: see `drawn` there.
-import { div } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
-import { button } from "./button.js";
-import { chip } from "./chip.js";
-import { TINT } from "./colors.js";
-import { ago, busy, icon, moves, openUrl, press } from "./data.js";
-import { logo } from "./logo.js";
-import { legible } from "./palette.js";
-import { HEIGHT, ICON, ROUND, SPACE, TEXT } from "./sizes.js";
-import { change, leftFrom, trying, updating } from "./updates.js";
-import { many } from "./words.js";
+// The steps of a job as a timeline: what is done, what it does now, and what is still to come. Without imports, so that Node can test it.
 
-const HOME = "https://github.com/jonathanvanduyne/BranchCanopy";
-export const COLORS = { New: t => t.accent, Better: t => t.positive, Fixed: t => t.warning };
-const RAIL = 46, // what the line has for itself, left of the cards
-  MIDDLE = 19, // of the line in it
-  LEAF = 17,
-  TOP = 20, // where a stop's leaf is
-  ME = 38, // the mark of your window
-  STEP = 74, // about one stop: as far as your window glides for each one that it passes
-  FAR = 3,
-  GLIDE = 900;
-
-/** All stops in the order in which they show, each with a name for the page: [{ id, … }]. */
-const stopsOf = v => [...v.tries.map(s => ({ ...s, id: `try-${s.branch}` })), ...v.stops.map(s => ({ ...s, id: `had-${s.key}` }))];
-/** The stop where your window is: the branch that you try out, or the newest thing that yours has. */
-export function hereOf(v) {
-  const branch = trying(),
-    all = stopsOf(v);
-  if (branch)
-    return (
-      all.find(s => s.branch === branch) ?? {
-        id: `own-${branch}`,
-        title: branch,
-        text: "A version of your own, from a folder on this computer.",
-        more: [],
-        own: true,
-      }
-    );
-  return all.find(s => s.had) ?? null;
-}
-/** How many stops your window just passed, for it to glide the last ones: below zero when it comes from further up. It is asked at every drawing. */
-function glides(dialog, here, all, cx) {
-  const from = (dialog.hereWas ??= leftFrom() ?? here?.id);
-  if (!here || from === here.id) return dialog.glide ?? 0;
-  dialog.hereWas = here.id;
-  const at = id => all.findIndex(s => s.id === id);
-  if (!moves() || at(from) < 0) return 0;
-  dialog.down = at(from) < at(here.id);
-  dialog.glide = Math.max(-FAR, Math.min(FAR, at(from) - at(here.id)));
-  cx?.timer.after(60, cx => {
-    dialog.glide = 0;
-    cx.notify();
-  });
-  return dialog.glide;
-}
-
-const LINES = {
-  ahead: (el, t) => el.w(3).bg(t.accent),
-  past: (el, t) => el.w(3).bg(t.outline),
-  open: (el, t) => el.w(0).border_l(2).border_dashed().border_color(t.dim),
+const ABOUT = {
+  "Getting the latest": "Asking the remote for the newest commits",
+  "Checking out the files": "They get a folder of their own",
+  "Pushing the branch": "So that it is on the remote from the start",
+  "Opening a terminal": "The AI tool waits until you start it",
+  "Loading the files": "Almost there",
+  "Checking it once more": "Nothing may have changed since you looked",
+  "Stopping its app": "And what it started",
+  "Closing its chats and terminals": "Their programs end first",
+  "Cleaning up its data": "With the project's own command",
+  "Deleting the folder": "The last step",
+  "Taking it back": "The folder, the branch, and what was pushed of it",
 };
-/** A piece of the line, from `top` down to `bottom`. */
-const piece = (kind, top, bottom, t) =>
-  LINES[kind](
-    div()
-      .absolute()
-      .left(MIDDLE - 1)
-      .top(top),
-    t,
-  ).map(el => (bottom === null ? el.bottom(0) : el.h(bottom - top)));
-/** A name on the line: a day, or what isn't merged yet. */
-const section = (words, more, line, t) =>
-  h_flex()
-    .relative()
-    .flex_none()
-    .h(HEIGHT.control)
-    .pl(RAIL)
-    .pt(SPACE.tight)
-    .gap(SPACE.normal)
-    .items_center()
-    .text_size(TEXT.small)
-    .children(line ? [piece(line, 0, null, t)] : [])
-    .child(div().font_semibold().text_color(t.muted).child(words))
-    .children(more ? [div().text_color(t.dim).child(more)] : []);
-
-/** One small thing that came along. */
-const small = (i, t) =>
-  h_flex()
-    .gap(SPACE.normal)
-    .items_start()
-    .child(
-      h_flex()
-        .flex_none()
-        .w(46)
-        .child(chip(i.kind, COLORS[i.kind](t), t)),
-    )
-    .child(div().flex_1().min_w(0).text_size(TEXT.body).line_height("18px").text_color(t.muted).child([i.title, i.text].filter(Boolean).join(" ")));
-const first = text => text.split(/(?<=[.!?])\s+/)[0];
-
-/** One stop. `state`: "open" isn't merged, "ahead" is newer than yours, "here" is yours, "past" is older. */
-function stop(dialog, s, i, { state, above, below, glide }, v, t) {
-  const open = dialog.picked === s.id,
-    sure = open && dialog.sure,
-    here = state === "here",
-    color = s.kind ? COLORS[s.kind](t) : t.dim,
-    short = first(s.text),
-    more = s.more.length + (short === s.text ? 0 : 1),
-    other = s.kind && s.kind !== "New", // most of them are: the leaf says that
-    facts = other || s.pr || more || (state === "open" && s.at),
-    // Going there: not while another one is on its way, and never to one that has no way back.
-    goes = !here && s.can && !updating() && (state === "open" || state === "past"),
-    pick = (on, really) => (_e, cx) => {
-      dialog.picked = on ? s.id : null;
-      dialog.sure = on && really;
-      cx.notify();
-    };
-  const card = press(
-    v_flex()
-      .id(`stop-${i}`)
-      .px(SPACE.wide)
-      .py(SPACE.normal)
-      .gap(SPACE.hair)
-      .rounded(ROUND.card)
-      .border_1()
-      .border_color(here ? t.accent + TINT.line : open ? t.outline : t.popover)
-      .bg(here ? t.accent + TINT.wash : open ? t.hover : t.popover)
-      .hover(el => el.bg(here ? t.accent + TINT.soft : t.hover)),
-    pick(!open, false),
-  )
-    .child(
-      h_flex()
-        .gap(SPACE.roomy)
-        .items_start()
-        .child(
-          v_flex()
-            .flex_1()
-            .min_w(0)
-            .gap(SPACE.hair)
-            .child(
-              div()
-                .text_size(TEXT.title)
-                .font_semibold()
-                .text_color(state === "past" ? t.muted : t.foreground)
-                .child(s.title),
-            )
-            .children(
-              s.text
-                ? [
-                    div()
-                      .text_size(TEXT.body)
-                      .line_height("18px")
-                      .text_color(state === "past" ? t.dim : t.muted)
-                      .child(open ? s.text : short),
-                  ]
-                : [],
-            ),
-        )
-        .children(
-          here
-            ? [
-                h_flex()
-                  .flex_none()
-                  .h(HEIGHT.small)
-                  .items_center()
-                  .text_size(TEXT.body)
-                  .font_semibold()
-                  .text_color(legible(t.accent, t))
-                  .child("Your window is here"),
-              ]
-            : goes
-              ? [
-                  button(`stop-go-${i}`, sure ? "Not now" : state === "open" ? "Try it" : "Go back here", "quiet", t, pick(!sure, !sure), {
-                    size: "compact",
-                    on: !busy(),
-                    tip: busy() ? "Wait until the worktree is done" : undefined,
-                  }),
-                ]
-              : [],
-        ),
-    )
-    .children(
-      !facts
-        ? []
-        : [
-            h_flex()
-              .h(HEIGHT.small)
-              .gap(SPACE.normal)
-              .items_center()
-              .text_size(TEXT.small)
-              .text_color(t.dim)
-              .children(other ? [chip(s.kind, color, t)] : [])
-              .children(
-                s.pr
-                  ? [
-                      press(
-                        div()
-                          .id(`stop-pr-${i}`)
-                          .hover(el => el.underline().text_color(t.foreground))
-                          .tooltip("Open the pull request on GitHub"),
-                        (_e, cx) => openUrl(cx, `${HOME}/pull/${s.pr}`),
-                      ).child(`#${s.pr}`),
-                    ]
-                  : [],
-              )
-              .children(state === "open" && s.at ? [ago(s.at * 1000) === "now" ? "just now" : `${ago(s.at * 1000)} ago`] : [])
-              .children(
-                more
-                  ? [
-                      h_flex()
-                        .gap(SPACE.tight)
-                        .items_center()
-                        .child(open ? "Less" : s.more.length ? `+ ${many(s.more.length, "small thing")}` : "More")
-                        .child(icon(open ? "chevron-down" : "chevron-right", ICON.mini, t.dim)),
-                    ]
-                  : [],
-              ),
-          ],
-    )
-    .children(
-      open && s.more.length
-        ? [
-            v_flex()
-              .pt(SPACE.tight)
-              .gap(SPACE.close)
-              .children(s.more.map(m => small(m, t))),
-          ]
-        : [],
-    )
-    .children(
-      sure && goes
-        ? [
-            h_flex()
-              .mt(SPACE.close)
-              .pt(SPACE.roomy)
-              .gap(SPACE.wide)
-              .items_center()
-              .border_t(1)
-              .border_color(t.input)
-              .child(
-                button(
-                  `stop-sure-${i}`,
-                  "Put it in my window",
-                  "main",
-                  t,
-                  (_e, cx) => {
-                    dialog.picked = null;
-                    dialog.sure = false;
-                    change(s.branch ?? "main", s.sha, hereOf(v)?.id);
-                    cx.notify();
-                  },
-                  { size: "compact" },
-                ),
-              )
-              .child(
-                div()
-                  .flex_1()
-                  .min_w(0)
-                  .text_size(TEXT.small)
-                  .line_height("16px")
-                  .text_color(t.dim)
-                  .child("Its code runs on this computer. Your notes, chats and settings stay, and the way back is one click."),
-              ),
-          ]
-        : [],
-    );
-  return div()
-    .relative()
-    .flex_none()
-    .pl(RAIL)
-    .pb(SPACE.hair)
-    .children(above ? [piece(above, 0, TOP, t)] : [])
-    .children(below ? [piece(below, TOP, null, t)] : [])
-    .children(
-      here
-        ? []
-        : [
-            div()
-              .absolute()
-              .left(MIDDLE - (LEAF - 1) / 2)
-              .top(TOP - LEAF / 2)
-              // So that the line ends at it.
-              .child(
-                div()
-                  .absolute()
-                  .left(-1)
-                  .top(-1)
-                  .w(LEAF + 2)
-                  .h(LEAF + 2)
-                  .bg(t.popover),
-              )
-              .child(icon(state === "open" ? "mods/canopy/leaf-open.svg" : "mods/canopy/leaf.svg", LEAF, state === "past" ? color + TINT.heavy : color)),
-          ],
-    )
-    .child(card)
-    .children(here ? [me(glide, t)] : []);
+/** The steps that a job is known to take. It may skip one, and removing may have more. */
+export function planned({ kind, existing, local, plain, main, to }, agent) {
+  const open = [plain ? "Opening a terminal" : `Starting ${agent}`, "Loading the files"];
+  if (kind === "create") return ["Getting the latest", "Checking out the files", ...(existing || local ? [] : ["Pushing the branch"]), ...open];
+  return kind === "open" ? open : ["Checking it once more", main ? `Switching to ${to}` : "Deleting the folder"];
 }
-/** Your window on the line. When it came from another stop, it glides the last way. */
-const me = (glide, t) =>
-  h_flex()
-    .absolute()
-    .left(0)
-    .top(TOP - ME / 2 + glide * STEP)
-    .w(ME)
-    .h(ME)
-    .items_center()
-    .justify_center()
-    .rounded(ROUND.card)
-    .bg(t.chrome)
-    .border_2()
-    .border_color(t.accent)
-    .shadow_lg()
-    .when(moves(), el => el.transition("top", { duration: GLIDE, easing: "ease-out" }))
-    .child(logo(24, t));
-
-/** Where the line begins. */
-const planted = t =>
-  h_flex()
-    .relative()
-    .flex_none()
-    .h(HEIGHT.second)
-    .pl(RAIL)
-    .items_center()
-    .child(piece("past", 0, 16, t))
-    .child(
-      div()
-        .absolute()
-        .left(MIDDLE - ICON.large / 2)
-        .top(14)
-        .child(icon("mods/canopy/sprout.svg", ICON.large, t.positive)),
-    )
-    .child(div().px(SPACE.wide).text_size(TEXT.small).text_color(t.dim).child("This is where it was planted"));
-/** "31 December", and the year only if it is another one. */
-const dayName = (day, now = new Date()) => day.replace(new RegExp(` ${now.getFullYear()}$`), "");
-
-/** The whole line, the newest at the top. */
-export function timeline(dialog, v, t, cx) {
-  const here = hereOf(v),
-    all = stopsOf(v),
-    glide = glides(dialog, here, all, cx),
-    main = all.filter(s => !s.branch),
-    open = [...(here?.own ? [here] : []), ...all.filter(s => s.branch)],
-    at = main.findIndex(s => s.had); // the newest thing that yours has, or had before you tried a branch
-  const rows = [];
-  if (open.length) {
-    rows.push(section("Not merged yet", "Try one before it is in", null, t));
-    open.forEach((s, i) =>
-      rows.push(stop(dialog, s, rows.length, { state: s.id === here?.id ? "here" : "open", above: i ? "open" : null, below: "open", glide }, v, t)),
-    );
-  }
-  main.forEach((s, i) => {
-    const ahead = at < 0 || i < at,
-      state = s.id === here?.id ? "here" : ahead ? "ahead" : "past",
-      line = ahead || i === at ? "ahead" : "past",
-      above = i === 0 ? (open.length ? "open" : null) : line;
-    if (s.day !== main[i - 1]?.day) rows.push(section(dayName(s.day), null, above, t));
-    rows.push(stop(dialog, s, rows.length, { state, above, below: ahead && i + 1 <= at ? "ahead" : "past", glide }, v, t));
-  });
-  if (main.length) rows.push(planted(t));
-  // What comes later is drawn over what came before. So that your window glides over the line, and not under it, they come in the order in which it goes.
-  return dialog.down ? v_flex().id("about-timeline").children(rows) : v_flex().id("about-timeline").flex_col_reverse().children(rows.reverse());
+/** [{name, about, state: "done" | "now" | "later", took}]. `took`: how many seconds a step that is done lasted. Without a step yet, the first is the one it is
+ * at once it runs. */
+export function timeline(job, agent) {
+  const plan = planned(job, agent),
+    did = job.steps ?? [],
+    times = job.times ?? [],
+    at = plan.indexOf(did.filter(s => plan.includes(s)).at(-1));
+  const later = job.cancel ? [] : plan.slice(at + 1),
+    running = ["asked", "running"].includes(job.state);
+  const all = [
+    ...did.map((name, i) => ({
+      name,
+      state: i < did.length - 1 ? "done" : "now",
+      took: times[i + 1] && times[i] ? Math.round((times[i + 1] - times[i]) / 1000) : null,
+    })),
+    ...later.map((name, i) => ({ name, state: running && !did.length && !i ? "now" : "later", took: null })),
+  ];
+  return all.map(s => ({ ...s, about: ABOUT[s.name] ?? (s.name === `Starting ${agent}` ? "In a terminal of its own" : "") }));
 }

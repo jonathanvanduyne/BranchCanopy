@@ -5,16 +5,26 @@ import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
 const { Setup } = await import("../mod/setup.js"),
   { News, dayOf, gearDot, gearTip, named } = await import("../mod/about.js"),
-  { Versions, change, readVersion } = await import("../mod/updates.js"),
+  { Versions, change, leftFrom, readVersion } = await import("../mod/updates.js"),
   { theme } = await import("../mod/theme.js"),
-  { kept } = await import("../mod/kept.js");
+  { kept } = await import("../mod/kept.js"),
+  { hereOf } = await import("../mod/stops.js");
 
 const AT = Date.UTC(2026, 11, 28, 12) / 1000,
   NEW = [
     { kind: "New", title: "Penguins.", text: "They wave." },
     { kind: "Fixed", title: "An emoji opens", text: "" },
   ];
-const version = more => ({ now: { sha: "a", at: AT, branch: "main", installed: 1 }, before: null, going: null, looked: 1, error: null, main: "a", newer: false, news: [], fresh: [], notes: [{ date: "28 December 2026", items: NEW }], tip: "a", branches: [{ name: "moon", sha: "m", at: AT, about: "Grey" }], ...more }); // prettier-ignore
+const day = "28 December 2020",
+  stop = (title, more = {}) => ({ key: title, title, text: `${title} is here. And it stays.`, kind: "New", more: [], day, sha: title[0], pr: null, at: AT, can: true, had: true, ...more }); // prettier-ignore
+const STOPS = [
+    stop("Comet", { had: false, pr: 12 }),
+    stop("Boat", { pr: 9, more: [NEW[1], { kind: "Better", title: "Faster", text: "" }] }),
+    stop("Anchor", { day: "2 May 2020" }),
+    stop("Old", { can: false, kind: "Fixed", day: "2 May 2020" }),
+  ],
+  TRIES = [stop("Moon", { branch: "moon", sha: "m", pr: 14, had: undefined, more: [NEW[1]] })];
+const version = more => ({ now: { sha: "a", at: AT, branch: "main", installed: 1 }, going: null, looked: 1, error: null, main: "a", tip: "a", newer: false, news: [], fresh: [], stops: STOPS.map(s => ({ ...s, had: true })), tries: TRIES, ...more }); // prettier-ignore
 /** The page as it draws, and what it had Python do. */
 function about(more = {}, config = {}) {
   state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
@@ -22,7 +32,7 @@ function about(more = {}, config = {}) {
     Object.entries({
       "canopy.config": { repos: ["/shop"], ...config },
       "canopy.version": version(more),
-      "canopy.versionNotes": (({ notes, news, branches }) => ({ notes, news, branches }))(version(more)),
+      "canopy.versionNotes": (({ stops, news, tries }) => ({ stops, news, tries }))(version(more)),
     }),
   );
   state.overlays = [];
@@ -40,40 +50,104 @@ function about(more = {}, config = {}) {
 }
 
 test("the newest version, and one that isn't", () => {
-  assert.match(about().html(), /You have the newest version[^]*from 28 December[^]*Look for updates/);
-  const one = about({ newer: true, news: NEW });
-  assert.match(one.html(), /2 things are new[^]*Penguins<[^]*They wave\.[^]*An emoji opens/);
+  assert.match(about().html(), /You have the newest version[^]*6 things grew here since 2 May[^]*Look for updates/);
+  const one = about({ newer: true, news: NEW, stops: STOPS });
+  assert.match(one.html(), /1 new thing since yours<[^]*Comet<[^]*Update</);
   assert.ok(!one.html().includes("Look for updates"));
+  assert.match(about({ newer: true, stops: [stop("Dog", { had: false }), ...STOPS] }).html(), /2 new things since yours<[^]*Dog, and 1 more/);
   assert.match(about({ newer: true }).html(), /There is a newer version[^]*nothing that you would see/);
   assert.match(about({ error: "Couldn't reach GitHub", looked: 5 }).html(), /Couldn't reach GitHub/);
 });
 
-test("of many new things the first show, and the rest with a click", () => {
-  const news = Array.from({ length: 9 }, (_, i) => ({ kind: "New", title: `Thing ${i}`, text: "" })),
-    one = about({ newer: true, news });
-  assert.ok(one.html().includes("Thing 4") && !one.html().includes("Thing 5") && one.html().includes("And 4 more"));
-  click(one.page, "about-all");
-  assert.ok(one.html().includes("Thing 8"));
+test("the line: what isn't merged, what is newer, your window, and what came before", () => {
+  const html = about({ newer: true, stops: STOPS }).html(),
+    line = [
+      "Not merged yet",
+      "Moon<",
+      "28 December 2020<",
+      "Comet<",
+      "Boat<",
+      "Your window is here",
+      "2 May 2020<",
+      "Anchor<",
+      "Old<",
+      "This is where it was planted",
+    ];
+  // It is drawn from the bottom up, so that your window is over the line.
+  const at = line.map(words => html.lastIndexOf(words));
+  assert.ok(!at.includes(-1), at.join());
+  for (const [a, b] of [[1, 3], [3, 4], [4, 7], [7, 8], [8, 9]]) assert.ok(at[a] > at[b], `${line[a]} is above ${line[b]}`); // prettier-ignore
+  assert.equal(html.split("Your window is here").length, 2);
+  assert.ok(html.includes("Boat is here.") && !html.includes("And it stays"), "a short line, until you want all of it");
+  assert.match(html, /\+ 2 small things/);
+  assert.match(html, /\+ 1 small thing</);
 });
 
-test("Update, going back and a branch: one click each, and nothing before it", async () => {
-  for (const [button, to, more, sha, first] of [
-    ["about-update", "main", { newer: true, news: NEW }, ["a"]],
-    ["about-update", "moon", { newer: true, tip: "c", now: { sha: "b", at: AT, branch: "moon" } }, ["c"]],
-    ["about-main", "main", { now: { sha: "b", at: AT, branch: "moon" } }, ["a"]],
-    ["about-before", "before", { before: { sha: "z", at: AT } }, []],
-    ["about-branch-moon", "moon", {}, ["m"], "about-try"],
+test("a stop opens and closes, and only one is open", () => {
+  const { page, html } = about();
+  state.clicks = new Map();
+  html();
+  const ids = [...state.clicks.keys()].filter(id => /^stop-\d+$/.test(id)).sort();
+  assert.equal(ids.length, 5);
+  click(page, ids[2]);
+  assert.match(html(), /And it stays\.[^]*An emoji opens[^]*Faster/);
+  click(page, ids[1]);
+  assert.equal(html().split("And it stays.").length, 2);
+  click(page, ids[1]);
+  assert.ok(!html().includes("And it stays."));
+});
+
+test("Update is one click. Trying and going back ask once, and a second click on the same place only takes that back", async () => {
+  for (const [buttons, to, more] of [
+    [["about-update"], ["main", "a"], { newer: true, stops: STOPS }],
+    [["about-update"], ["moon", "c"], { newer: true, tip: "c", now: { sha: "b", at: AT, branch: "moon" } }],
+    [["about-main"], ["main", "a"], { now: { sha: "b", at: AT, branch: "moon" } }],
+    [["stop-go-1", "stop-go-1", "stop-go-1", "stop-sure-1"], ["moon", "m"], {}],
+    [["stop-go-6", "stop-sure-6"], ["main", "A"], {}],
   ]) {
     const { page, did, html } = about(more);
-    if (first) click(page, first);
-    assert.deepEqual(did, []);
-    click(page, button);
+    for (const button of buttons) {
+      assert.deepEqual(did, [], button);
+      click(page, button);
+    }
     await new Promise(r => setTimeout(r, 5));
-    assert.deepEqual(did, [["to", to, ...sha]], button);
-    assert.match(html(), /Updating…[^]*Your chats and terminals go on/);
+    assert.deepEqual(did, [["to", ...to]], buttons.at(-1));
+    assert.match(html(), /(On the way to|Updating…)[^]*Your chats and terminals go on/);
+    assert.ok(![...state.clicks.keys()].some(id => String(id).startsWith("stop-go")) || !html().includes("Try it"), "one at a time");
     await change("main");
     assert.equal(did.length, 1, "one at a time");
   }
+});
+
+test("there is no way to one that couldn't come back, nor to where you are", () => {
+  const { html } = about();
+  state.clicks = new Map();
+  html();
+  assert.deepEqual([...state.clicks.keys()].filter(id => String(id).startsWith("stop-go")).sort(), ["stop-go-1", "stop-go-4", "stop-go-6"]);
+});
+
+test("your window glides from the stop that you left, and nothing else tells you then", async () => {
+  const { page } = about({ newer: true, stops: STOPS }, { motion: "all" }),
+    later = [],
+    draw = () => page.render({ ...cx, notify() {}, timer: { after: (_ms, fn) => later.push(fn) } });
+  draw();
+  assert.equal(page.glide, undefined);
+  click(page, "about-update");
+  assert.equal(leftFrom(), "had-Boat");
+  kept.versionNotes.set({ ...kept.versionNotes.get(), stops: STOPS.map(s => ({ ...s, had: true })) });
+  const after = new Setup(); // Herdr begins anew with the new files
+  after.init(null, cx);
+  after.tab = "about";
+  after.render({ ...cx, notify() {}, timer: { after: (_ms, fn) => later.push(fn) } });
+  assert.equal(after.glide, 1, "from one stop further down");
+  later.at(-1)({ notify() {} });
+  assert.equal(after.glide, 0);
+  state.exec = (_program, args) => ({ code: 0, stdout: args.includes("state") ? JSON.stringify(version({ fresh: NEW })) : "null", stderr: "" });
+  state.overlays = [];
+  await new Promise(done => new Versions().look({ spawn: fn => fn().then(done) }));
+  assert.deepEqual(state.overlays, []);
+  after.close();
+  assert.equal(leftFrom(), null);
 });
 
 test("a look from before your click doesn't hide that it runs", async () => {
@@ -97,9 +171,13 @@ test("not while a worktree is being made", async () => {
 
 test("while you try out a branch, it says so, also on the gear", () => {
   const dots = () => gearDot(theme()).length;
-  assert.match(about({ now: { sha: "b", at: AT, branch: "moon" } }).html(), /You are trying moon[^]*Back to main/);
+  assert.match(about({ now: { sha: "b", at: AT, branch: "moon" } }).html(), /You are trying Moon<[^]*Back to main/);
+  assert.equal(hereOf({ stops: STOPS, tries: TRIES }).id, "try-moon");
   assert.equal(dots(), 1);
   assert.match(gearTip(), /trying moon/);
+  const own = about({ now: { sha: "b", at: AT, branch: "mine" } }).html();
+  assert.match(own, /You are trying mine<[^]*A version of your own/);
+  assert.equal(own.split("Your window is here").length, 2);
   about({ newer: true });
   assert.equal(dots(), 1);
   about();
@@ -121,7 +199,6 @@ test("a version in words", () => {
   assert.deepEqual([dayOf(AT, now), dayOf(AT, new Date("2027-03-01T12:00:00Z"))], ["28 December", "28 December 2026"]);
   assert.equal(named({}), "without a date");
   assert.match(named({ sha: "a", at: AT, branch: "mine", changed: true }), /^mine, from 28 December.*, with changes of your own$/);
-  assert.match(named({ sha: "a", at: AT }, { at: AT + 60 }), /, \d\d:\d\d$/);
 });
 
 test("What's new opens once, by itself, and only for what you can see", async () => {

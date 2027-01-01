@@ -14,7 +14,7 @@ import { looking, wrong } from "./notice.js";
 import { legible } from "./palette.js";
 import { ROUND, SPACE, TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
-import { COLORS, hereOf, timeline } from "./timeline.js";
+import { COLORS, hereOf, timeline } from "./stops.js";
 import { toggle } from "./toggle.js";
 import { change, newer, notesNow, readVersion, trying, updating, versionNow } from "./updates.js";
 import { many } from "./words.js";
