@@ -1,16 +1,19 @@
-// The way from one arrangement of the islands to another. The islands become cards, which follow the mouse and make room for each other, and at the end the real
+// The way from one arrangement of the islands to another. The islands become cards with the same on them, which make room for each other, and at the end the real
 // ones are in the places where the cards are. Moving the real ones bit by bit would wrap the chat's lines anew at every step. Herdr moves the cards by itself:
 // this draws again only when something changes.
 //
 // It does three things (`mode`): "glide" goes to another arrangement, "drag" has one island on the mouse until it is let go, and "edit" is the view to arrange
 // all of them in, with the ones to add and the saved arrangements.
+//
+// An island on the mouse floats over the place where it would land, almost as large as it would be there, and the others lie around it as they would. So what
+// you see is always what you get, and it only depends on where the mouse is: nothing has to be aimed at while it moves.
 import { div } from "gpui-kit";
 import { InputState, h_flex, v_flex } from "gpui-base";
-import { checking, closeOverlay, pickFiles, pickFolder, props, readTextFile, writeTextFile } from "herdr";
-import { ISLANDS, TABS, alike, fits, hiding, moved, nudged, rectsOf, sound, targetAt, whereIs } from "./arrange.js";
+import { checking, closeOverlay, focused, pickFiles, pickFolder, props, readTextFile, run, writeTextFile } from "herdr";
+import { ISLANDS, RAIL, TABS, barOf, hiding, nearest, nudged, placesFor, rectsOf, removed, sound, visible, whereIs } from "./arrange.js";
 import { button, closeX, iconButton } from "./button.js";
-import { dot } from "./chip.js";
 import { TINT } from "./colors.js";
+import { Copy } from "./copies.js";
 import { frameColor, icon, moves, press, report } from "./data.js";
 import { field } from "./field.js";
 import {
@@ -18,6 +21,7 @@ import {
   READY,
   arrangement,
   arrived,
+  chose,
   failed,
   forget,
   keep,
@@ -25,98 +29,33 @@ import {
   named,
   offered,
   possible,
+  remember,
   room,
   save,
+  showing,
+  step,
   topOf,
   unused,
   withIsland,
   withoutIsland,
   zoom,
 } from "./islands.js";
-import { atRest, before, behind, holdKeys } from "./keys.js";
+import { atRest, before, behind, holdKeys, reach } from "./keys.js";
 import { legible } from "./palette.js";
-import { HEIGHT, ICON, ROUND, SPACE, TEXT, circle } from "./sizes.js";
+import { HEIGHT, ICON, ROUND, SPACE, TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
 
-const GLIDE = { response: 330, damping: 1 }, // nothing bounces
-  FOLLOW = { response: 70, damping: 1 },
-  SETTLES = 380, // so long until a card stands still
+const GLIDE = { response: 220, damping: 1 }, // nothing bounces. The same for all of them: with another one, a card would begin anew from somewhere else
+  SETTLES = 340, // so long until a card stands still
   FADES = 130,
-  RESTS = 110,
   LATEST = 3000; // Herdr should have the new layout by then
-const HELD = { w: 300, h: 190 }, // an island on the mouse: small, so that you see where it goes
-  DOCK = 112 /* what the view to arrange in has below the cards */,
-  SMALL = { w: 74, h: 42 }; // a layout as a picture
+const LIFT = 0.88, // how large the one on the mouse is, of its place
+  LOOSE = 220, // so far away from where you took it, the mouse alone says where it goes
+  SMALL = { w: 240, h: 150 }, // one that is about to be put away
+  DOCK = 112, // what the view to arrange in has below the cards
+  TILE = { w: 74, h: 42 }; // a layout as a picture
 const ENDING = ".canopy-layout.json";
-
-const bar = (w, h, color) => div().flex_none().h(h).w(w).rounded(ROUND.hair).bg(color);
-const rows = (widths, color, gap = 11) =>
-  v_flex()
-    .gap(gap)
-    .overflow_hidden()
-    .children(
-      widths.map(([w, mark = color]) =>
-        h_flex()
-          .gap(SPACE.normal)
-          .items_center()
-          .child(dot(mark, 8))
-          .child(bar(w, 7, color)),
-      ),
-    );
-/** What is in an island, in a few strokes: a card looks like what it stands for, and nobody reads it. */
-function sketch(id, t) {
-  const c = t.raised,
-    page = v_flex().absolute().inset_0().p(SPACE.button).gap(SPACE.button).overflow_hidden(),
-    head = (...widths) =>
-      h_flex()
-        .flex_none()
-        .gap(SPACE.normal)
-        .children(widths.map(w => bar(w, 14, c)));
-  if (id === "summary")
-    return page
-      .child(
-        h_flex()
-          .flex_none()
-          .gap(SPACE.roomy)
-          .children([0, 1].map(() => div().flex_1().h(56).rounded(ROUND.item).bg(c))),
-      )
-      .child(head(44, 60, 90))
-      .child(rows([["62%"], ["48%"], ["70%"], ["40%"]], c, 16));
-  if (id === "files")
-    return page.child(head(54, 110, 60)).child(
-      h_flex()
-        .flex_1()
-        .min_h(0)
-        .items_start()
-        .gap(SPACE.page)
-        .child(
-          div()
-            .w("28%")
-            .child(rows([["70%"], ["58%"], ["80%"], ["64%"], ["46%"], ["72%"]], c)),
-        )
-        .child(
-          v_flex()
-              .flex_1()
-              .gap(11)
-              .children([[0, "46%"], [0, "38%"], [0, "52%"], [18, "30%"], [18, "44%"], [36, "36%"], [36, "50%"], [18, "20%"], [0, "8%"]].map(([x, w]) => div().pl(x).child(bar(w, 7, c)))), // prettier-ignore
-        ),
-    );
-  if (id === "plan")
-    return page
-      .child(
-        h_flex()
-          .flex_none()
-          .gap(3)
-          .children([t.positive, t.accent, c, c].map(color => div().flex_1().h(4).rounded(circle(4)).bg(color).opacity(0.6))),
-      )
-      .child(rows([["60%", t.positive], ["72%", t.accent], ["50%"], ["56%"]], c, 14))
-      .child(div().flex_none().h(80).rounded(ROUND.item).bg(c));
-  return page
-    .child(head(70, 70))
-    .child(rows([["64%", t.positive], ["40%"], ["72%", t.positive], ["56%"]], c, 14))
-    .child(div().flex_1())
-    .child(div().flex_none().h(36).rounded(ROUND.item).border_1().border_color(c));
-}
+const copy = arr => JSON.parse(JSON.stringify(arr));
 
 export class Arranger {
   init(_props, cx) {
@@ -125,11 +64,14 @@ export class Arranger {
     this.still = !moves();
     this.now = p.from ?? arrangement(); // what the cards show
     this.was = this.now; // and what there was
-    this.seen = this.still;
+    this.steps = []; // what Undo goes back to, in the view to arrange in
+    this.seen = false;
     this.held = null;
-    if (this.mode === "drag") this.held = { id: p.id, ...p.grab };
+    this.typed = this.mode === "glide" ? null : focused()?.terminal; // who had the keyboard gets it back
     if (this.mode !== "glide") holdKeys(this, cx);
     if (checking()) return;
+    this.copies = Object.fromEntries(Object.keys(ISLANDS).map(id => [id, cx.new(Copy, { id })]));
+    if (this.mode === "drag") this.lift(p.id, p.grab.x, p.grab.y);
     // The cards are first drawn where the islands are: from there they can move.
     cx.timer.after(16, cx => {
       this.seen = true;
@@ -143,6 +85,7 @@ export class Arranger {
   }
   close() {
     closeOverlay(props().overlay);
+    if (this.typed) run("pane.focus", { terminal: this.typed });
   }
 
   /** The cards go to their last places, and this goes away once the real islands are there. `to`: what `keep` said, or without `n` what there is already. */
@@ -161,20 +104,22 @@ export class Arranger {
         this.now = this.was; // it couldn't be written: back to where the real ones still are
         cx.notify();
       }
-      if (since < (this.still ? 0 : SETTLES) || (n !== null && !lost && !arrived(n) && since < LATEST)) return cx.timer.after(40, look);
+      if (since < (this.still ? 0 : SETTLES) || (n !== null && !lost && !arrived(n) && since < LATEST)) return cx.timer.after(30, look);
       if (this.still) return this.close();
       this.leaving = true;
       cx.notify();
-      cx.timer.after(FADES + 30, () => this.close());
+      cx.timer.after(FADES + 20, () => this.close());
     };
-    cx.timer.after(40, look);
+    cx.timer.after(30, look);
     cx.notify();
   }
   /** Lets go of everything, and keeps the arrangement that shows. */
   finish(cx) {
     if (this.landing) return;
     const same = JSON.stringify(sound(this.now)) === JSON.stringify(sound(this.was));
-    this.land(same ? { arr: arrangement() } : keep(this.now), cx);
+    if (same) return this.land({ arr: arrangement() }, cx);
+    step(this.was);
+    this.land(keep(this.now), cx);
   }
   /** Back to how it was before. */
   cancel(cx) {
@@ -182,36 +127,59 @@ export class Arranger {
   }
 
   /** The room that the islands have, in this window's own pixels, and how much smaller it is drawn in the view to arrange in. */
-  frame() {
-    const r = room(this.now) ?? { x: 10, w: 1420, h: 820 },
+  frame(arr = this.now) {
+    const r = room(arr) ?? { x: 10, w: 1420, h: 820 },
       top = topOf(),
       scale = this.spread ? (r.h - DOCK) / r.h : 1;
     return { ...r, top, scale, left: r.x + (r.w * (1 - scale)) / 2 };
   }
+
+  // --- one on the mouse ----------------------------------------------------------------------
+
+  /** Takes an island up. From here on, `base` is how they lay then: every place where it could go is worked out from that. */
+  lift(id, x, y) {
+    const f = this.frame(),
+      at = { x: (x - f.left) / f.scale, y: (y - f.top) / f.scale },
+      own = visible(this.now, id) && rectsOf(this.now, f.w, f.h).find(r => r.p.islands.includes(id));
+    this.base = this.now;
+    this.f = f;
+    this.places = placesFor(this.base, id, f.w, f.h);
+    this.shares = placesFor(this.base, id, f.w, f.h, true);
+    this.held = {
+      id,
+      x,
+      y,
+      from: at,
+      // You hold it at its top, and mean its middle. That counts less the further it gets.
+      to: own ? { x: own.x + own.w / 2 - at.x, y: own.y + own.h / 2 - at.y } : { x: 0, y: 0 },
+    };
+    this.aim();
+  }
+  /** Where the one on the mouse would go now. */
+  aim() {
+    const { id, x, y, from, to } = this.held,
+      f = this.f,
+      at = { x: (x - f.left) / f.scale, y: (y - f.top) / f.scale },
+      counts = Math.max(0, 1 - Math.hypot(at.x - from.x, at.y - from.y) / LOOSE),
+      bar = this.mode === "drag" && barOf(this.base);
+    this.off = this.mode === "edit" ? at.y > f.h + SPACE.page / f.scale : bar === "left" ? at.x < -SPACE.normal : bar === "right" && at.x > f.w + SPACE.normal;
+    if (this.off) {
+      this.spot = null;
+      this.now = removed(this.base, id, f.w, f.h);
+      return;
+    }
+    const all = this.shift && this.shares.length ? this.shares : this.places;
+    if (!all.length) return;
+    const inside = (n, most) => Math.max(0, Math.min(most, n)); // beyond the edge still means the edge
+    this.spot = nearest(all, inside(at.x + to.x * counts, f.w), inside(at.y + to.y * counts, f.h), this.spot);
+    this.now = this.spot.arr;
+  }
   move(e, cx) {
     if (!this.held || this.landing) return;
     if (e.pressed_button !== "left") return this.drop(cx);
-    const x = e.local_position.x / zoom(),
-      y = e.local_position.y / zoom(),
-      f = this.frame();
-    Object.assign(this.held, { x, y });
-    // They make room once the mouse rests for a moment. If they did it for every island that it only passes, the one you mean would run away.
-    const to = targetAt(this.now, this.held.id, (x - f.left) / f.scale, (y - f.top) / f.scale, f.w, f.h),
-      aim = to && JSON.stringify(to);
-    if (aim !== this.aim) {
-      this.aim = aim;
-      if (aim) cx.timer.after(RESTS, cx => this.room(aim, cx));
-    }
-    cx.notify();
-  }
-  /** Makes room at `aim`, if the mouse still means that place. */
-  room(aim, cx) {
-    if (!this.held || this.landing || this.aim !== aim) return;
-    const f = this.frame(),
-      next = moved(this.now, this.held.id, JSON.parse(aim), f.w, f.h);
-    this.aim = null;
-    if (alike(next, this.now) || !fits(next, f.w, f.h)) return;
-    this.now = next;
+    Object.assign(this.held, { x: e.local_position.x / zoom(), y: e.local_position.y / zoom() });
+    this.shift = Boolean(e.modifiers?.shift);
+    this.aim();
     cx.notify();
   }
   /** The mouse goes down on a card: once it moves, the card is on it. */
@@ -222,11 +190,32 @@ export class Arranger {
   }
   drop(cx) {
     if (!this.held) return;
-    if (this.aim) this.room(this.aim, cx);
+    const { id } = this.held,
+      { base } = this;
     this.held = null;
-    this.aim = null;
+    if (this.off) this.now = whereIs(base, id) && !whereIs(base, id).p.hidden ? withoutIsland(base, id) : base; // so that it knows its place
     if (this.mode === "drag") this.finish(cx);
+    else if (this.now !== base) {
+      this.steps.push(base);
+      if (this.off) this.picked = null;
+    }
+    this.off = false;
     cx.notify();
+  }
+
+  // --- the view to arrange in ------------------------------------------------------------------
+
+  /** Another arrangement, and the way back to this one. */
+  change(arr) {
+    if (!arr || JSON.stringify(arr) === JSON.stringify(this.now)) return;
+    this.steps.push(this.now);
+    this.now = arr;
+    if (this.picked && !whereIs(arr, this.picked)) this.picked = null;
+  }
+  undo() {
+    if (!this.steps.length) return;
+    this.now = this.steps.pop();
+    if (!whereIs(this.now, this.picked)) this.picked = null;
   }
   key(e, cx) {
     const f = this.frame(),
@@ -236,23 +225,33 @@ export class Arranger {
       else if (key === "enter") this.keepName();
       else return;
     } else if (key === "escape") this.cancel(cx);
-    else if (this.mode !== "edit" || !atRest(this.handle))
+    else if (this.mode !== "edit" || this.held) return;
+    else if (/^(?:cmd|ctrl)-z$/.test(e.keystroke ?? "")) this.undo();
+    else if (!atRest(this.handle))
       return; // the key is for the button that the keyboard is on
     else if (key === "enter") this.finish(cx);
-    else if (/^(left|right|up|down)$/.test(key) && this.picked) this.now = nudged(this.now, this.picked, key, f.w, f.h);
-    else if ((key === "delete" || key === "backspace") && this.picked) this.away(this.picked);
+    else if (/^(left|right|up|down)$/.test(key) && this.picked) this.change(nudged(this.now, this.picked, key, f.w, f.h));
+    else if ((key === "delete" || key === "backspace") && this.picked) this.change(withoutIsland(this.now, this.picked));
     else if (/^[1-9]$/.test(key) && layouts()[key - 1]) this.choose(layouts()[key - 1]);
     else return;
     cx.notify();
     cx.stop_propagation();
   }
-  away(id) {
-    this.now = withoutIsland(this.now, id);
-    if (!whereIs(this.now, this.picked)) this.picked = null;
-  }
   choose(one) {
-    this.now = possible(one.arr) ?? this.now;
+    this.change(possible(one.arr));
     this.picked = null;
+    chose(one.name ?? null);
+  }
+  /** Puts an island there, or away. */
+  toggle(id) {
+    this.change(whereIs(this.now, id) ? withoutIsland(this.now, id) : withIsland(this.now, id));
+    this.picked = whereIs(this.now, id) ? id : null;
+  }
+  front(id) {
+    const to = copy(this.now);
+    whereIs(to, id).p.shown = id;
+    this.now = to;
+    this.picked = id;
   }
   keepName() {
     if (save(this.naming.value(), this.now)) this.unname();
@@ -298,15 +297,17 @@ export class Arranger {
     });
   }
 
-  glides(el, policy = GLIDE) {
-    return this.still ? el : ["left", "top", "width", "height"].reduce((el, what) => el.spring(what, policy), el);
+  // --- drawing ---------------------------------------------------------------------------------
+
+  glides(el) {
+    return this.still ? el : ["left", "top", "width", "height"].reduce((el, what) => el.spring(what, GLIDE), el);
   }
   /** An island as a card. `r`: where it is, `back`: behind another one in the same place. */
   card(id, r, { held = false, gone = false, back = false }, t) {
-    const color = frameColor(t),
-      edit = this.mode === "edit" && !this.landing,
-      on = edit && this.picked === id;
-    const el = v_flex()
+    const edit = this.mode === "edit" && this.spread,
+      free = edit && !held && !gone && !back,
+      on = free && this.picked === id;
+    const el = div()
       .id(`card-${id}`)
       .absolute()
       .left(r.x)
@@ -316,92 +317,102 @@ export class Arranger {
       .overflow_hidden()
       .rounded(ROUND.card)
       .border_2()
-      .border_color(held || on ? t.accent : color)
+      .border_color(held || on ? t.accent : frameColor(t))
       .bg(t.background)
-      .opacity(gone || (back && !held) ? 0 : held ? 0.94 : 1)
+      .opacity(gone || back ? 0 : 1)
       .when(held, el => el.shadow_lg())
-      .child(sketch(id, t))
-      .child(
-        h_flex()
-          .absolute()
-          .inset_0()
-          .items_center()
-          .justify_center()
+      .children(this.copies ? [div().absolute().left(-2).top(-2).w(Math.max(1, r.w)).h(Math.max(1, r.h)).child(this.copies[id])] : []); // prettier-ignore
+    if (back || gone) return this.glides(this.still ? el : el.transition("opacity", FADES));
+    // Over what is on it: nothing of that can be clicked, and in the view to arrange in the name is what counts.
+    const cover = h_flex()
+      .id(`cover-${id}`)
+      .absolute()
+      .inset_0()
+      .items_center()
+      .justify_center()
+      .when(edit, el =>
+        el
           .child(
-            v_flex()
-              .px(SPACE.page)
-              .py(SPACE.roomy)
-              .gap(SPACE.tight)
-              .items_center()
-              .rounded(ROUND.dialog)
+            div()
+              .absolute()
+              .inset_0()
               .bg(t.background)
-              .child(icon(ABOUT[id].mark, 24, held || on ? t.accent : t.muted))
-              .child(div().text_size(TEXT.heading).font_semibold().text_color(t.foreground).child(ABOUT[id].name)),
-          ),
+              .opacity(held ? 0.35 : 0.6),
+          )
+          .child(this.label(id, held || on, t)),
       );
-    return this.glides(this.still ? el : el.transition("opacity", FADES), held ? FOLLOW : GLIDE)
-      .when(edit && !gone, el =>
-        (this.held || this.press ? el : el.tooltip(ABOUT[id].words)).cursor_grab().on_mouse_down("left", (e, cx) => {
-          this.picked = id;
-          this.takes(id, e, cx);
-        }),
+    return this.glides(this.still ? el : el.transition("opacity", FADES))
+      .child(
+        free
+          ? (this.press ? cover : cover.tooltip(ABOUT[id].words)).cursor_grab().on_mouse_down("left", (e, cx) => {
+              this.picked = id;
+              this.takes(id, e, cx);
+            })
+          : cover,
       )
       .children(
-        edit && !held && !gone && !back
+        free
           ? [
               div()
                 .absolute()
                 .top(SPACE.normal)
                 .right(SPACE.normal)
-                .child(closeX(`card-away-${id}`, HEIGHT.small, `Put ${ABOUT[id].name} away`, t, () => this.away(id))),
+                .rounded(ROUND.item)
+                .bg(t.background)
+                .child(
+                  iconButton(`card-away-${id}`, "minus", `Put ${ABOUT[id].name} away`, t, () => this.change(withoutIsland(this.now, id)), {
+                    size: HEIGHT.small,
+                    color: t.muted,
+                    over: t.hover,
+                  }),
+                ),
             ]
           : [],
       );
   }
+  /** What an island is called, in the middle of its card. */
+  label(id, on, t) {
+    return v_flex()
+      .relative()
+      .px(SPACE.page)
+      .py(SPACE.roomy)
+      .gap(SPACE.tight)
+      .items_center()
+      .rounded(ROUND.dialog)
+      .bg(t.background)
+      .child(icon(ABOUT[id].mark, 24, on ? t.accent : t.muted))
+      .child(div().text_size(TEXT.heading).font_semibold().text_color(t.foreground).child(ABOUT[id].name));
+  }
   cards(f, t) {
-    const at = r => ({ x: f.left + r.x * f.scale, y: f.top + r.y * f.scale, w: r.w * f.scale, h: r.h * f.scale }),
-      rects = rectsOf(this.now, f.w, f.h),
-      all = Object.keys(ISLANDS).filter(id => whereIs(this.was, id) || whereIs(this.now, id));
+    const rects = rectsOf(this.now, f.w, f.h),
+      shared = rects.filter(r => r.p.islands.length > 1),
+      all = Object.keys(ISLANDS).filter(id => whereIs(this.was, id) || whereIs(this.now, id) || this.held?.id === id);
+    const at = r => {
+      const names = r.p.islands.length > 1 ? TABS * f.scale : 0;
+      return { x: f.left + r.x * f.scale, y: f.top + r.y * f.scale + names, w: r.w * f.scale, h: r.h * f.scale - names };
+    };
     const out = all.map(id => {
       const r = rects.find(r => r.p.islands.includes(id)),
         held = this.held?.id === id;
-      if (held) return [id, { x: this.held.x - HELD.w / 2, y: this.held.y - 14, ...HELD }, { held }];
-      if (!r) return [id, { x: f.left + (f.w * f.scale) / 2, y: f.top + f.h * f.scale, w: 1, h: 1 }, { gone: true }];
-      const shares = r.p.islands.length > 1 ? TABS * f.scale : 0,
-        box = at(r);
-      return [
-        id,
-        { ...box, y: box.y + shares, h: box.h - shares },
-        { back: r.p.shown !== id && !(this.held && r.p.shown === this.held.id && r.p.islands.find(i => i !== this.held.id) === id) },
-      ];
+      if (held && !r) return [id, { x: Math.min(this.held.x - SMALL.w / 2, f.x + f.w + RAIL - SMALL.w), y: this.held.y - SPACE.button, ...SMALL }, { held }];
+      if (!r) return [id, { x: f.left + (f.w * f.scale) / 2 - 60, y: f.top + f.h * f.scale, w: 120, h: 60 }, { gone: true }];
+      const whole = at(r);
+      if (!held) return [id, whole, { back: r.p.shown !== id }];
+      // It floats in its place, and the mouse moves it from one side of that to the other.
+      const along = (mouse, start, size) => start + size * (1 - LIFT) * Math.max(0, Math.min(1, (mouse - start) / size));
+      return [id, { x: along(this.held.x, whole.x, whole.w), y: along(this.held.y, whole.y, whole.h), w: whole.w * LIFT, h: whole.h * LIFT }, { held }];
     });
-    const slot = this.held && rects.find(r => r.p.islands.includes(this.held.id)),
-      shared = rects.filter(r => r.p.islands.length > 1);
+    const draw = which => out.filter(([, , how]) => which(how)).map(([id, r, how]) => this.card(id, r, how, t));
     return [
-      ...(slot ? [this.slot(at(slot), t)] : []),
-      ...out.filter(([, , how]) => !how.held).map(([id, r, how]) => this.card(id, r, how, t)),
-      ...shared.map(r => this.names(r, at(r), t)),
-      ...out.filter(([, , how]) => how.held).map(([id, r, how]) => this.card(id, r, how, t)),
+      ...draw(how => how.back || how.gone),
+      ...draw(how => !how.back && !how.gone && !how.held),
+      ...shared.map(r => this.names(r, { x: f.left + r.x * f.scale, y: f.top + r.y * f.scale }, t)),
+      ...draw(how => how.held),
     ];
   }
-  /** Where the one on the mouse would land. */
-  slot(r, t) {
-    return this.glides(
-      div()
-        .id("slot")
-        .absolute()
-        .left(r.x)
-        .top(r.y)
-        .w(r.w)
-        .h(r.h)
-        .rounded(ROUND.card)
-        .border_2()
-        .border_dashed()
-        .border_color(t.accent)
-        .bg(t.accent + TINT.wash),
-    );
-  }
+  /** The names over a place that several share. In the view to arrange in, a click brings one to the front, and each can be dragged out. */
   names(r, at, t) {
+    const edit = this.mode === "edit" && this.spread;
     return h_flex()
       .id(`names-${r.p.islands.join("-")}`)
       .absolute()
@@ -412,46 +423,60 @@ export class Arranger {
       .children(
         r.p.islands.map(id =>
           h_flex()
+            .id(`name-${id}`)
             .h_full()
             .px(SPACE.roomy)
             .gap(SPACE.close)
             .items_center()
             .rounded(ROUND.item)
-            .bg(id === (this.held?.id ?? r.p.shown) ? t.selected : t.background)
+            .bg(id === r.p.shown ? t.selected : t.background)
             .text_size(TEXT.body)
             .text_color(t.foreground)
+            .when(edit, el =>
+              el
+                .cursor_grab()
+                .hover(s => s.bg(t.hover))
+                .on_mouse_down("left", (e, cx) => {
+                  this.front(id);
+                  this.takes(id, e, cx);
+                }),
+            )
             .child(icon(ABOUT[id].mark, ICON.small, t.muted))
             .child(ABOUT[id].name),
         ),
       );
   }
 
-  /** What is below the cards in the view to arrange in: the islands that aren't there, the layouts as pictures, and the way out. */
+  /** What is below the cards in the view to arrange in: all islands, to put there or away, the layouts as pictures, and the way out. Nothing in it moves. */
   dock(f, t) {
-    const away = offered().filter(id => !whereIs(this.now, id)),
-      all = layouts(),
-      here = all.findIndex(s => alike(possible(s.arr) ?? s.arr, this.now)),
-      quiet = legible(t.muted, t, null, { ground: t.chrome });
-    const tile = (id, on, tip, fn, inside, name, holds = el => el) =>
+    const all = layouts().map(s => ({ ...s, arr: possible(s.arr) ?? s.arr })),
+      here = showing(all, this.now),
+      quiet = legible(t.muted, t, null, { ground: t.chrome }),
+      wide = f.w > 1100 ? TILE.w : 56;
+    const tile = (id, on, tip, fn, inside, name, { w = TILE.w, holds = el => el } = {}) =>
       holds(
         press(
-          v_flex()
-            .id(id)
-            .flex_none()
-            .p(SPACE.tight)
-            .gap(SPACE.tight)
-            .items_center()
-            .rounded(ROUND.control)
-            .hover(s => s.bg(t.hover))
-            .tooltip(tip),
+          reach(
+            v_flex()
+              .id(id)
+              .flex_none()
+              .p(SPACE.tight)
+              .gap(SPACE.tight)
+              .items_center()
+              .rounded(ROUND.control)
+              .hover(s => s.bg(t.hover))
+              .tooltip(tip),
+            t,
+            { say: tip, line: false },
+          ),
           fn,
         ),
       )
         .child(
           div()
             .relative()
-            .w(SMALL.w)
-            .h(SMALL.h)
+            .w(w)
+            .h(TILE.h)
             .rounded(ROUND.item)
             .border_1()
             .border_color(on ? t.accent : t.input)
@@ -460,27 +485,26 @@ export class Arranger {
         )
         .child(
           div()
-            .max_w(SMALL.w)
+            .max_w(w)
             .truncate()
             .text_size(TEXT.small)
             .text_color(on ? legible(t.accent, t, null, { ground: t.chrome }) : quiet)
             .child(name),
         );
     const middle = (...inside) => h_flex().absolute().inset_0().items_center().justify_center().gap(SPACE.tight).children(inside);
-    const missing = id =>
-      tile(
-        `add-${id}`,
-        false,
-        `${ABOUT[id].words}\nClick to add it, or drag it to its place`,
-        () => {
-          this.now = withIsland(this.now, id);
-          this.picked = id;
-        },
-        [middle(icon("plus", ICON.mini, t.positive), icon(ABOUT[id].mark, ICON.large, t.muted))],
+    const island = id => {
+      const there = Boolean(whereIs(this.now, id)) && !(this.off && this.held?.id === id);
+      return tile(
+        `island-${id}`,
+        there,
+        there ? `${ABOUT[id].words}\nClick to put it away` : `${ABOUT[id].words}\nClick to add it, or drag it to its place`,
+        () => this.toggle(id),
+        [middle(icon(there ? "check" : "plus", ICON.mini, there ? t.accent : t.positive), icon(ABOUT[id].mark, ICON.large, there ? t.accent : t.muted))],
         ABOUT[id].name,
-        el => el.cursor_grab().on_mouse_down("left", (e, cx) => this.takes(id, e, cx)),
+        { w: wide, holds: el => (there ? el : el.cursor_grab().on_mouse_down("left", (e, cx) => this.takes(id, e, cx))) },
       );
-    /** A layout, as small as a stamp. Yours have their buttons over it while the mouse is there. */
+    };
+    /** A layout, as small as a stamp, with a sign for each island. Yours have their buttons over it while the mouse is there. */
     const stamp = (s, i) => {
       const own = i >= READY.length,
         over = own && this.over === s.name;
@@ -490,17 +514,21 @@ export class Arranger {
         [s.words ?? s.name, i < 9 ? `Key ${i + 1}` : null].filter(Boolean).join("\n"),
         () => this.choose(s),
         [
-          ...rectsOf(s.arr, f.w, f.h).map(r =>
-            div()
+          ...rectsOf(s.arr, f.w, f.h).map(r => {
+            const w = (r.w / f.w) * (TILE.w - 10),
+              h = (r.h / f.h) * (TILE.h - 10);
+            return h_flex()
               .absolute()
-              .left(4 + (r.x / f.w) * (SMALL.w - 10))
-              .top(4 + (r.y / f.h) * (SMALL.h - 10))
-              .w((r.w / f.w) * (SMALL.w - 10))
-              .h((r.h / f.h) * (SMALL.h - 10))
+              .left(4 + (r.x / f.w) * (TILE.w - 10))
+              .top(4 + (r.y / f.h) * (TILE.h - 10))
+              .w(w)
+              .h(h)
+              .items_center()
+              .justify_center()
               .rounded(ROUND.hair)
-              .bg(i === here ? t.accent : t.dim)
-              .opacity(r.p.islands.includes("chat") ? 1 : 0.5),
-          ),
+              .bg(i === here ? t.accent + TINT.strong : t.raised)
+              .children(w > 13 && h > 10 ? [icon(ABOUT[r.p.shown].mark, 10, i === here ? t.accent : t.muted)] : []);
+          }),
           ...(over
             ? [
                 h_flex()
@@ -515,7 +543,12 @@ export class Arranger {
                       size: HEIGHT.chip,
                     }),
                   )
-                  .child(closeX(`forget-${i}`, HEIGHT.chip, `Forget ${s.name}`, t, () => forget(s.name))),
+                  .child(
+                    closeX(`forget-${i}`, HEIGHT.chip, `Forget ${s.name}`, t, () => {
+                      this.gone = { one: s, at: i - READY.length };
+                      forget(s.name);
+                    }),
+                  ),
               ]
             : []),
         ],
@@ -527,91 +560,127 @@ export class Arranger {
         }),
       );
     };
-    const line = () => div().flex_none().w(1).h(SMALL.h).bg(t.input);
+    // One that you forgot stays as an empty place, until this closes or you forget another.
+    const back = () =>
+      tile(
+        "layout-back",
+        false,
+        `Bring ${this.gone.one.name} back`,
+        () => {
+          remember(this.gone.one, this.gone.at);
+          this.gone = null;
+        },
+        [middle(icon("mods/canopy/undo.svg", ICON.normal, quiet))],
+        "Bring back",
+      );
+    const stamps = all.map(stamp);
+    if (this.gone) stamps.splice(READY.length + this.gone.at, 0, back());
+    const line = () => div().flex_none().w(1).h(TILE.h).bg(t.input);
     return h_flex()
+      .id("canopy-dock")
       .absolute()
       .left(0)
       .right(0)
-      .top(f.top + f.h * f.scale + 14)
-      .h(DOCK)
+      .top(f.top + f.h * f.scale + 20)
+      .h(DOCK - 12)
       .px(SPACE.page)
-      .gap(SPACE.page)
+      .gap(SPACE.wide)
       .items_center()
       .justify_center()
-      .children(away.length ? [h_flex().flex_none().gap(SPACE.normal).children(away.map(missing)), line()] : [])
-      .child(h_flex().gap(SPACE.normal).min_w(0).overflow_x_scroll().id("layouts").children(all.map(stamp)))
-      .children(
-        this.naming
-          ? [
-              h_flex()
-                .flex_none()
-                .gap(SPACE.close)
-                .items_center()
-                .child(
+      .child(h_flex().flex_none().gap(SPACE.hair).children(offered().map(island)))
+      .child(line())
+      .child(h_flex().id("layouts").min_w(0).gap(SPACE.hair).overflow_x_scroll().children(stamps))
+      .child(line())
+      .child(
+        h_flex()
+          .flex_none()
+          .w(2 * wide + 20)
+          .gap(SPACE.hair)
+          .items_center()
+          .children(
+            this.naming
+              ? [
                   div()
-                    .w(150)
+                    .flex_1()
+                    .min_w(0)
                     .child(field("layout-name", this.naming, true, t)),
-                )
-                .child(button("layout-keep", "Save", "quiet", t, () => this.keepName())),
-            ]
-          : [
-              h_flex()
-                .flex_none()
-                .gap(SPACE.normal)
-                .child(
+                  button("layout-keep", "Save", "quiet", t, () => this.keepName()),
+                ]
+              : [
                   tile(
                     "layout-save",
                     false,
                     "Keep what you see under a name",
                     () => {
-                      this.naming = InputState.new({
-                        placeholder: "A name for it",
-                        value: this.called
-                          ? unused(
-                              this.called,
-                              layouts().map(s => s.name),
-                            )
-                          : "",
-                      });
+                      this.naming = InputState.new({ placeholder: "Its name", value: this.called ? unused(this.called, layouts().map(s => s.name)) : "" }); // prettier-ignore
                       this.called = null;
                       this.naming.focus();
                     },
                     [middle(icon("plus", ICON.normal, quiet))],
                     "Save this",
+                    { w: wide },
                   ),
-                )
-                .child(
-                  tile(
-                    "layout-open",
-                    false,
-                    "A layout that somebody shared with you",
-                    (_e, cx) => this.take(cx),
-                    [middle(icon("folder", ICON.normal, quiet))],
-                    "Open a file",
-                  ),
-                ),
-            ],
+                  tile("layout-open", false, "A layout that somebody shared with you", (_e, cx) => this.take(cx), [middle(icon("folder", ICON.normal, quiet))], "Open a file", { w: wide }), // prettier-ignore
+                ],
+          ),
       )
       .child(line())
-      .child(button("arrange-cancel", "Cancel", "quiet", t, (_e, cx) => this.cancel(cx)))
-      .child(button("arrange-done", "Done", "main", t, (_e, cx) => this.finish(cx)));
+      .child(
+        h_flex()
+          .flex_none()
+          .gap(SPACE.normal)
+          .items_center()
+          .child(
+            iconButton("arrange-undo", "mods/canopy/undo.svg", this.steps.length ? "Undo" : "Nothing to undo yet", t, () => this.undo(), {
+              size: HEIGHT.control,
+              color: this.steps.length ? t.foreground : t.dim,
+              over: t.hover,
+            }),
+          )
+          .child(button("arrange-cancel", "Cancel", "quiet", t, (_e, cx) => this.cancel(cx)))
+          .child(button("arrange-done", "Done", "main", t, (_e, cx) => this.finish(cx))),
+      );
   }
-  /** What can be done now, over the cards. */
+  /** What can be done now. */
+  get words() {
+    if (this.off) return `Let go to put ${ABOUT[this.held.id].name} away`;
+    if (this.held) {
+      if (this.shift) return "Let go to share this place";
+      const share = this.shares.length ? "Hold Shift to share a place" : null,
+        none = this.places.length < 2 ? "There is no room for it anywhere else in this window" : null;
+      return [none ?? share, "Escape leaves it where it was"].filter(Boolean).join("   ·   ");
+    }
+    return this.picked
+      ? `${ABOUT[this.picked].name}: the arrow keys move it, Delete puts it away`
+      : "Drag a card to where you want it, or click it and use the arrow keys";
+  }
   hint(f, t) {
+    const edit = this.mode === "edit";
     return h_flex()
       .absolute()
       .left(0)
       .right(0)
-      .top(f.top + f.h * f.scale + 2)
+      .when(edit, el => el.top(f.top + f.h * f.scale + 4))
+      .when(!edit, el => el.bottom(SPACE.page + SPACE.roomy))
       .h(HEIGHT.small)
       .items_center()
       .justify_center()
-      .text_size(TEXT.small)
-      .text_color(legible(t.muted, t, null, { ground: t.chrome }))
       .child(
-        this.picked
-          ? `${ABOUT[this.picked].name}: the arrow keys move it, Delete puts it away`
-          : "Drag a card to where you want it, or click it and use the arrow keys",
+        h_flex()
+          .h_full()
+          .px(SPACE.button)
+          .items_center()
+          .rounded(ROUND.control)
+          .text_size(TEXT.small)
+          .when(!edit, el =>
+            el
+              .bg(t.popover ?? t.raised)
+              .border_1()
+              .border_color(t.input)
+              .shadow_lg(),
+          )
+          .text_color(this.off ? legible(t.warning, t, null, { ground: t.chrome }) : legible(t.muted, t, null, { ground: t.chrome }))
+          .child(this.words),
       );
   }
 
@@ -625,7 +694,7 @@ export class Arranger {
       .size_full()
       .text_color(t.foreground)
       .opacity(this.seen && !this.leaving ? 1 : 0)
-      .when(!this.still, el => el.transition("opacity", this.leaving ? FADES : FADES / 2))
+      .when(this.leaving && !this.still, el => el.transition("opacity", FADES))
       .on_mouse_down("left", (_e, cx) => {
         this.picked = null;
         cx.stop_propagation();
@@ -634,7 +703,7 @@ export class Arranger {
       .on_window_mouse_move((e, cx) => {
         if (this.press && e.pressed_button === "left" && !this.held) {
           const { id, x, y } = this.press;
-          if (Math.hypot(e.position.x / zoom() - x, e.position.y / zoom() - y) > 5) this.held = { id, x, y };
+          if (Math.hypot(e.position.x / zoom() - x, e.position.y / zoom() - y) > 5) this.lift(id, x, y);
         }
         this.move(e, cx);
       })
@@ -642,21 +711,40 @@ export class Arranger {
         this.press = null;
         this.drop(cx);
       })
+      .when(this.mode === "edit", el => {
+        // The header waits: what is arranged here comes first.
+        const shade = div()
+          .absolute()
+          .left(0)
+          .right(0)
+          .top(0)
+          .h(f.top)
+          .bg(t.chrome)
+          .opacity(this.spread ? 0.6 : 0);
+        return el.child(this.still ? shade : shade.transition("opacity", FADES));
+      })
       .child(
         div()
           .absolute()
           .left(0)
           .right(0)
           .bottom(0)
-          .top(f.top - 10)
+          .top(f.top - SPACE.roomy)
           .bg(t.chrome),
       )
+      // First, so that Tab goes from here to the buttons.
+      .children(this.mode === "glide" ? [] : before(this))
       .children(this.cards(f, t))
-      .children(this.mode === "edit" && this.spread ? [this.hint(f, t), this.dock(f, t)] : []);
+      .children(this.mode === "edit" && this.spread ? [this.hint(f, t), this.dock(f, t)] : this.held ? [this.hint(f, t)] : []);
     if (this.mode === "glide") return root;
     return root
       .on_key_down((e, cx) => this.key(e, cx))
-      .children(before(this))
+      .on_modifiers_changed((e, cx) => {
+        if (!this.held || this.landing) return;
+        this.shift = Boolean(e.modifiers.shift);
+        this.aim();
+        cx.notify();
+      })
       .child(behind(this));
   }
 }

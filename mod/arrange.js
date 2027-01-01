@@ -203,17 +203,35 @@ export function moved(arr, id, to, wide, high) {
   if (!out.columns.includes(target)) out.columns.splice(to.col, 0, target); // it was the only one there
   return out;
 }
-/** Where it would land if you let go with the mouse at `x` and `y`: a target for `moved`, or null to leave it where it is. Near a side of an island it becomes a
- * column there, near its top or bottom it goes above or below, and on its middle they share the place. */
-export function targetAt(arr, id, x, y, wide, high) {
-  const rects = rectsOf(arr, wide, high),
-    near = GAP / 2,
-    at = rects.find(r => x >= r.x - near && x < r.x + r.w + near && y >= r.y - near && y < r.y + r.h + near);
-  if (!at || (at.p.islands.length === 1 && at.p.islands[0] === id)) return null;
-  const u = (x - at.x) / at.w - 0.5,
-    v = (y - at.y) / at.h - 0.5;
-  if (Math.abs(u) < 0.2 && Math.abs(v) < 0.2) return at.p.islands.includes(id) ? null : { kind: "tab", col: at.col, row: at.row };
-  return Math.abs(u) > Math.abs(v) ? { kind: "column", col: at.col + (u > 0 ? 1 : 0) } : { kind: "row", col: at.col, row: at.row + (v > 0 ? 1 : 0) };
+/** Every place where an island can go: [{ arr, x, y, w, h }], the arrangement with it there and its rectangle in that. The first one is where it is now. Only those
+ * in which nobody gets too small. `share`: the places of the others instead, to share one of them. */
+export function placesFor(arr, id, wide, high, share = false) {
+  const from = whereIs(arr, id),
+    there = a => rectsOf(a, wide, high).find(r => r.p.islands.includes(id));
+  const ways = share
+    ? placesOf(arr).flatMap(({ p, col, row }) => (p.islands.some(i => i !== id) ? [{ kind: "tab", col, row }] : []))
+    : [
+        ...Array.from({ length: arr.columns.length + 1 }, (_, col) => ({ kind: "column", col })),
+        ...arr.columns.flatMap((c, col) => Array.from({ length: c.places.length + 1 }, (_, row) => ({ kind: "row", col, row }))),
+      ];
+  const seen = new Set();
+  return [...(from && !from.p.hidden && !share ? [arr] : []), ...ways.map(to => moved(arr, id, to, wide, high))].flatMap(a => {
+    const key = JSON.stringify(a.columns.map(c => c.places.map(p => p.islands)));
+    if (seen.has(key) || (a !== arr && !fits(a, wide, high))) return [];
+    seen.add(key);
+    const { x, y, w, h, c } = there(a);
+    return [{ arr: a, x, y, w, h, tall: c.places.length === 1 }];
+  });
+}
+/** The one of them that the mouse means: the nearest. It only depends on where the mouse is, not on the way there. `last`: the one that it meant until now, which
+ * it has to leave clearly. One with a column of its own counts by how far you are to its side: between above and below an island, there is none. */
+export function nearest(places, x, y, last = null) {
+  const far = p => {
+    const out = Math.max(p.x - x, x - p.x - p.w, 0) + Math.max(p.y - y, y - p.y - p.h, 0); // how far outside it the mouse is
+    const [across, down] = p.tall ? [1.5, 0.6] : [1, 1];
+    return Math.hypot((x - p.x - p.w / 2) * across, (y - p.y - p.h / 2) * down) + 2 * out - (p === last ? 50 : 0);
+  };
+  return places.reduce((best, p) => (far(p) < far(best) ? p : best));
 }
 /** Put away. The last one stays. */
 export function removed(arr, id, wide, high) {

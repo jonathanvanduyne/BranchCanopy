@@ -1,6 +1,7 @@
 // What Herdr does with the layout, for the tests that move islands.
 import { readFileSync } from "node:fs";
 import { state } from "../design/draw.mjs";
+import { ISLANDS } from "../mod/arrange.js";
 
 const FILE = "/app/layouts/BranchCanopy.json";
 const nodes = node => [node, ...(node.children ?? []).flatMap(nodes)],
@@ -66,4 +67,16 @@ export const railOf = tree => {
   const row = find(tree, "islands").children,
     at = row.findIndex(n => n.id.startsWith("rail-"));
   return at < 0 ? null : at ? "right" : "left";
+};
+/** An arrangement as `lies` writes it: "chat | files*+summary / plan". */
+export const from = text => {
+  const columns = text.split(" | ").map(c => ({
+    size: { weight: 1 },
+    places: c.split(" / ").map(p => {
+      const islands = p.replace(/[()*]/g, "").split("+");
+      return { size: { weight: 1 }, hidden: p.startsWith("("), islands, shown: /(\w+)\*/.exec(p)?.[1] ?? islands[0] };
+    }),
+  }));
+  const there = columns.flatMap(c => c.places.flatMap(p => p.islands));
+  return { columns, away: Object.keys(ISLANDS).filter(id => !there.includes(id)) };
 };

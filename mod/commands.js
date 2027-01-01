@@ -4,7 +4,7 @@ import { nextCommand, run } from "herdr";
 import { asideOf, busy, current, goTo, isHome, needsYou, newWorktree, openReviews, openSetup, openStack, openStuck, openTests, worktrees } from "./data.js";
 import { showBoard } from "./board.js";
 import { focus } from "./focus.js";
-import { nextLayout, openArranger } from "./islands.js";
+import { nextLayout, openArranger, undo } from "./islands.js";
 
 /** Does something in the worktree you are in. */
 const here = fn => {
@@ -29,6 +29,7 @@ export const COMMANDS = {
   plan: () => showBoard(),
   islands: () => openArranger(),
   layout: () => nextLayout(),
+  undo_islands: () => undo(),
 };
 /** The keys that editors have for them, while the keyboard is in the code. In a terminal they belong to what runs there. */
 export function shortcut(e) {

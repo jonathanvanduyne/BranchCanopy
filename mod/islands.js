@@ -149,25 +149,36 @@ export function keep(arr) {
   write(to, n);
   return { n, arr: to };
 }
-const overlay = (kind, props) => {
-  const r = room(arrangement());
+/** The cards, all over the window. Herdr calls that a window of its own: it doesn't darken what is below, as a dialog would, and leaves the keyboard where it is unless
+ * the cards take it. One with the same key takes the place of the one before: two quick changes don't lie over each other. */
+const overlay = props =>
   openOverlay({
     mod: "canopy",
-    kind,
+    kind: "window",
+    key: "canopy-cards",
     frame: "none",
-    // A window with the same key takes the place of the one before: two quick changes don't lie over each other.
-    ...(kind === "window"
-      ? { key: "canopy-cards", at: { x: 0, y: 0 }, width: Math.round(r.w + 2 * GAP + RAIL + 2), height: Math.round(r.h + topOf() + 2 * GAP) }
-      : { width: 1, height: 1 }),
+    at: { x: 0, y: 0 },
+    width: Math.round(kept.wide.get() / zoom()),
+    height: Math.round(room(arrangement()).h + topOf() + GAP),
     props: { part: "arranger", ...props },
   });
-};
 /** Goes to another arrangement: the islands glide there, as cards, while Herdr moves the real ones behind them. `still`: at once. */
 export function rearrange(to, still = false) {
   const now = arrangement();
   if (!now || !to || (busy() && !still)) return;
   const { n, arr } = keep(to);
-  if (!still && moves() && room(now)) overlay("window", { mode: "glide", from: now, to: arr, n });
+  if (!still && moves() && room(now)) overlay({ mode: "glide", from: now, to: arr, n });
+}
+const STEPS = 20;
+/** Keeps how it was, before you change it: `undo` goes back there. */
+export const step = (was = arrangement()) => was && kept.steps.set([...(kept.steps.get() ?? []), was].slice(-STEPS));
+export const undoable = () => Boolean(kept.steps.get()?.length);
+/** Takes the last change back, whatever it was: a move, a size, one that you put away. */
+export function undo() {
+  const steps = kept.steps.get() ?? [];
+  if (!steps.length || busy()) return;
+  kept.steps.set(steps.slice(0, -1));
+  rearrange(steps.at(-1));
 }
 /** One island less. */
 export function withoutIsland(arr, id) {
@@ -181,13 +192,16 @@ export const withIsland = (arr, id) => added(arr, id, ...size({ ...arr, away: ar
 export function putAway(ids, from = arrangement()) {
   if (!from) return;
   const to = ids.reduce(withoutIsland, from);
-  if (!alike(to, from)) rearrange(to);
+  if (alike(to, from)) return;
+  step(from);
+  rearrange(to);
 }
 /** Shows an island, wherever it is: put away, behind another one, or hidden by the focus. `instead`: one that is hidden for it, if it has a place of its own. */
 export function bring(id, instead = null) {
   const now = arrangement();
   if (!now || visible(now, id)) return;
   kept.wanted.set(id);
+  if (!whereIs(now, id)) step(now);
   const to = whereIs(now, id) ? hiding(now, p => p.hidden) : withIsland(now, id),
     { p } = whereIs(to, id),
     other = instead && whereIs(to, instead)?.p;
@@ -212,18 +226,20 @@ export function mend() {
 /** The two at a line, the other way around. */
 export function turn(line) {
   const now = arrangement();
-  if (now) rearrange(turned(now, line));
+  if (!now) return;
+  step(now);
+  rearrange(turned(now, line));
 }
 /** An island is dragged by its top: from here on the cards show where it would go. `grab`: where the mouse is, in the window. */
 export function startDrag(id, grab) {
   const now = arrangement();
   if (!now || busy() || !room(now)) return;
-  overlay("dialog", { mode: "drag", id, grab: { x: grab.x / zoom(), y: grab.y / zoom() } });
+  overlay({ mode: "drag", id, grab: { x: grab.x / zoom(), y: grab.y / zoom() } });
 }
 /** The view to arrange all of them in. */
 export function openArranger() {
   const now = arrangement();
-  if (now && !busy() && room(now)) overlay("dialog", { mode: "edit" });
+  if (now && !busy() && room(now)) overlay({ mode: "edit" });
 }
 
 const MOST = 30;
@@ -261,17 +277,25 @@ export function save(name, arr) {
   }
   one.name = unused(one.name, layouts().map(s => s.name)); // prettier-ignore
   kept.layouts.set([...all, one]);
+  chose(one.name);
   return true;
 }
 export const forget = name => kept.layouts.set(saved().filter(s => s.name !== name));
+/** Puts one back that was just forgotten, where it was. */
+export const remember = (one, at) => kept.layouts.set(saved().toSpliced(at, 0, one));
+/** The one of them that shows: the one that you chose last, if two look the same. */
+export const showing = (all, now) => {
+  const last = all.findIndex(s => s.name === kept.chosen.get() && alike(s.arr, now));
+  return last >= 0 ? last : all.findIndex(s => alike(s.arr, now));
+};
+export const chose = name => kept.chosen.set(name);
 /** The next one of them after the one that shows, for a key. */
 export function nextLayout() {
   const now = arrangement(),
     all = layouts().flatMap(s => (possible(s.arr) ? [{ name: s.name, arr: possible(s.arr) }] : []));
   if (!now) return;
-  const last = all.findIndex(s => s.name === kept.chosen.get() && alike(s.arr, now)), // two can look the same
-    at = last >= 0 ? last : all.findIndex(s => alike(s.arr, now)),
-    { name, arr } = all[(at + 1) % all.length];
+  const { name, arr } = all[(showing(all, now) + 1) % all.length];
   kept.chosen.set(name);
+  step(now);
   rearrange(arr);
 }

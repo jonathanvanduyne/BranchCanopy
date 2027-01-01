@@ -50,16 +50,45 @@ test("those that stay keep their shares, and a whole column takes its width alon
   const three = wide(go(first, "summary", { kind: "column", col: 2 }));
   assert.deepEqual([three.summary[0], three.chat, three.files], [467, [373, 820], [560, 820]], "a new one gets a third, and the others keep their proportion");
 });
-test("where the mouse is says where it would land", () => {
-  const at = (x, y, id = "summary") => lie.targetAt(first, id, x, y, W, H);
-  assert.equal(at(100, 100), null, "over its own place");
-  assert.deepEqual(at(1000, 410), { kind: "tab", col: 1, row: 0 }, "on the middle");
-  assert.deepEqual([at(600, 410), at(1410, 410)], [{ kind: "column", col: 1 }, { kind: "column", col: 2 }]); // prettier-ignore
-  assert.deepEqual([at(1000, 10), at(1000, 810)], [{ kind: "row", col: 1, row: 0 }, { kind: "row", col: 1, row: 1 }]); // prettier-ignore
-  assert.equal(at(1000, 2000), null, "outside");
-  const both = go(first, "summary", { kind: "tab", col: 1, row: 0 });
-  assert.equal(lie.targetAt(both, "summary", 1000, 410, W, H), null, "it shares that place already");
-  assert.deepEqual(lie.targetAt(both, "summary", 1410, 410, W, H), { kind: "column", col: 2 }, "and can leave it again");
+test("the place under the mouse is where it lands, whatever the way there", () => {
+  const at = (x, y, id = "summary", arr = first) => short(lie.nearest(lie.placesFor(arr, id, W, H), x, y).arr);
+  assert.deepEqual([at(282, 160), at(282, 700)], ["summary / chat | files", "chat / summary | files"]);
+  assert.deepEqual([at(1000, 100), at(1000, 440), at(1000, 700)], ["chat | summary / files", "chat | files / summary", "chat | files / summary"]);
+  assert.deepEqual([at(20, 400), at(600, 400), at(1400, 400)], ["summary | chat | files", "chat | summary | files", "chat | files | summary"]);
+  assert.equal(at(1400, 400, "plan"), "summary / chat | files | plan", "one that was put away, too");
+  assert.equal(at(W, 0), "chat | files | summary", "into the corner");
+  const [top, below] = lie.placesFor(first, "summary", W, H).filter(p => p.x > 500 && !p.tall),
+    edge = (top.y + top.h / 2 + below.y + below.h / 2) / 2;
+  assert.equal(lie.nearest([top, below], top.x + 400, edge + 10, top), top, "a tremble doesn't change it");
+  assert.equal(lie.nearest([top, below], top.x + 400, edge + 40, top), below);
+});
+test("with every arrangement, each place can be reached, and lies under the mouse", () => {
+  for (const { arr } of READY)
+    for (const id of Object.keys(lie.ISLANDS)) {
+      const places = lie.placesFor(arr, id, W, H),
+        hit = new Map(places.map(p => [p, 0]));
+      let under = 0,
+        n = 0;
+      for (let x = 5; x < W; x += 20)
+        for (let y = 5; y < H; y += 20) {
+          const p = lie.nearest(places, x, y);
+          hit.set(p, hit.get(p) + 1);
+          under += x >= p.x - 5 && x <= p.x + p.w + 5 && y >= p.y - 5 && y <= p.y + p.h + 5;
+          n++;
+        }
+      assert.ok(under / n > 0.97, `${short(arr)}, ${id}: ${under / n}`);
+      for (const [p, k] of hit) assert.ok(k / n > 0.03, `${id} to ${short(p.arr)}: ${k / n}`);
+    }
+});
+test("where there is no room, there is no place, and sharing one is asked for", () => {
+  assert.deepEqual(lie.placesFor(first, "summary", 800, H).map(p => p.arr).map(short), ["summary / chat | files", "chat / summary | files", "chat | summary / files", "chat | files / summary"]); // prettier-ignore
+  assert.deepEqual(
+    lie.placesFor(first, "summary", W, H, true).map(p => short(p.arr)),
+    ["chat+summary* | files", "chat | files+summary*"],
+  );
+  const hidden = lie.hiding(first, p => p.islands.includes("files"));
+  assert.ok(lie.placesFor(hidden, "files", W, H).every(p => p.w > 0 && lie.visible(p.arr, "files")));
+  assert.deepEqual(lie.placesFor(lie.removed(lie.removed(first, "summary", W, H), "files", W, H), "chat", W, H, true), []);
 });
 test("what is put away comes back where it was, and the last one stays", () => {
   for (const id of ["summary", "chat", "files"]) {
@@ -163,8 +192,8 @@ test("whatever you do, nothing gets lost, and everything has its size", () => {
       high = 500 + random(700);
     const what = random(6);
     if (what < 2) {
-      const to = lie.targetAt(arr, id, random(wide), random(high), wide, high);
-      if (to) arr = lie.moved(arr, id, to, wide, high);
+      const places = lie.placesFor(arr, id, wide, high, !random(3));
+      if (places.length) arr = lie.nearest(places, random(wide), random(high)).arr;
     } else if (what === 2) arr = lie.nudged(arr, id, ["left", "right", "up", "down"][random(4)], wide, high);
     else if (what === 3) arr = lie.removed(arr, id, wide, high);
     else if (what === 4) arr = lie.added(arr, id, wide, high, { col: random(5), row: random(3), alone: Boolean(random(2)), w: random(900), h: random(900) });
@@ -185,8 +214,8 @@ test("install.py builds the same tree, so an update changes nothing", () => {
     trees = [own];
   let arr = first;
   for (let i = 0; i < 40; i++) {
-    const to = lie.targetAt(arr, random(Object.keys(lie.ISLANDS), i * 7), (i * 389) % W, (i * 211) % H, W, H);
-    if (to) arr = lie.moved(arr, random(Object.keys(lie.ISLANDS), i * 7), to, W, H);
+    const places = lie.placesFor(arr, random(Object.keys(lie.ISLANDS), i * 7), W, H, i % 4 === 3);
+    if (places.length) arr = lie.nearest(places, (i * 389) % W, (i * 211) % H).arr;
     if (i % 5 === 4) arr = lie.removed(arr, random(["files", "summary", "plan"], i), W, H);
     trees.push(lie.treeWith(trees.at(-1), i % 3 ? arr : lie.hiding(arr, p => !p.islands.includes("chat") && lie.whereIs(arr, "chat"))));
   }

@@ -4,9 +4,33 @@ import { div } from "gpui-kit";
 import { checking, props } from "herdr";
 import { TINT } from "./colors.js";
 
+let quiet = false;
+export const isQuiet = () => quiet;
+const REACTS = ["tooltip", "hover", "active", "on_hover", "on_click", "on_mouse_down", "on_mouse_up", "on_window_mouse_move", "on_window_mouse_up", "cursor_pointer", "cursor_grab", "tab_index"]; // prettier-ignore
+function stay() {
+  return this;
+}
+/** Draws something that only looks like it: nothing in it answers the mouse, and none of its buttons is on Tab's way. Herdr has nothing that keeps the mouse from
+ * what lies below an element. */
+export function quietly(draw) {
+  const all = Object.getPrototypeOf(div()),
+    were = REACTS.filter(name => typeof all?.[name] === "function").map(name => [name, Object.getOwnPropertyDescriptor(all, name)]);
+  quiet = true;
+  try {
+    for (const [name] of were) Object.defineProperty(all, name, { value: stay, configurable: true, writable: true });
+    return draw();
+  } finally {
+    quiet = false;
+    for (const [name, was] of were) {
+      if (was) Object.defineProperty(all, name, was);
+      else delete all[name];
+    }
+  }
+}
 /** Makes `el` a button for them too. What has the keyboard gets a clear outline, or another ground when it has no outline (`line`: false). `say`: what an
  * icon without words is called. */
 export function reach(el, t, { say = null, line = true } = {}) {
+  if (quiet) return el;
   const named = say ? el.role("button").accessibility_label(say) : el.role("button");
   if (!props()?.overlay) return named;
   return named.tab_index(0).focus(s => (line ? s.border_color(t.foreground) : s.bg(t.foreground + TINT.strong)));

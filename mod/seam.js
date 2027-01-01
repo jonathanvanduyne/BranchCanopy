@@ -7,7 +7,8 @@ import { layout, run } from "herdr";
 import { cornerOf, dragged, lineAt, nameOf, squeezed } from "./arrange.js";
 import { INK } from "./colors.js";
 import { icon, press } from "./data.js";
-import { arrangement, putAway, room, settled, turn, zoom } from "./islands.js";
+import { arrangement, putAway, room, settled, step, turn, zoom } from "./islands.js";
+import { kept } from "./kept.js";
 import { HEIGHT, ICON, ROUND } from "./sizes.js";
 import { theme } from "./theme.js";
 
@@ -18,6 +19,7 @@ export class Drag {
   constructor(lines) {
     this.lines = lines;
     this.from = null;
+    this.away = null; // what goes if you let go now
   }
   get on() {
     return Boolean(this.from);
@@ -43,16 +45,13 @@ export class Drag {
     if (!this.from) return;
     // Another arrangement came in between: what was dragged has another name now.
     if (e.pressed_button !== "left" || nameOf(layout()) !== this.name) {
-      this.from = null;
-      cx.notify();
-      return;
+      return this.end(cx);
     }
     const by = ({ down }) => (down ? e.position.y - this.at.y : e.position.x - this.at.x) / this.zoom,
-      away = this.from.map(line => squeezed(line.from, by(line))).find(Boolean);
-    if (away) {
-      this.from = null;
-      putAway(away, this.before); // with the sizes from before you began, so that it can be used when it comes back
-      return cx.notify();
+      away = this.from.map(line => squeezed(line.from, by(line))).find(Boolean) ?? null;
+    if (String(away) !== String(this.away)) {
+      this.away = away;
+      kept.leaving.set(away ?? []); // the island says it itself: see grip.js
     }
     const sizes = this.from.flatMap(line => dragged(line.from, by(line))),
       now = JSON.stringify(sizes);
@@ -60,9 +59,23 @@ export class Drag {
     this.last = now;
     for (const size of sizes) run("layout.resize", size);
   }
+  /** The button is up. */
+  end(cx) {
+    if (!this.from) return;
+    const { away, before } = this;
+    this.from = this.away = null;
+    if (away) kept.leaving.set([]);
+    if (nameOf(layout()) !== this.name) return cx.notify();
+    if (away)
+      putAway(away, before); // with the sizes from before you began, so that it can be used when it comes back
+    else if (this.last) step(before);
+    cx.notify();
+  }
   /** Makes an element what is dragged. */
   hold(el) {
-    return el.on_mouse_down("left", (e, cx) => this.start(e, cx)).when(this.on, el => el.on_window_mouse_move((e, cx) => this.move(e, cx)));
+    return el
+      .on_mouse_down("left", (e, cx) => this.start(e, cx))
+      .when(this.on, el => el.on_window_mouse_move((e, cx) => this.move(e, cx)).on_window_mouse_up("left", (_e, cx) => this.end(cx)));
   }
 }
 

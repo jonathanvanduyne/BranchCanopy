@@ -3,17 +3,18 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
-import { arrangementOf } from "../mod/arrange.js";
-import { begin, herdr, lies, own, untouched } from "./islands.mjs";
+import { arrangementOf, treeWith } from "../mod/arrange.js";
+import { begin, from, herdr, lies, own, untouched } from "./islands.mjs";
 const { Arranger } = await import("../mod/arranger.js"),
-  { READY, arrangement, keep, save, saved } = await import("../mod/islands.js");
+  { READY, arrangement, keep, save, saved, undo, undoable } = await import("../mod/islands.js");
 
 state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
 /** Opens it, with a clock of its own: `wait` goes on until nothing is left to do. */
-function opened(props, config = {}) {
+function opened(props, config = {}, { wide = 1440, high = 820, lay } = {}) {
   begin();
+  if (lay) begin(treeWith(own(), from(lay)));
   state.zoom = 1;
-  state.shared = new Map([["canopy.wide", 1440], ["canopy.high", 820], ["canopy.config", { repos: [], motion: "all", ...config }]]); // prettier-ignore
+  state.shared = new Map([["canopy.wide", wide], ["canopy.high", high], ["canopy.config", { repos: [], motion: "all", ...config }]]); // prettier-ignore
   state.props = { part: "arranger", overlay: "o1", ...props };
   const view = new Arranger(),
     todo = [],
@@ -32,12 +33,13 @@ function opened(props, config = {}) {
     },
     now: () => lies(view.now),
     html: () => view.render(cx).html(),
-    move: (x, y, pressed_button = "left") => view.move({ local_position: { x, y }, position: { x, y }, pressed_button }, clock),
+    move: (x, y, pressed_button = "left", shift = false) =>
+      view.move({ local_position: { x, y }, position: { x, y }, pressed_button, modifiers: { shift } }, clock),
     /** The mouse stays where it is for a moment. */
     rest() {
       for (const [, fn] of todo.splice(0)) fn(clock);
     },
-    key: key => view.key({ key }, clock),
+    key: (key, keystroke = key) => view.key({ key, keystroke }, clock),
     async wait() {
       const real = Date.now,
         began = real();
@@ -58,49 +60,91 @@ function opened(props, config = {}) {
 }
 const shows = () => lies(arrangement());
 
-test("an island on the mouse makes the others give room, and gets its place in the file when it is let go", async () => {
+test("the others lie around the island on the mouse, and it lands where it is when it is let go", async () => {
   const o = opened({ mode: "drag", id: "summary", grab: { x: 290, y: 70 } });
-  assert.match(o.html(), /Summary[^]*Files|Files[^]*Summary/);
-  o.move(300, 90);
-  assert.equal(o.now(), "summary / chat | files", "over its own place");
-  o.move(700, 400);
-  o.move(1100, 100);
-  assert.equal(o.now(), "summary / chat | files", "nobody jumps aside when it only passes");
-  o.rest();
-  assert.equal(o.now(), "chat | summary / files");
-  o.move(1420, 600);
-  o.rest();
-  assert.equal(o.now(), "chat | files | summary");
+  assert.match(o.html(), /Hold Shift to share a place/);
+  for (const [x, y, want] of [
+    [300, 90, "summary / chat | files"],
+    [1100, 160, "chat | summary / files"],
+    [1100, 700, "chat | files / summary"],
+    [1420, 500, "chat | files | summary"],
+    [300, 90, "summary / chat | files"],
+    [1420, 500, "chat | files | summary"],
+  ]) {
+    o.move(x, y);
+    assert.equal(o.now(), want, `${x}, ${y}`);
+  }
   assert.ok(untouched(), "nothing is written on the way");
-  o.move(1420, 600, null);
+  o.move(1420, 500, null);
   await o.wait();
-  assert.deepEqual([o.gone, shows()], [true, "chat | files | summary"]);
+  assert.deepEqual([o.gone, shows(), undoable()], [true, "chat | files | summary", true]);
+  undo();
+  await herdr();
+  assert.equal(shows(), "summary / chat | files");
 });
-test("let go quickly, it still goes where the mouse was", async () => {
+test("taken up at its top, it stays where it is until the mouse has gone some way", () => {
+  for (const [id, x, y] of [
+    ["chat", 290, 400],
+    ["files", 1008, 70],
+    ["summary", 290, 70],
+  ]) {
+    // prettier-ignore
+    const o = opened({ mode: "drag", id, grab: { x, y } });
+    for (const [dx, dy] of [
+      [0, 0],
+      [10, 6],
+      [-20, 10],
+      [5, 25],
+    ]) {
+      // prettier-ignore
+      o.move(x + dx, y + dy);
+      assert.equal(o.now(), "summary / chat | files", `${id} ${dx} ${dy}`);
+    }
+  }
+});
+test("with Shift it shares a place, and without it again it doesn't", async () => {
   const o = opened({ mode: "drag", id: "summary", grab: { x: 290, y: 70 } });
-  o.move(1420, 600);
-  o.move(1420, 600, null);
+  o.move(1100, 500, "left", true);
+  assert.equal(o.now(), "chat | files+summary*");
+  assert.match(o.html(), /Let go to share this place/);
+  o.move(1100, 700);
+  assert.equal(o.now(), "chat | files / summary");
+  o.move(1100, 500, "left", true);
+  o.move(1100, 500, null);
   await o.wait();
-  assert.equal(shows(), "chat | files | summary");
+  assert.equal(shows(), "chat | files+summary*");
 });
 test("let go where it was, or with Escape, nothing is written", async () => {
-  for (const end of [o => o.move(300, 90, null), o => (o.move(1100, 100), o.rest(), o.key("escape"))]) {
+  for (const end of [o => o.move(300, 90, null), o => (o.move(1100, 100), o.key("escape"))]) {
     const o = opened({ mode: "drag", id: "summary", grab: { x: 290, y: 70 } });
     end(o);
     assert.ok(untouched());
     await o.wait();
-    assert.deepEqual([o.gone, shows()], [true, "summary / chat | files"]);
+    assert.deepEqual([o.gone, shows(), undoable()], [true, "summary / chat | files", false]);
   }
 });
-test("there is no place for it where the others would get too small", () => {
-  const o = opened({ mode: "drag", id: "summary", grab: { x: 290, y: 70 } });
-  state.shared.set("canopy.wide", 900);
-  o.move(880, 400);
-  o.rest();
-  assert.equal(o.now(), "summary / chat | files", "three columns don't fit");
-  o.move(600, 65);
-  o.rest();
-  assert.equal(o.now(), "chat | summary / files");
+test("there is no place for it where the others would get too small, and it says so when there is none at all", () => {
+  let o = opened({ mode: "drag", id: "summary", grab: { x: 290, y: 70 } }, {}, { wide: 820 });
+  o.move(800, 400);
+  assert.match(o.now(), /^chat \| (summary \/ files|files \/ summary)$/, "three columns don't fit");
+  o = opened({ mode: "drag", id: "files", grab: { x: 290, y: 70 } }, {}, { wide: 820, high: 250, lay: "chat | files" });
+  o.move(200, 150);
+  assert.match(o.html(), /There is no room for it anywhere else|Hold Shift/);
+});
+test("an island comes out of the bar, and goes onto it", async () => {
+  let o = opened({ mode: "drag", id: "files", grab: { x: 1420, y: 100 } }, {}, { lay: "summary / chat" });
+  assert.match(o.html(), /Let go to put Files away/);
+  o.move(1200, 400);
+  assert.equal(o.now(), "summary / chat | files");
+  o.move(1200, 400, null);
+  await o.wait();
+  assert.equal(shows(), "summary / chat | files");
+  o = opened({ mode: "drag", id: "summary", grab: { x: 700, y: 70 } }, {}, { lay: "summary / chat" });
+  o.move(1425, 300);
+  assert.equal(o.now(), "chat");
+  o.move(1425, 300, null);
+  await o.wait();
+  assert.equal(shows(), "chat");
 });
 test("it goes away only when Herdr shows the new places, or when that takes too long", async () => {
   const o = opened({ mode: "glide", to: READY[3].arr, n: 2 });
@@ -144,10 +188,17 @@ test("all of them can be arranged by keyboard", async () => {
 });
 test("adding, putting away, saving and going back are a click each", async () => {
   const o = opened({ mode: "edit" });
-  click(o.view, "add-plan");
+  click(o.view, "island-plan");
   assert.equal(o.now(), "summary / chat | files | plan");
   click(o.view, "card-away-summary");
   assert.equal(o.now(), "chat | files | plan");
+  click(o.view, "island-files");
+  assert.equal(o.now(), "chat | plan");
+  for (const want of ["chat | files | plan", "summary / chat | files | plan"]) {
+    click(o.view, "arrange-undo");
+    assert.equal(o.now(), want);
+  }
+  click(o.view, "card-away-summary");
   save("Three", o.view.now);
   assert.match(o.html(), /Three/);
   click(o.view, "layout-0");
@@ -157,10 +208,62 @@ test("adding, putting away, saving and going back are a click each", async () =>
   o.view.over = "Three"; // its buttons show under the mouse
   click(o.view, `forget-${READY.length}`);
   assert.deepEqual(saved(), []);
+  click(o.view, "layout-back");
+  assert.deepEqual(saved().map(s => s.name), ["Three"]); // prettier-ignore
   click(o.view, "layout-2");
   click(o.view, "arrange-cancel", o.clock);
   await o.wait();
-  assert.deepEqual([o.gone, shows()], [true, "summary / chat | files"]);
+  assert.deepEqual([o.gone, shows(), undoable()], [true, "summary / chat | files", false]);
+});
+test("of two that share a place you take the one that you see, and a name brings the other one to the front", () => {
+  const o = opened({ mode: "edit" }, {}, { lay: "chat | files*+summary" }),
+    order = [...o.html().matchAll(/(?:Files|Summary)(?=<)/g)];
+  assert.ok(order.length);
+  state.clicks = new Map();
+  o.view.render(cx);
+  assert.ok(state.clicks.has("card-away-files") && !state.clicks.has("card-away-summary"), "nothing of the one behind can be used");
+  o.view.front("summary");
+  assert.equal(o.now(), "chat | files+summary*");
+  o.view.lift("summary", 1100, 90);
+  o.move(290, 700);
+  assert.equal(o.now(), "chat / summary | files");
+  o.move(290, 700, null);
+  o.key("z", "ctrl-z");
+  assert.equal(o.now(), "chat | files+summary*");
+});
+test("dragged below the cards, an island is put away", () => {
+  const o = opened({ mode: "edit" });
+  o.view.lift("summary", 290, 90);
+  o.move(290, 810);
+  assert.match(o.html(), /Let go to put Summary away/);
+  o.move(290, 810, null);
+  assert.equal(o.now(), "chat | files");
+  o.view.toggle("summary");
+  assert.equal(o.now(), "summary / chat | files", "and comes back to its place");
+});
+test("Tab goes from the view to its buttons: what keeps the keyboard there comes before the first and after the last", () => {
+  const o = opened({ mode: "edit" }),
+    ids = [],
+    root = o.view.render(cx);
+  const was = state.kit.div;
+  assert.ok(root.html().length && was);
+  const text = readFileSync(new URL("../mod/arranger.js", import.meta.url), "utf8");
+  for (const mark of ["before(this)", "this.cards(f, t)", "this.dock(f, t)", "behind(this)"]) ids.push(text.lastIndexOf(mark));
+  assert.deepEqual(
+    ids,
+    [...ids].sort((a, b) => a - b),
+  );
+});
+test("the cards show what is in the islands", () => {
+  const o = opened({ mode: "drag", id: "summary", grab: { x: 290, y: 70 } });
+  state.spaces = [{ id: "a", name: "a", folder: "/w/a", active: true, tabs: [{ id: "t", name: "Claude", active: true }] }];
+  state.panes = [{ tab: "t", terminal: "t1" }];
+  state.rows = { total: 2, rows: ["Shall I add it?", ""].map(text => ({ cells: [...text].map(text => ({ text })) })) };
+  const again = opened({ mode: "drag", id: "summary", grab: { x: 290, y: 70 } });
+  assert.match(again.html(), /Shall I add it\?/);
+  assert.match(o.html(), /Source Control/);
+  state.spaces = state.panes = [];
+  state.rows = null;
 });
 test("without the plan board, no layout brings it", () => {
   const o = opened({ mode: "edit" }, { plan_board: false });

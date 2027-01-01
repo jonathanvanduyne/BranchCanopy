@@ -135,6 +135,7 @@ function element(style = {}, inside = "") {
             );
           };
         return (...given) => {
+          if (name === "map") return given[0](self);
           if (name === "when") return given[0] ? given[1](self) : self;
           if (given.some(v => v === undefined || Number.isNaN(v))) throw new Error(`${name} was given ${given}`);
           if (name === "id") own = given[0];
@@ -221,6 +222,7 @@ state.herdr = {
   panes: () => state.panes,
   layout: () => state.layout,
   terminals: () => [],
+  terminalRows: () => state.rows ?? null,
   fonts: () => ["Inter", "Hack"],
   focused: none,
   window: () => ({ platform: state.platform, active: true, buttons: false, fullscreen: state.fullscreen }),
@@ -282,6 +284,14 @@ export const cx = {
   timer: { every() {}, after() {} },
   stop_propagation() {},
   open_url() {},
+  /** A view in the view: it is drawn where it lies. */
+  new(Class, props) {
+    const view = new Class();
+    view.init?.(props, cx);
+    view.html = () => view.render(cx).html();
+    view.texts = (...on) => view.render(cx).texts(...on);
+    return view;
+  },
 };
 /** Draws a part, and clicks what has this id in it. What isn't there, or can't be clicked, is an error. */
 export function click(part, id, context = cx) {

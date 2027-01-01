@@ -12,6 +12,7 @@
     { "title": "Run the tests of this worktree", "command": "canopy.tests", "group": "BranchCanopy", "words": "check" },
     { "title": "Focus on the chat, or bring the islands back", "command": "canopy.focus", "group": "BranchCanopy", "words": "hide show zoom maximize full plan" },
     { "title": "Arrange the islands", "command": "canopy.islands", "group": "BranchCanopy", "words": "layout move drag resize add remove hide show panel window" },
+    { "title": "Undo the last change of the islands", "command": "canopy.undo_islands", "group": "BranchCanopy", "words": "back revert layout move size" },
     { "title": "Next layout of the islands", "command": "canopy.layout", "group": "BranchCanopy", "words": "switch saved standard plan build review arrange" },
     { "title": "Plan board", "command": "canopy.plan", "group": "BranchCanopy", "words": "steps files tables diagram feature" },
     { "title": "BranchCanopy settings", "command": "canopy.settings", "group": "BranchCanopy", "words": "setup sign in" }

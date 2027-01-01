@@ -9,6 +9,7 @@ import { iconButton } from "./button.js";
 import { badge } from "./chip.js";
 import { INK } from "./colors.js";
 import { current, isHome, openOn, prefers, prOf, showUpdates, spaceOf } from "./data.js";
+import { holds } from "./grip.js";
 import { ABOUT, arrangement, bring, fold, mend, openArranger, rearrange, room, stuck } from "./islands.js";
 import { kept } from "./kept.js";
 import { HEIGHT, SPACE } from "./sizes.js";
@@ -91,12 +92,13 @@ export function waiting(id, t) {
 const divider = t => div().flex_none().w(HEIGHT.chip).h(1).bg(t.input);
 /** The bar. arrange.js says when there is one, and on which side. */
 export class Rail {
-  /** One of its buttons. `n`: what waits there, `color`: of that number. */
-  item(id, mark, tip, { n = 0, color }, t, fn) {
+  /** One of its buttons. `n`: what waits there, `color`: of that number. `island`: what it stands for, and can be dragged out as. */
+  item(id, mark, tip, { n = 0, color }, t, fn, island = null) {
+    const el = iconButton(id, mark, island ? `${tip}\nDrag it to where you want it` : tip, t, fn, { size: HEIGHT.compact, color: t.muted, over: t.hover });
     return div()
       .relative()
       .flex_none()
-      .child(iconButton(id, mark, tip, t, fn, { size: HEIGHT.compact, color: t.muted, over: t.hover }))
+      .child(island ? holds(this, island, el, false) : el)
       .children(n ? [badge(n, color, t.chrome, t)] : []);
   }
   /** The buttons of an island. The files have one for each of their tabs. */
@@ -104,10 +106,18 @@ export class Rail {
     const has = waiting(id, t);
     if (id !== "files")
       return [
-        this.item(`rail-${id}`, ABOUT[id].mark, [ABOUT[id].words, has.words].filter(Boolean).join("\n"), has, t, () => {
-          if (id === "summary" && has.n) showUpdates("todo");
-          bring(id);
-        }),
+        this.item(
+          `rail-${id}`,
+          ABOUT[id].mark,
+          [ABOUT[id].words, has.words].filter(Boolean).join("\n"),
+          has,
+          t,
+          () => {
+            if (id === "summary" && has.n) showUpdates("todo");
+            bring(id);
+          },
+          id,
+        ),
       ];
     const changed = kept.git.get()?.files?.length ?? 0,
       show = tab => () => {
@@ -115,9 +125,9 @@ export class Rail {
         bring("files");
       };
     return [
-      this.item("rail-files", "files", "Files", {}, t, show("files")),
-      this.item("rail-changes", "git-branch", "Source Control", { n: changed, color: t.accent }, t, show("changes")),
-      this.item("rail-search", "search", "Search", {}, t, show("search")),
+      this.item("rail-files", "files", "Files", {}, t, show("files"), id),
+      this.item("rail-changes", "git-branch", "Source Control", { n: changed, color: t.accent }, t, show("changes"), id),
+      this.item("rail-search", "search", "Search", {}, t, show("search"), id),
     ];
   }
   render() {

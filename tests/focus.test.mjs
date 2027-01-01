@@ -3,12 +3,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
-import { ISLANDS, arrangementOf, foldsOf } from "../mod/arrange.js";
-import { begin, find, herdr, lies, own, railOf, untouched } from "./islands.mjs";
+import { arrangementOf, foldsOf } from "../mod/arrange.js";
+import { begin, find, from, herdr, lies, own, railOf, untouched } from "./islands.mjs";
 const { Rail, anyFolded, crowd, focus, open } = await import("../mod/focus.js"),
-  { READY, arrangement, bring, fold, nextLayout, putAway, rearrange, save, saved, forget, openArranger, startDrag } = await import("../mod/islands.js"),
+  { READY, arrangement, bring, fold, nextLayout, putAway, rearrange, save, saved, forget, openArranger, startDrag, undo, undoable, turn } =
+    await import("../mod/islands.js"),
   { Drag } = await import("../mod/seam.js"),
-  { openFile } = await import("../mod/data.js");
+  { openFile } = await import("../mod/data.js"),
+  { Explorer } = await import("../mod/explorer.js"),
+  { div } = state.kit;
 
 state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
 const now = () => lies(arrangement());
@@ -118,20 +121,35 @@ test("the bar says what waits, and leads there", async () => {
   state.agents = [];
   state.spaces = [];
 });
-test("an island that is dragged too small to use is put away, with the size it had", async () => {
+test("dragged too small to use, an island goes when you let go, and not if you think better of it", async () => {
   start();
   const drag = new Drag([{ col: 1 }]),
+    on = { ...cx, stop_propagation() {} },
     at = x => ({ position: { x, y: 0 }, pressed_button: "left" }),
-    before = arrangement();
-  drag.start(at(0), { ...cx, stop_propagation() {} });
-  for (const x of [300, 480, 520, 560, 700]) if (drag.on) drag.move(at(x), cx);
-  assert.equal(drag.on, false);
+    before = arrangement(),
+    leaving = () => state.shared.get("canopy.leaving") ?? [];
+  const share = arr => arr.columns[1].size.weight / (arr.columns[0].size.weight + arr.columns[1].size.weight);
+  drag.start(at(0), on);
+  for (const x of [300, 480, 700]) drag.move(at(x), on);
+  assert.deepEqual([drag.on, leaving()], [true, ["files"]]);
+  state.props = { part: "explorer" };
+  assert.match(new Explorer().render.call(Object.assign(new Explorer(), { draw: () => div() }), cx).html(), /Let go to put Files away/);
+  drag.move(at(100), on);
+  assert.deepEqual(leaving(), []);
+  drag.end(on);
   await herdr();
-  assert.equal(now(), "summary / chat");
+  assert.equal(now(), "summary / chat | files");
+  undo();
+  await herdr();
+  assert.ok(Math.abs(share(arrangement()) - share(before)) < 0.01, "a size can be taken back, too");
+  drag.start(at(0), on);
+  drag.move(at(700), on);
+  drag.end(on);
+  await herdr();
+  assert.deepEqual([now(), leaving()], ["summary / chat", []]);
   bring("files");
   await herdr();
-  const share = arr => arr.columns[1].size.weight / (arr.columns[0].size.weight + arr.columns[1].size.weight);
-  assert.ok(Math.abs(share(arrangement()) - share(before)) < 0.01);
+  assert.ok(Math.abs(share(arrangement()) - share(before)) < 0.01, "with the size it had");
 });
 test("a line isn't dragged while the islands are on their way", async () => {
   start();
@@ -213,7 +231,7 @@ test("things move over the islands only when they may move at all", async () => 
   assert.deepEqual(state.overlays.map(o => [o.kind, o.props.mode]), [["window", "glide"]]); // prettier-ignore
   startDrag("chat", { x: 5, y: 5 });
   openArranger();
-  assert.deepEqual(state.overlays.slice(1).map(o => [o.kind, o.props.mode]), [["dialog", "drag"], ["dialog", "edit"]]); // prettier-ignore
+  assert.deepEqual(state.overlays.slice(1).map(o => [o.kind, o.props.mode]), [["window", "drag"], ["window", "edit"]]); // prettier-ignore
   state.shared.delete("canopy.wide");
   state.overlays = [];
   startDrag("chat", { x: 5, y: 5 });
@@ -237,18 +255,6 @@ test("with a layout that isn't this one, nothing happens and nothing breaks", ()
   assert.deepEqual([state.ran, state.overlays, untouched()], [[], [], true]);
   assert.ok(find(own(), "islands"));
 });
-/** An arrangement as `lies` writes it: "chat | files*+summary / plan". */
-const from = text => {
-  const columns = text.split(" | ").map(c => ({
-    size: { weight: 1 },
-    places: c.split(" / ").map(p => {
-      const islands = p.replace(/[()*]/g, "").split("+");
-      return { size: { weight: 1 }, hidden: p.startsWith("("), islands, shown: /(\w+)\*/.exec(p)?.[1] ?? islands[0] };
-    }),
-  }));
-  const there = columns.flatMap(c => c.places.flatMap(p => p.islands));
-  return { columns, away: Object.keys(ISLANDS).filter(id => !there.includes(id)) };
-};
 const go = async text => {
   rearrange(from(text), true);
   await herdr();
@@ -418,4 +424,56 @@ test("the key for the next layout gets past two that look the same, and leaves o
     seen.push(now());
   }
   assert.deepEqual(seen, ["chat", "chat | files", "files | summary / chat", "chat | files", "files", "summary / chat | files", "chat"]);
+});
+test("undo goes back step by step, whatever it was, and stops at the first", async () => {
+  start();
+  const seen = [now()];
+  for (const does of [() => putAway(["summary"]), () => turn({ col: 1 }), () => bring("summary"), () => nextLayout()]) {
+    does();
+    await herdr();
+    seen.push(now());
+  }
+  focus(); // only for a while: nothing to undo
+  await herdr();
+  focus();
+  await herdr();
+  assert.ok(
+    seen.every((s, i) => s !== seen[i - 1]),
+    seen.join("   "),
+  );
+  for (const want of seen.reverse().slice(1)) {
+    assert.ok(undoable());
+    undo();
+    await herdr();
+    assert.equal(now(), want);
+  }
+  assert.ok(!undoable());
+  undo();
+  await herdr();
+  assert.ok(untouched());
+});
+test("the handle opens once the mouse rests on it, and two quick drags are no double click", async () => {
+  const { grip, holds } = await import("../mod/grip.js"),
+    { theme } = await import("../mod/theme.js");
+  start();
+  const self = {},
+    html = () => grip(self, "summary", theme()).html();
+  assert.doesNotMatch(html(), /Arrange all islands/);
+  self.grip.over = true;
+  assert.match(html(), /Arrange all islands[^]*Put Summary away/);
+  assert.doesNotMatch(html(), /Undo/);
+  putAway(["files"]);
+  await herdr();
+  assert.match(html(), /Undo the last change/);
+  const got = {},
+    el = { on_mouse_down: (_b, fn) => ((got.down = fn), el), when: () => el },
+    press = click_count => got.down({ click_count, position: { x: 1, y: 1 } }, { ...cx, stop_propagation() {} });
+  state.overlays = [];
+  holds(self.grip, "summary", el);
+  self.grip.dragged = Date.now() - 300;
+  press(2);
+  assert.deepEqual([state.overlays, self.grip.held.id], [[], "summary"]);
+  self.grip.dragged = 0;
+  press(2);
+  assert.equal(state.overlays[0].props.mode, "edit");
 });

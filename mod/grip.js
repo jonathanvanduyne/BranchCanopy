@@ -1,26 +1,29 @@
-// The handle at the top of an island: drag it to another place, or click it twice to arrange all of them. Under the mouse it also has the button that puts the
-// island away. And the names over a place that several islands share.
+// The handle at the top of an island: drag it to another place, or click it twice to arrange all of them. Once the mouse rests on it, it also
+// has the buttons to arrange all of them, to undo the last change, and to put the island away. And the names over a place that several islands share.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { props, run } from "herdr";
 import { ISLANDS } from "./arrange.js";
-import { closeX } from "./button.js";
+import { iconButton } from "./button.js";
 import { badge } from "./chip.js";
-import { INK } from "./colors.js";
 import { icon, press } from "./data.js";
 import { waiting } from "./focus.js";
-import { ABOUT, arrangement, openArranger, putAway, startDrag, zoom } from "./islands.js";
+import { ABOUT, arrangement, openArranger, putAway, startDrag, undo, undoable } from "./islands.js";
+import { kept } from "./kept.js";
+import { isQuiet } from "./keys.js";
 import { HEIGHT, ICON, ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
 
-const WIDE = 76; // with its × beside it
-const FAR = 5; // so many pixels, and it isn't a click anymore
-/** Makes `el` what an island is dragged by. `self` remembers where the button went down. */
-export function holds(self, id, el) {
+const FAR = 5, // so many pixels, and it isn't a click anymore
+  TWICE = 700, // two drags right after each other are no double click
+  DWELL = 120, // the mouse stays for a moment before the handle opens: what is below it can be reached past it
+  OPEN = 22;
+/** Makes `el` what an island is dragged by. `self` remembers where the button went down. `twice`: does a double click arrange all of them? */
+export function holds(self, id, el, twice = true) {
   return el
     .on_mouse_down("left", (e, cx) => {
       cx.stop_propagation();
-      if (e.click_count === 2) {
+      if (twice && e.click_count === 2 && Date.now() - (self.dragged ?? 0) > TWICE) {
         self.held = null; // of the first of the two clicks
         return openArranger();
       }
@@ -35,7 +38,10 @@ export function holds(self, id, el) {
         if (e.pressed_button === "left" && !moved) return;
         self.held = null;
         self.over = false; // the cards are over it from now on, so nobody says that the mouse has left
-        if (e.pressed_button === "left") startDrag(id, e.position);
+        if (e.pressed_button === "left") {
+          self.dragged = Date.now();
+          startDrag(id, e.position);
+        }
         cx.notify();
       }),
     );
@@ -43,69 +49,88 @@ export function holds(self, id, el) {
 /** The handle itself, over whatever is at the top of the island `id`. The island has to be `relative`. */
 export function grip(self, id, t) {
   self.grip ??= {};
-  const over = self.grip.over,
-    alone = (arrangement()?.columns.flatMap(c => c.places) ?? []).length < 2;
-  return h_flex()
-    .absolute()
-    .top(0)
-    .left(0)
-    .right(0)
-    .h(HEIGHT.chip + 2)
-    .items_start()
-    .justify_center()
-    .child(
+  const g = self.grip,
+    over = g.over && !isQuiet(),
+    leaving = kept.leaving.get()?.includes(id) && !isQuiet(),
+    alone = (arrangement()?.columns.flatMap(c => c.places) ?? []).length < 2,
+    small = (name, mark, tip, fn) => iconButton(`${name}-${id}`, mark, tip, t, fn, { size: HEIGHT.chip, color: t.muted, over: t.hover });
+  const whole = h_flex().absolute().top(0).left(0).right(0).items_start().justify_center();
+  if (leaving)
+    return whole.h(OPEN).child(
       h_flex()
-        .id(`grip-${id}`)
-        .flex_none()
-        .h(over ? HEIGHT.chip + 2 : SPACE.wide)
-        .w(over ? WIDE : 56)
-        .px(SPACE.tight)
+        .id(`leaving-${id}`)
+        .h(OPEN)
+        .px(SPACE.button)
+        .gap(SPACE.close)
         .items_center()
-        .justify_center()
-        .gap(SPACE.tight)
         .rounded_b(ROUND.item)
-        .bg(over ? t.raised : INK.clear)
-        .on_hover((now, cx) => {
-          self.grip.over = now;
-          cx.notify();
-        })
-        // Nobody says that the mouse has left when something opened over it.
-        .when(over, el =>
-          el.on_window_mouse_move(({ local_position: at }, cx) => {
-            if (at.x >= 0 && at.y >= 0 && at.x <= WIDE * zoom() && at.y <= (HEIGHT.chip + 2) * zoom()) return;
-            self.grip.over = false;
-            cx.notify();
-          }),
-        )
-        .children(over ? [div().w(HEIGHT.chip - 2)] : [])
-        .child(
-          holds(
-            self.grip,
-            id,
-            h_flex()
-              .id(`hold-${id}`)
-              .flex_1()
-              .h_full()
-              .items_center()
-              .justify_center()
-              .cursor_grab()
-              .tooltip(`Drag to move ${ABOUT[id].name}\nClick twice to arrange all islands`),
-          ).child(
-            div()
-              .w(over ? 22 : 28)
-              .h(3)
-              .rounded(circle(3))
-              .bg(over ? t.muted : t.outline),
-          ),
-        )
-        .children(
-          over && !alone
-            ? [closeX(`away-${id}`, HEIGHT.chip - 2, `Put ${ABOUT[id].name} away\nIt keeps its place in the bar at the edge`, t, () => putAway([id]))]
-            : over
-              ? [div().w(HEIGHT.chip - 2)]
-              : [],
-        ),
+        .bg(t.warning)
+        .text_size(TEXT.small)
+        .font_medium()
+        .text_color(t.background)
+        .child(icon("minus", ICON.small, t.background))
+        .child(`Let go to put ${ABOUT[id].name} away`),
     );
+  return whole.h(over ? OPEN : SPACE.button).child(
+    h_flex()
+      .id(`grip-${id}`)
+      .flex_none()
+      .h_full()
+      .min_w(72)
+      .px(over ? SPACE.tight : 0)
+      .gap(SPACE.tight)
+      .items_center()
+      .justify_center()
+      .rounded_b(ROUND.item)
+      .when(over, el => el.bg(t.raised).border_1().border_t(0).border_color(t.input))
+      .on_hover((now, cx) => {
+        g.near = now;
+        if (!now) g.over = false;
+        else
+          cx.timer.after(DWELL, cx => {
+            if (!g.near || g.held) return;
+            g.over = true;
+            cx.notify();
+          });
+        cx.notify();
+      })
+      // Nobody says that the mouse has left when something opened over it.
+      .when(over, el =>
+        el.on_window_mouse_move(({ local_position: at, bounds }, cx) => {
+          if (at.x >= 0 && at.y >= 0 && at.x <= bounds.width && at.y <= bounds.height) return;
+          g.over = g.near = false;
+          cx.notify();
+        }),
+      )
+      .children(over ? [small("arrange", "mods/canopy/islands.svg", "Arrange all islands", () => openArranger())] : [])
+      .children(over && undoable() ? [small("undo", "mods/canopy/undo.svg", "Undo the last change of the islands", () => undo())] : [])
+      .child(
+        holds(
+          g,
+          id,
+          h_flex()
+            .id(`hold-${id}`)
+            .flex_1()
+            .min_w(over ? 44 : 72)
+            .h_full()
+            .items_center()
+            .justify_center()
+            .cursor_grab()
+            .tooltip(`Drag to move ${ABOUT[id].name}\nClick twice to arrange all islands`),
+        ).child(
+          div()
+            .w(over ? 28 : 36)
+            .h(4)
+            .rounded(circle(4))
+            .bg(over ? t.muted : t.outline),
+        ),
+      )
+      .children(
+        over && !alone
+          ? [small("away", "minus", `Put ${ABOUT[id].name} away\nIt waits in the bar at the edge, and comes back to its place`, () => putAway([id]))]
+          : [],
+      ),
+  );
 }
 
 /** The names of the islands that share a place. One of them shows, the others have a number when something waits in them. */
@@ -148,7 +173,7 @@ export class Tabs {
           )
             .child(icon(ABOUT[id].mark, ICON.small, on ? t.accent : t.muted))
             .child(ABOUT[id].name)
-            .child(closeX(`tab-away-${id}`, HEIGHT.chip - 2, `Put ${ABOUT[id].name} away`, t, (_e, cx) => (cx.stop_propagation(), putAway([id]))))
+            .child(iconButton(`tab-away-${id}`, "minus", `Put ${ABOUT[id].name} away`, t, () => putAway([id]), { size: HEIGHT.chip - 2, over: t.hover }))
             .children(n ? [badge(n, color, t.chrome, t)] : []);
         }),
       );

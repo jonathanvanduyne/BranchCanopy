@@ -135,7 +135,11 @@ export const kept = {
   layouts: part("layouts", ["islands.js"]),
   /** { n, arr, at } or { n, failed, at }: the arrangement that the layout's file gets, until Herdr shows it */
   going: part("going", ["islands.js"]),
-  /** The name of the layout that the key chose last */
+  /** [arrangement]: how the islands were before each of your last changes */
+  steps: part("steps", ["islands.js"]),
+  /** [island]: the ones that go if you let go of the line now */
+  leaving: part("leaving", ["seam.js"]),
+  /** The name of the layout that you chose last */
   chosen: part("chosen", ["islands.js"]),
   /** The island that you asked for last: in a narrow window, it stays */
   wanted: part("wanted", ["focus.js", "islands.js"]),
