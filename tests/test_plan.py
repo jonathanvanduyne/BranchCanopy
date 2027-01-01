@@ -74,12 +74,19 @@ class Plan(unittest.TestCase):
         self.assertEqual({f["path"]: f["change"] for f in got["files"]}, {"src/worm.ts": "add", "src/disco.ts": "edit", "src/old.ts": "remove", "src/b.ts": "rename"})
         self.assertEqual([(s["text"], s["state"]) for s in got["steps"]][-2:], [("Add the worm", "todo"), ("Test it with npm test", "done")])
         rows = [{"message": {"content": [{"type": "tool_use", "name": "ExitPlanMode", "input": {"plan": text}}]}}, {"message": {"content": "later"}}]
-        with mock.patch.object(plan, "claude_rows", return_value=iter([(1, rows)])):
+        with mock.patch.object(plan, "claude_files", return_value=iter([(1, "f", rows)])):
             self.assertEqual(plan.read(self.dir, self.dir)["title"], "Sleepy penguins")
+        plan.change(self.dir, self.dir, lambda now: plan.step(now, "1", "done"))
+        with mock.patch.object(plan, "claude_files", return_value=iter([(1, "f", rows)])):
+            self.assertIsNone(plan.read(self.dir, self.dir), "the same plan again: the step that is done stays done")
+        plan.change(self.dir, self.dir, lambda _: None)
+        with mock.patch.object(plan, "claude_files", return_value=iter([(1, "f", rows)])):
+            self.assertIsNone(plan.read(self.dir, self.dir), "you cleared it: it stays away")
         plan.change(self.dir, self.dir, lambda _: plan.understood({"title": "Mine"}))
-        with mock.patch.object(plan, "claude_rows", return_value=iter([(1, rows)])):
+        with mock.patch.object(plan, "claude_files", return_value=iter([(1, "f", rows)])):
+            os.unlink(os.path.join(self.dir, "plans-read.json"))
             self.assertEqual(plan.read(self.dir, self.dir)["title"], "Mine", "one that was written for the board stays")
-        with mock.patch.object(plan, "claude_rows", return_value=iter([(2, []), (1, rows)])):
+        with mock.patch.object(plan, "claude_files", return_value=iter([(2, "g", []), (1, "f", rows)])):
             self.assertIsNone(plan.read(self.dir, self.dir), "an older chat's plan is not this one's")
 
     def test_the_command_as_the_ai_tool_runs_it(self):

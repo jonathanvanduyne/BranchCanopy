@@ -292,27 +292,30 @@ function repoHeaders(dialog, t) {
     );
 }
 
-/** What the menu on a card offers. */
-function cardMenu(dialog, t) {
-  const on = prefers("card_icons");
-  const picks = h_flex()
-    .flex_wrap()
-    .gap(6)
-    .children(
-      CARD_ICONS.map(id =>
-        dialog.pick(`icon-${id}`, ICONS[id][1], ICONS[id][0], t.accent, on.includes(id), t, (_e, cx) =>
-          dialog.prefer(
-            cx,
-            "card_icons",
-            CARD_ICONS.filter(i => on.includes(i) !== (i === id)),
-          ),
-        ),
-      ),
+/** Several to choose from, each on or off by itself. `all`: {id: [name, icon]}. Without an icon a tick says that it is on. */
+function several(dialog, key, title, all, t) {
+  const on = prefers(key),
+    ids = Object.keys(all);
+  const flip = id => (_e, cx) =>
+    dialog.prefer(
+      cx,
+      key,
+      ids.filter(i => on.includes(i) !== (i === id)),
     );
   return known(
-    v_flex().gap(6).child(div().text_size(TEXT.control).child("Its menu behind the three dots has")).child(picks),
-    "Its menu behind the three dots has",
-    ...Object.values(ICONS).map(([, name]) => name),
+    v_flex()
+      .gap(6)
+      .child(div().text_size(TEXT.control).child(title))
+      .child(
+        h_flex()
+          .flex_wrap()
+          .gap(6)
+          .children(
+            ids.map(id => dialog.pick(`${key}-${id}`, all[id][0], all[id][1] ?? (on.includes(id) ? "check" : "plus"), t.accent, on.includes(id), t, flip(id))),
+          ),
+      ),
+    title,
+    ...Object.values(all).map(([name]) => name),
   );
 }
 
@@ -462,34 +465,6 @@ function font(dialog, key, words, note, all, t) {
     choice(dialog, key, Object.fromEntries([["", "As it comes"], ...list.map(f => [f, f])]), t, (el, id) => (id ? el.font_family(id) : el)),
   );
 }
-/** What a card says. */
-function cardShows(dialog, t) {
-  const on = prefers("card_shows"),
-    all = Object.keys(CARD_SHOWS);
-  return known(
-    v_flex()
-      .gap(6)
-      .child(div().text_size(TEXT.control).child("A card says"))
-      .child(
-        h_flex()
-          .flex_wrap()
-          .gap(6)
-          .children(
-            all.map(id =>
-              dialog.pick(`card-${id}`, CARD_SHOWS[id], on.includes(id) ? "check" : "plus", t.accent, on.includes(id), t, (_e, cx) =>
-                dialog.prefer(
-                  cx,
-                  "card_shows",
-                  all.filter(i => on.includes(i) !== (i === id)),
-                ),
-              ),
-            ),
-          ),
-      ),
-    "A card says",
-    ...Object.values(CARD_SHOWS),
-  );
-}
 /** A small picture of the window in a look: its header, and which islands there are. */
 function miniature(look, t) {
   const colors = worktreeColors(kept.config.get()),
@@ -590,7 +565,13 @@ const pages = (dialog, t) => ({
       t,
       known(repoHeaders(dialog, t), ...Object.values(REPO_HEADERS).flat()),
     ),
-    group("Worktree cards", "", t, cardShows(dialog, t), cardMenu(dialog, t)),
+    group(
+      "Worktree cards",
+      "",
+      t,
+      several(dialog, "card_shows", "A card says", Object.fromEntries(Object.entries(CARD_SHOWS).map(([id, name]) => [id, [name]])), t),
+      several(dialog, "card_icons", "Its menu behind the three dots has", Object.fromEntries(CARD_ICONS.map(id => [id, [ICONS[id][1], ICONS[id][0]]])), t),
+    ),
   ],
   window: [
     group(
