@@ -1,4 +1,4 @@
-// The settings' page About: where you are on the timeline, and the button to get what is new. And What's new, which shows once after an update.
+// The settings' page Timeline: where you are on the timeline, and the button to get what is new. And What's new, which shows once after an update.
 // updates.js knows all of it.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
@@ -12,13 +12,15 @@ import { holdKeys } from "./keys.js";
 import { logo } from "./logo.js";
 import { looking, wrong } from "./notice.js";
 import { legible } from "./palette.js";
-import { ROUND, SPACE, TEXT } from "./sizes.js";
+import { ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
-import { COLORS, hereOf, timeline } from "./stops.js";
+import { COLORS, hereOf, stripes, timeline } from "./stops.js";
 import { toggle } from "./toggle.js";
 import { change, free, newer, notesNow, readVersion, trying, updating, versionNow } from "./updates.js";
 import { many } from "./words.js";
 
+const AWNING = 8,
+  STRIPES = 24;
 const TWICE = 500; // so long after a click, another one is no double click
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]; // prettier-ignore
 /** "28 December", and the year if it is another one. `at`: seconds. */
@@ -78,6 +80,25 @@ export function named({ sha, at, branch, changed } = {}) {
 
 /** The stop that is being installed, or was. */
 const goingTo = v => [...v.tries, ...v.stops].find(s => s.sha && s.sha === v.going?.sha);
+/** The awning of the logo, all along the top. */
+const awning = () =>
+  h_flex()
+    .absolute()
+    .top(0)
+    .left(0)
+    .right(0)
+    .h(AWNING)
+    .children(
+      Array.from({ length: STRIPES }, (_, i) =>
+        div()
+          .flex_1()
+          .h_full()
+          .rounded_b(circle(AWNING))
+          .when(i === 0, el => el.rounded_tl(ROUND.card))
+          .when(i === STRIPES - 1, el => el.rounded_tr(ROUND.card))
+          .bg(stripes()[i % stripes().length]),
+      ),
+    );
 /** What is at the top: where you are, and the one thing to do about it. */
 function hero(dialog, v, t) {
   const on = trying(),
@@ -104,18 +125,22 @@ function hero(dialog, v, t) {
           ];
   const color = on && !runs ? t.warning : t.accent,
     marked = on || runs || fresh,
-    // The page is higher than the others: its button comes to where the mouse just clicked on "About", and a second click there means nothing.
+    // The page is higher than the others: its button comes to where the mouse just clicked on "Timeline", and a second click there means nothing.
     go = to => () => Date.now() - (dialog.openedAt ?? 0) > TWICE && change(to, to === "main" ? v.main : v.tip, hereOf(v)?.id);
   return h_flex()
+    .relative()
     .flex_none()
+    .overflow_hidden()
     .px(SPACE.button)
-    .py(SPACE.wide)
+    .pt(AWNING + SPACE.wide)
+    .pb(SPACE.wide)
     .gap(SPACE.button)
     .items_center()
     .rounded(ROUND.card)
     .border_1()
     .border_color(marked ? color + TINT.line : t.input)
     .bg(marked ? color + TINT.wash : t.background)
+    .child(awning())
     .child(logo(38.4, t))
     .child(
       v_flex()
@@ -175,7 +200,7 @@ export const gearDot = t => {
   return color ? [div().absolute().top(5).right(4).child(dot(color, 7))] : [];
 };
 export const gearTip = () =>
-  trying() ? `Settings\nYou are trying ${trying()}: About has the way back` : newer() ? "Settings\nThere is a new version: see About" : "Settings";
+  trying() ? `Settings\nYou are trying ${trying()}: Timeline has the way back` : newer() ? "Settings\nThere is a new version: see Timeline" : "Settings";
 
 /** What's new: once, after an update. */
 export class News {
@@ -203,7 +228,7 @@ export class News {
             .children(sorted.map(i => thing(i, t))),
           foot: h_flex()
             .items_center()
-            .child(div().flex_1().min_w(0).text_size(TEXT.small).text_color(t.dim).child("You find this again in the settings, under About"))
+            .child(div().flex_1().min_w(0).text_size(TEXT.small).text_color(t.dim).child("You find this again in the settings, under Timeline"))
             .child(button("news-done", "Nice", "main", t, () => this.close())),
         },
         t,

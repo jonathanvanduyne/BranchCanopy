@@ -1,18 +1,18 @@
 # What is new
 
-For whoever uses BranchCanopy: what you can do now, in a sentence or two. The newest is at the top. BranchCanopy shows this file in the settings under `About`. How to add to it is in [CONTRIBUTING.md](CONTRIBUTING.md).
+For whoever uses BranchCanopy: what you can do now, in a sentence or two. The newest is at the top. BranchCanopy shows this file in the settings under `Timeline`. How to add to it is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## 1 January 2027
 
 ### New
 
-- **A timeline of everything new.** `About` shows where your window is, what came after it, and what isn't merged yet. Try one before it is in, or go back to an earlier one. It asks before it changes your window.
+- **A timeline of everything new.** `Timeline`, in the settings, shows where your window is, what came after it, and what isn't merged yet. Try one before it is in, or go back to an earlier one. It asks before it changes your window.
 
 ## 31 December 2026
 
 ### New
 
-- **Update from the settings.** `About` says which version you have and what is new, updates with one click, and goes back if you don't like it.
+- **Update from the settings.** `Timeline` says which version you have and what is new, updates with one click, and goes back if you don't like it.
 - **Try out a branch.** Look at a pull request in your own window before you merge it, and go back with one click.
 - **Focus.** The arrows at the end of the chat's tabs give the chat the whole window. The rest waits in a thin bar at the edge.
 - **See how a branch fits together.** Source Control shows the changed files as a tree of what uses what, or in the best order to read them. It says which changes reach beyond the branch, and the plan board has the same tree.

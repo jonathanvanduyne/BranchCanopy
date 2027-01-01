@@ -1,11 +1,12 @@
-// The timeline on the settings' page About: what isn't in main yet, what is newer than yours, where your window is, and everything that came before. update.py
+// The timeline on the settings' page Timeline: what isn't in main yet, what is newer than yours, where your window is, and everything that came before. update.py
 // reads the stops from the release notes and from git: see `drawn` there.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { button } from "./button.js";
 import { chip } from "./chip.js";
-import { TINT } from "./colors.js";
+import { LOGO, TINT, themeOf } from "./colors.js";
 import { ago, icon, moves, openUrl, press } from "./data.js";
+import { kept } from "./kept.js";
 import { reach } from "./keys.js";
 import { logo } from "./logo.js";
 import { legible } from "./palette.js";
@@ -26,7 +27,14 @@ const RAIL = 46, // what the line has for itself, left of the cards
   GLIDE = 900;
 
 /** All stops in the order in which they show, each with a name for the page: [{ id, … }]. */
-const stopsOf = v => [...v.tries.map(s => ({ ...s, id: `try-${s.branch}` })), ...v.stops.map(s => ({ ...s, id: `had-${s.day}-${s.key}` }))];
+const stopsOf = v =>
+  [...v.tries.map(s => ({ ...s, id: `try-${s.branch}` })), ...v.stops.map(s => ({ ...s, id: `had-${s.day}-${s.key}` }))].map((s, i, all) => ({
+    ...s,
+    nth: all.length - i,
+  }));
+/** The colors of the logo's awning. Every stop has one of them, counted from the first one, so that it keeps its own when new ones come. */
+export const stripes = () => LOGO[themeOf(kept.config.get()).light ? "light" : "dark"].stripes;
+const inkOf = s => stripes()[(s.nth ?? 0) % stripes().length];
 /** The stop where your window is: the branch that you try out, or the newest thing that yours has. */
 export function hereOf(v) {
   const branch = trying(),
@@ -65,18 +73,18 @@ function glides(dialog, here, all, cx) {
 }
 
 const LINES = {
-  ahead: (el, t) => el.w(3).bg(t.accent),
-  past: (el, t) => el.w(3).bg(t.outline),
-  open: (el, t) => el.w(0).border_l(2).border_dashed().border_color(t.dim),
+  ahead: (el, ink) => el.w(3).bg(ink),
+  past: (el, ink) => el.w(3).bg(ink + TINT.heavy),
+  open: (el, ink) => el.w(0).border_l(2).border_dashed().border_color(ink),
 };
-/** A piece of the line, from `top` down to `bottom`. */
-const piece = (kind, top, bottom, t) =>
+/** A piece of the line, from `top` down to `bottom`, in the color of the stop that it comes from: [kind, ink]. */
+const piece = ([kind, ink], top, bottom) =>
   LINES[kind](
     div()
       .absolute()
       .left(MIDDLE - 1)
       .top(top),
-    t,
+    ink,
   ).map(el => (bottom === null ? el.bottom(0) : el.h(bottom - top)));
 /** A name on the line: a day, or what isn't merged yet. */
 const section = (words, more, line, t) =>
@@ -89,7 +97,7 @@ const section = (words, more, line, t) =>
     .gap(SPACE.normal)
     .items_center()
     .text_size(TEXT.small)
-    .children(line ? [piece(line, 0, null, t)] : [])
+    .children(line ? [piece(line, 0, null)] : [])
     .child(div().font_semibold().text_color(t.muted).child(words))
     .children(more ? [div().text_color(t.dim).child(more)] : []);
 
@@ -112,10 +120,10 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
   const open = dialog.picked === s.id,
     sure = open && Boolean(s.sha) && dialog.sure === s.sha, // not when it was changed since you were asked
     here = state === "here",
-    color = s.kind ? colorOf(s.kind, t) : t.dim,
+    ink = inkOf(s),
     short = first(s.text),
     more = s.more.length + (short === s.text ? 0 : 1),
-    other = s.kind && s.kind !== "New", // most of them are: the leaf says that
+    other = s.kind && s.kind !== "New", // most of them are
     facts = other || s.pr || more || (state === "open" && s.at),
     // Going there: not while another one is on its way, and never to one that has no way back.
     goes = !here && s.can && !updating() && (state === "open" || state === "past"),
@@ -132,9 +140,9 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
         .gap(SPACE.hair)
         .rounded(ROUND.card)
         .border_1()
-        .border_color(here ? t.accent + TINT.line : open ? t.outline : t.popover)
+        .border_color(here ? t.accent + TINT.line : open ? ink + TINT.heavy : t.popover)
         .bg(here ? t.accent + TINT.wash : open ? t.hover : t.popover)
-        .hover(el => el.bg(here ? t.accent + TINT.soft : t.hover)),
+        .hover(el => (here ? el.bg(t.accent + TINT.soft) : el.bg(t.hover).border_color(ink + TINT.line))),
       t,
     ),
     pick(!open, false),
@@ -199,7 +207,7 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
               .items_center()
               .text_size(TEXT.small)
               .text_color(t.dim)
-              .children(other ? [chip(s.kind, color, t)] : [])
+              .children(other ? [chip(s.kind, colorOf(s.kind, t), t)] : [])
               .children(
                 s.pr
                   ? [
@@ -284,8 +292,8 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
     .flex_none()
     .pl(RAIL)
     .pb(SPACE.hair)
-    .children(above ? [piece(above, 0, TOP, t)] : [])
-    .children(below ? [piece(below, TOP, null, t)] : [])
+    .children(above ? [piece(above, 0, TOP)] : [])
+    .children(below ? [piece(below, TOP, null)] : [])
     .children(
       here
         ? []
@@ -304,7 +312,7 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
                   .h(LEAF + 2)
                   .bg(t.popover),
               )
-              .child(icon(state === "open" ? "mods/canopy/leaf-open.svg" : "mods/canopy/leaf.svg", LEAF, state === "past" ? color + TINT.heavy : color)),
+              .child(icon(state === "open" ? "mods/canopy/leaf-open.svg" : "mods/canopy/leaf.svg", LEAF, ink)),
           ],
     )
     .child(card)
@@ -329,14 +337,14 @@ const me = (glide, t) =>
     .child(logo(24, t));
 
 /** Where the line begins. */
-const planted = t =>
+const planted = (line, t) =>
   h_flex()
     .relative()
     .flex_none()
     .h(HEIGHT.second)
     .pl(RAIL)
     .items_center()
-    .child(piece("past", 0, 16, t))
+    .child(piece(line, 0, 16))
     .child(
       div()
         .absolute()
@@ -357,22 +365,21 @@ export function timeline(dialog, v, t, cx) {
     open = [...(here?.own ? [here] : []), ...all.filter(s => s.branch)],
     at = main.findIndex(s => s.had); // the newest thing that yours has, or had before you tried a branch
   const rows = [];
-  if (open.length) {
-    rows.push(section("Not merged yet", "Try one before it is in", null, t));
-    open.forEach((s, i) =>
-      rows.push(stop(dialog, s, rows.length, { state: s.id === here?.id ? "here" : "open", above: i ? "open" : null, below: "open", glide }, v, t)),
-    );
-  }
+  let line = null; // what comes from the stop above
+  const put = (s, state, kind) => {
+    const below = [kind, inkOf(s)];
+    rows.push(stop(dialog, s, rows.length, { state: s.id === here?.id ? "here" : state, above: line, below, glide }, v, t));
+    line = below;
+  };
+  if (open.length) rows.push(section("Not merged yet", "Try one before it is in", null, t));
+  for (const s of open) put(s, "open", "open");
   main.forEach((s, i) => {
-    const ahead = at < 0 || i < at,
-      state = s.id === here?.id ? "here" : ahead ? "ahead" : "past",
-      line = ahead || i === at ? "ahead" : "past",
-      above = i === 0 ? (open.length ? "open" : null) : line;
-    if (s.day !== main[i - 1]?.day) rows.push(section(dayName(s.day), null, above, t));
-    rows.push(stop(dialog, s, rows.length, { state, above, below: i < at ? "ahead" : "past", glide }, v, t));
+    const ahead = at < 0 || i < at;
+    if (s.day !== main[i - 1]?.day) rows.push(section(dayName(s.day), null, line, t));
+    put(s, ahead ? "ahead" : "past", i < at ? "ahead" : "past");
   });
-  if (main.length) rows.push(planted(t));
-  const line = v_flex().id("about-timeline");
+  if (main.length) rows.push(planted(line, t));
+  const whole = v_flex().id("about-timeline");
   // What comes later is drawn over what came before. So that your window glides up over the line, and not under it, they come in turned order meanwhile.
-  return dialog.up ? line.flex_col_reverse().children(rows.reverse()) : line.children(rows);
+  return dialog.up ? whole.flex_col_reverse().children(rows.reverse()) : whole.children(rows);
 }

@@ -1,4 +1,4 @@
-// Run: node --test tests/*.mjs. The settings' page About and What's new, with design/draw.mjs in place of Herdr.
+// Run: node --test tests/*.mjs. The settings' page Timeline and What's new, with design/draw.mjs in place of Herdr.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -80,6 +80,13 @@ test("the line: what isn't merged, what is newer, your window, and what came bef
   assert.ok(html.includes("Boat is here.") && !html.includes("And it stays"), "a short line, until you want all of it");
   assert.match(html, /\+ 2 small things/);
   assert.match(html, /\+ 1 small thing</);
+});
+
+test("every stop has a color of the logo, and keeps it when something new comes", () => {
+  const html = about().html();
+  for (const color of ["#44E1F9", "#BDDA49", "#EC8EF4", "#F0772D"]) assert.ok(html.split(color).length > 8, color); // the logo and the awning have six
+  const { nth } = hereOf({ stops: STOPS, tries: [] });
+  assert.equal(hereOf({ stops: [{ ...STOPS[0], key: "Dog" }, ...STOPS], tries: TRIES }).nth, nth);
 });
 
 test("a stop opens and closes, and only one is open", () => {

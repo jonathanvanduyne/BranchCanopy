@@ -36,7 +36,7 @@ It runs on macOS, Linux and Windows. You need the Herdr app (start it once), git
 
 This also opens it, if Herdr is running. With `--no-switch` your window stays as it is, and you choose the layout `BranchCanopy` in Herdr when you want it.
 
-**To update:** open the settings, `About`, and press `Update`. It takes a few seconds, and your chats and terminals go on. A dot on the gear says when there is something new. The same page has a timeline: go back to an earlier version there, or have a pull request run in your window before you merge it. See [updating](#updating).
+**To update:** open the settings, `Timeline`, and press `Update`. It takes a few seconds, and your chats and terminals go on. A dot on the gear says when there is something new. The same page has a timeline: go back to an earlier version there, or have a pull request run in your window before you merge it. See [updating](#updating).
 
 The first time, or when you have removed or moved the Python it was installed with, update by hand: `git pull`, then install again the same way. Your settings are kept, and files that are no longer needed are deleted. If you changed one of BranchCanopy's own files, the installer keeps a copy of yours and tells you where.
 
@@ -320,7 +320,7 @@ The commands are `canopy.new`, `next` (the next worktree that needs you), `revie
 
 ## Updating
 
-`About`, in the settings, is a timeline of everything that was new, in the words of [CHANGELOG.md](CHANGELOG.md). The logo on the line is your window. A click on a stop shows all of it.
+`Timeline`, in the settings, shows everything that was new, in the words of [CHANGELOG.md](CHANGELOG.md). The logo on the line is your window. A click on a stop shows all of it.
 
 - **Update** installs what `main` has now, and your window moves up the line. If that doesn't work, your version stays
 - **Try it** puts a pull request in your window before it is merged. Those are at the top, where the line is dashed: the branches that say something new in `CHANGELOG.md`. The dot on the gear is yellow until you are back on `main`. Only branches of this repository are there, never a fork's
