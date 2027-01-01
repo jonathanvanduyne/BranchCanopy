@@ -8,7 +8,7 @@ import { begin, find, from, herdr, lies, own, railOf, untouched } from "./island
 const { Rail, anyFolded, crowd, focus, open } = await import("../mod/focus.js"),
   { READY, arrangement, bring, fold, nextLayout, putAway, rearrange, save, saved, forget, openArranger, startDrag, undo, undoable, turn } =
     await import("../mod/islands.js"),
-  { Drag } = await import("../mod/seam.js"),
+  { Drag, Seam } = await import("../mod/seam.js"),
   { openFile } = await import("../mod/data.js"),
   { Explorer } = await import("../mod/explorer.js"),
   { div } = state.kit;
@@ -155,6 +155,24 @@ test("dragged too small to use, an island goes when you let go, and not if you t
   bring("files");
   await herdr();
   assert.ok(Math.abs(share(arrangement()) - share(before)) < 0.01, "with the size it had");
+});
+test("close to the same size on both sides a dragged line stays there, and shows it", () => {
+  start();
+  const seam = new Seam("columns", { col: 1 }),
+    on = { ...cx, stop_propagation() {} },
+    at = x => ({ position: { x, y: 0 }, pressed_button: "left" }),
+    weights = () => state.ran.at(-1) && state.ran.slice(-2).map(([, { weight }]) => weight);
+  seam.drag.start(at(0), on);
+  seam.drag.move(at(100), on);
+  const thin = seam.render().html();
+  assert.notEqual(...weights());
+  seam.drag.move(at(146), on);
+  assert.equal(...weights());
+  assert.notEqual(seam.render().html(), thin);
+  seam.drag.move(at(200), on);
+  assert.notEqual(...weights());
+  assert.equal(seam.render().html(), thin);
+  seam.drag.end(on);
 });
 test("a line isn't dragged while the islands are on their way", async () => {
   start();

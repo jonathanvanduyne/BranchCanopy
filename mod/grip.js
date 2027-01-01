@@ -133,7 +133,7 @@ export function grip(self, id, t) {
             .w(over ? 28 : 36)
             .h(4)
             .rounded(circle(4))
-            .bg(over ? t.muted : t.outline),
+            .bg(g.held ? t.accent : over ? t.muted : t.outline), // it answers as soon as you take it
         ),
       )
       .children(

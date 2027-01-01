@@ -5,14 +5,35 @@
 // It does three things (`mode`): "glide" goes to another arrangement, "drag" has one island on the mouse until it is let go, and "edit" is the view to arrange
 // all of them in, with the ones to add and the saved arrangements.
 //
-// An island on the mouse floats over the place where it would land, almost as large as it would be there, and the others lie around it as they would. So what
-// you see is always what you get, and it only depends on where the mouse is: nothing has to be aimed at while it moves.
+// An island on the mouse floats over the place where it would land, almost as large as it would be there, and the others lie around it as they would. It leans
+// towards the mouse, as if a rubber band held it: so it moves with every move of the hand, and still says where it goes. That is the dotted place below it.
+// What you see is always what you get, and it only depends on where the mouse is: nothing has to be aimed at while it moves.
 import { div } from "gpui-kit";
 import { InputState, h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, focused, pickFiles, pickFolder, props, readTextFile, run, writeTextFile } from "herdr";
-import { ISLANDS, RAIL, TABS, alike, barOf, hiding, nearest, nudged, placesFor, rectsOf, removed, sound, visible, whereIs } from "./arrange.js";
+import {
+  GAP,
+  ISLANDS,
+  RAIL,
+  TABS,
+  alike,
+  barOf,
+  caughtBy,
+  hiding,
+  lineAt,
+  marksOf,
+  nearest,
+  nudged,
+  placesFor,
+  rectsOf,
+  removed,
+  resized,
+  sound,
+  visible,
+  whereIs,
+} from "./arrange.js";
 import { button, closeX, iconButton } from "./button.js";
-import { TINT } from "./colors.js";
+import { INK, TINT } from "./colors.js";
 import { Copy } from "./copies.js";
 import { frameColor, icon, moves, press, report } from "./data.js";
 import { field } from "./field.js";
@@ -46,6 +67,7 @@ import {
 import { kept } from "./kept.js";
 import { aloud, atRest, before, behind, holdKeys, reach, writeOn } from "./keys.js";
 import { legible } from "./palette.js";
+import { CAUGHT, LINE } from "./seam.js";
 import { HEIGHT, ICON, ROUND, SPACE, TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
 
@@ -55,13 +77,19 @@ const GLIDE = { response: 220, damping: 1 }, // nothing bounces. The same for al
   LATEST = 3000; // Herdr should have the new layout by then
 const LIFT = 0.88, // how large the one on the mouse is, of its place
   LOOSE = 220, // so far away from where you took it, the mouse alone says where it goes
+  REACH = 120, // how far it can lean out of its place, towards a mouse that is far away
   SMALL = { w: 240, h: 150 }, // one that is about to be put away
   DOCK = 112, // what the view to arrange in has below the cards
   TILE = { w: 74, h: 42 }; // a layout as a picture
 const ENDING = ".canopy-layout.json";
 
+/** Between `from` and `to`. Beyond them it only goes a little further: an edge gives way, and isn't a wall. */
+const within = (at, from, to) => (at < from ? from - (from - at) / 5 : at > to ? to + (at - to) / 5 : at);
 /** Where a point of the window is among the islands, in the frame `f`. */
-const within = (f, x, y) => ({ x: (x - f.left) / f.scale, y: (y - f.top) / f.scale });
+const inFrame = (f, x, y) => ({ x: (x - f.left) / f.scale, y: (y - f.top) / f.scale });
+
+/** How far something on a rubber band goes along when it is pulled by `pull`: all the way at first, and less and less. */
+const leans = pull => (pull * REACH) / (REACH + Math.abs(pull));
 
 export class Arranger {
   init(_props, cx) {
@@ -74,6 +102,8 @@ export class Arranger {
     this.steps = []; // what Undo goes back to, in the view to arrange in
     this.seen = false;
     this.held = null;
+    this.line = null; // the line between two cards that is on the mouse
+    this.marked = null; // what just moved: it has a colored frame until it has arrived
     // Who had the keyboard gets it back: a field on an island, or the chat.
     this.field = p.field ?? null;
     if (this.mode !== "glide") writeOn(null); // who just asked for it has to wait
@@ -98,8 +128,10 @@ export class Arranger {
     // The cards are first drawn where the islands are: from there they can move.
     cx.timer.after(16, cx => {
       this.seen = true;
-      if (this.mode === "glide") this.land({ n: p.n, arr: p.to }, cx);
-      else if (this.mode === "edit") {
+      if (this.mode === "glide") {
+        this.marked = Object.keys(ISLANDS).find(id => visible(p.to, id) && !visible(this.now, id)) ?? null;
+        this.land({ n: p.n, arr: p.to }, cx);
+      } else if (this.mode === "edit") {
         this.spread = true;
         this.now = hiding(this.now);
       }
@@ -168,7 +200,7 @@ export class Arranger {
   /** Takes an island up. From here on, `base` is how they lay then: every place where it could go is worked out from that. */
   lift(id, x, y) {
     const f = this.frame(),
-      at = within(f, x, y);
+      at = inFrame(f, x, y);
     this.base = this.now;
     this.f = f;
     this.places = placesFor(this.base, id, f.w, f.h);
@@ -188,9 +220,12 @@ export class Arranger {
   aim() {
     const { id, x, y, from, to } = this.held,
       f = this.f,
-      at = within(f, x, y),
-      counts = Math.max(0, 1 - Math.hypot(at.x - from.x, at.y - from.y) / LOOSE),
+      at = inFrame(f, x, y),
+      far = Math.hypot(at.x - from.x, at.y - from.y),
+      counts = Math.max(0, 1 - far / LOOSE),
       bar = this.mode === "drag" && barOf(this.base);
+    // The card lets go of that slower than the mouse moves, or it would go up while you pull it down.
+    this.held.holds = Math.max(0, 1 - far / (LOOSE + 2 * Math.hypot(to.x, to.y)));
     this.off = this.mode === "edit" ? at.y > f.h + SPACE.page / f.scale : bar === "left" ? at.x < -SPACE.normal : bar === "right" && at.x > f.w + SPACE.normal;
     if (this.off) {
       this.spot = null;
@@ -241,6 +276,7 @@ export class Arranger {
       { base } = this,
       at = whereIs(base, id);
     this.held = null;
+    if (this.mode === "drag") this.marked = id;
     if (this.off) this.now = at && !at.p.hidden ? withoutIsland(base, id) : base; // so that it knows its place
     if (this.mode === "drag") {
       if (at?.p.hidden && !this.off) want(id);
@@ -274,12 +310,15 @@ export class Arranger {
       if (key === "escape") this.unname();
       else if (key === "enter") this.keepName();
       else return;
+    } else if (key === "escape" && this.line) {
+      this.now = this.line.base;
+      this.line = null;
     } else if (key === "escape" && this.held && this.spread) {
       this.now = this.base;
       this.held = this.press = null;
       this.off = false;
     } else if (key === "escape") this.cancel(cx);
-    else if (this.mode !== "edit" || this.held) return;
+    else if (this.mode !== "edit" || this.held || this.line) return;
     else if (/^(?:cmd|ctrl)-z$/.test(e.keystroke ?? "")) this.undo();
     else if (!atRest(this.handle))
       return; // the key is for the button that the keyboard is on
@@ -371,7 +410,7 @@ export class Arranger {
       .overflow_hidden()
       .rounded(ROUND.card)
       .border_2()
-      .border_color(held || on ? t.accent : frameColor(t))
+      .border_color(held || on || (this.landing && this.marked === id) ? t.accent : frameColor(t))
       .bg(t.background)
       .opacity(gone || back ? 0 : 1)
       .when(held, el => el.shadow_lg())
@@ -399,7 +438,7 @@ export class Arranger {
     return this.glides(el)
       .child(
         free
-          ? (this.press ? cover : cover.tooltip(ABOUT[id].words)).cursor_grab().on_mouse_down("left", (e, cx) => {
+          ? (this.press || this.line ? cover : cover.tooltip(ABOUT[id].words)).cursor_grab().on_mouse_down("left", (e, cx) => {
               this.picked = id;
               this.takes(id, e, cx);
             })
@@ -453,17 +492,122 @@ export class Arranger {
       if (!r) return [id, { x: f.left + (f.w * f.scale) / 2 - 60, y: f.top + f.h * f.scale, w: 120, h: 60 }, { gone: true }];
       const whole = at(r);
       if (!held) return [id, whole, { back: r.p.shown !== id }];
-      // It floats in its place, and the mouse moves it from one side of that to the other.
-      const along = (mouse, start, size) => start + size * (1 - LIFT) * Math.max(0, Math.min(1, (mouse - start) / size));
-      return [id, { x: along(this.held.x, whole.x, whole.w), y: along(this.held.y, whole.y, whole.h), w: whole.w * LIFT, h: whole.h * LIFT }, { held }];
+      // Its middle is in the middle of its place, and leans towards the mouse. It counts from where you hold it at first, or it would jump when you take it up.
+      const { x, y, to, holds } = this.held,
+        w = whole.w * LIFT,
+        h = whole.h * LIFT;
+      const along = (mouse, start, size, own, first, room) => {
+        const at = start + (size - own) / 2 + leans(mouse - start - size / 2);
+        return within(at, first, first + room - own);
+      };
+      return [
+        id,
+        {
+          x: along(x + to.x * holds * f.scale, whole.x, whole.w, w, f.left, f.w * f.scale),
+          y: along(y + to.y * holds * f.scale, whole.y, whole.h, h, f.top, f.h * f.scale),
+          w,
+          h,
+        },
+        { held, whole },
+      ];
     });
+    const place = out.find(([, , how]) => how.whole)?.[2].whole;
     const draw = which => out.filter(([, , how]) => which(how)).map(([id, r, how]) => this.card(id, r, how, t));
     return [
       ...draw(how => how.back || how.gone),
       ...draw(how => !how.back && !how.gone && !how.held),
       ...shared.map(r => this.names(r, { x: f.left + r.x * f.scale, y: f.top + r.y * f.scale }, t)),
+      ...(place ? [this.place(place, t)] : []),
       ...draw(how => how.held),
     ];
+  }
+  /** Where the one on the mouse would land. */
+  place(r, t) {
+    const el = div()
+      .id("landing")
+      .absolute()
+      .left(r.x)
+      .top(r.y)
+      .w(r.w)
+      .h(r.h)
+      .rounded(ROUND.card)
+      .border_2()
+      .border_dashed()
+      .border_color(t.accent)
+      .bg(t.accent + TINT.wash);
+    return this.glides(el);
+  }
+  /** The lines between the cards, in the view to arrange in: drag one to resize what is beside it. */
+  lines(f, t) {
+    const rects = rectsOf(this.now, f.w, f.h),
+      wide = GAP * f.scale,
+      on = this.line;
+    return rects.flatMap((r, i) => {
+      const before = rects[i - 1],
+        below = before?.col === r.col,
+        at = below ? { col: r.col, row: r.row } : { col: r.col },
+        name = `line-${at.col}-${at.row ?? ""}`,
+        lit = on?.name === name,
+        thick = lit && on.why ? CAUGHT : LINE;
+      if (!before || (!below && rects.some(o => o.col === r.col && o.row < r.row))) return [];
+      const hit = h_flex()
+        .id(name)
+        .absolute()
+        .items_center()
+        .justify_center()
+        .left(f.left + r.x * f.scale - (below ? 0 : wide))
+        .top(f.top + (below ? r.y * f.scale - wide : 0))
+        .w(below ? r.w * f.scale : wide)
+        .h(below ? wide : f.h * f.scale)
+        .on_hover((over, cx) => {
+          this.near = over ? name : this.near === name ? null : this.near;
+          cx.notify();
+        })
+        .on_mouse_down("left", (e, cx) => this.grasp(name, at, e, cx));
+      const line = div()
+        .flex_none()
+        .rounded(ROUND.hair)
+        .bg(lit || (!on && this.near === name) ? t.accent : INK.clear);
+      return [this.glides(below ? hit.cursor_row_resize() : hit.cursor_col_resize()).child(below ? line.w_full().h(thick) : line.h_full().w(thick))];
+    });
+  }
+  /** The mouse goes down on a line between two cards. */
+  grasp(name, at, e, cx) {
+    cx.stop_propagation();
+    if (this.landing) return;
+    this.handle.focus();
+    const f = this.frame(),
+      from = lineAt(this.now, at, f.w, f.h);
+    if (!from) return;
+    this.line = {
+      name,
+      at,
+      from,
+      base: this.now,
+      marks: marksOf(this.now, at, from, f.w, f.h),
+      scale: f.scale,
+      x: e.position.x / zoom(),
+      y: e.position.y / zoom(),
+    };
+    cx.notify();
+  }
+  /** That line goes where the mouse is. */
+  pull(e, cx) {
+    const { at, from, base, marks, scale, x, y } = this.line;
+    if (e.pressed_button !== "left") return this.release(cx);
+    const way = at.row === undefined ? e.position.x / zoom() - x : e.position.y / zoom() - y,
+      { by, why } = caughtBy(marks, way / scale);
+    this.line.why = why;
+    this.now = resized(base, at, from, by);
+    cx.notify();
+  }
+  release(cx) {
+    const { now } = this,
+      { base } = this.line;
+    this.line = null;
+    this.now = base;
+    this.change(now);
+    cx.notify();
   }
   /** The names over a place that several share. In the view to arrange in, a click brings one to the front, and each can be dragged out. */
   names(r, at, t) {
@@ -710,9 +854,10 @@ export class Arranger {
         none = this.places.every(p => alike(p.arr, this.base)) ? "There is no room for it anywhere else in this window" : null;
       return [none ?? share, "Escape leaves it where it was"].filter(Boolean).join("   ·   ");
     }
+    if (this.line) return { even: "Both the same size", beside: "In line with the one beside it" }[this.line.why] ?? "Escape puts the line back";
     return this.picked
       ? `${ABOUT[this.picked].name}: the arrow keys move it, Delete puts it away`
-      : "Drag a card to where you want it, or click it and use the arrow keys";
+      : "Drag a card to move it, or the line between two to resize them   ·   Click a card to use the arrow keys";
   }
   hint(f, t) {
     const edit = this.mode === "edit";
@@ -767,10 +912,12 @@ export class Arranger {
           const { id, x, y } = this.press;
           if (Math.hypot(e.position.x / zoom() - x, e.position.y / zoom() - y) > 5) this.lift(id, x, y);
         }
-        this.move(e, cx);
+        if (this.line) this.pull(e, cx);
+        else this.move(e, cx);
       })
       .on_window_mouse_up("left", (e, cx) => {
         this.press = null;
+        if (this.line) return this.release(cx);
         this.letGo(cx, { x: e.position.x, y: e.position.y, shift: Boolean(e.modifiers?.shift) });
       })
       .when(this.mode === "edit", el => {
@@ -797,6 +944,7 @@ export class Arranger {
       // First, so that Tab goes from here to the buttons.
       .children(this.mode === "glide" ? [] : before(this))
       .children(this.cards(f, t))
+      .children(this.spread && !this.held && !this.landing ? this.lines(f, t) : [])
       .children(this.spread ? [this.hint(f, t), this.dock(f, t)] : this.held ? [this.hint(f, t)] : []);
     if (this.mode === "glide") return root;
     return (

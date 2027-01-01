@@ -136,6 +136,23 @@ test("a line resizes the two at it, and nobody gets smaller than their smallest 
   assert.deepEqual(middle, [373, 590, 437], "the one that isn't at the line stays as it is");
   assert.equal(lie.lineAt(first, { col: 0 }, W, H), null);
 });
+test("a line stays where both sides are the same size, and where it goes on from the one beside it", () => {
+  const across = lie.lineAt(first, { col: 1 }, W, H),
+    marks = lie.marksOf(first, { col: 1 }, across, W, H),
+    [{ by }] = marks;
+  assert.deepEqual(marks, [{ by: 141, why: "even" }]);
+  assert.deepEqual([by - 8, by + 8, by + 9].map(n => lie.caughtBy(marks, n)), [marks[0], marks[0], { by: by + 9, why: null }]); // prettier-ignore
+  assert.deepEqual(lie.rectsOf(lie.resized(first, { col: 1 }, across, by), W, H).map(r => r.w), [705, 705, 705]); // prettier-ignore
+
+  const four = go(go(first, "plan", { kind: "column", col: 2 }), "plan", { kind: "row", col: 1, row: 1 }),
+    at = { col: 1, row: 1 },
+    down = lie.lineAt(four, at, W, H),
+    beside = lie.marksOf(four, at, down, W, H).find(m => m.why === "beside"),
+    after = lie.rectsOf(lie.resized(four, at, down, beside.by), W, H),
+    top = id => after.find(r => r.p.islands.includes(id)).y;
+  assert.equal(short(four), "summary / chat | files / plan");
+  assert.equal(top("plan"), top("chat"));
+});
 test("squeezed to less than half of what it needs, an island goes away, but never the chat", () => {
   const across = lie.lineAt(first, { col: 1 }, W, H),
     down = lie.lineAt(first, { col: 0, row: 1 }, W, H);

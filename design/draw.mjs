@@ -135,6 +135,7 @@ function element(style = {}, inside = "") {
               .map(e => e.join(":"))
               .join(";"),
           )}">${inside}${kids.map(k => (k?.html ? k.html() : text(k))).join("")}</div>`;
+      if (name === "styleOf") return id => (own === id ? style : kids.reduce((found, k) => found ?? k?.styleOf?.(id), undefined));
       if (name === "ids") return () => [own, ...kids.flatMap(k => k?.ids?.() ?? [])].filter(Boolean); // of all that is in it, in Tab's order
       if (name === "texts")
         return (ground, ink = null, faded = false) => {

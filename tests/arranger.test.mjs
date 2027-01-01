@@ -624,3 +624,69 @@ test("last, as it can't be taken back here: if something on a card can't be take
   o.move(1420, 500);
   assert.equal(o.now(), "chat | files | summary", "and the card moves all the same");
 });
+/** Where something of it is drawn: { left, top, width, height }. */
+const boxOf = (o, id) => {
+  const style = o.view.render(cx).styleOf(id);
+  return style && Object.fromEntries(["left", "top", "width", "height"].map(what => [what, parseFloat(style[what])]));
+};
+test("the island on the mouse goes along with every move, and the dotted place below it says where it lands", () => {
+  const o = opened({ mode: "drag", id: "summary", grab: { x: 290, y: 70 } }),
+    middle = ({ left, top, width, height }) => [left + width / 2, top + height / 2],
+    near = (a, b, far) => a.every((n, i) => Math.abs(n - b[i]) < far),
+    taken = middle(boxOf(o, "card-summary"));
+  assert.ok(near(taken, middle(boxOf(o, "landing")), 1), "taken up, it doesn't jump");
+  let low = taken[1];
+  for (const y of [78, 90, 110, 140]) {
+    o.move(290, y);
+    const now = middle(boxOf(o, "card-summary"))[1];
+    assert.ok(now > low + 2, "pulled down by its top, it goes down, also at the very start");
+    low = now;
+  }
+  let last = null;
+  for (const at of [800, 900, 1000, 1100, 1200]) {
+    o.move(at, 160);
+    const card = boxOf(o, "card-summary"),
+      place = boxOf(o, "landing");
+    assert.equal(o.now(), "chat | summary / files");
+    if (last) assert.ok(card.left > last.card.left && place.left === last.place.left, "the card moves, its place doesn't");
+    last = { card, place };
+  }
+  o.move(1100, -4000);
+  const [out, place] = [boxOf(o, "card-summary"), boxOf(o, "landing")];
+  assert.ok(out.top < place.top && out.top > place.top - 30, "over the edge it only goes a little");
+  o.move(1100, 160);
+  const want = boxOf(o, "landing");
+  o.move(1100, 160, null);
+  assert.deepEqual([boxOf(o, "card-summary"), boxOf(o, "landing")], [want, undefined], "and there it lands");
+});
+test("in the view to arrange in, the line between two cards resizes them, in one step that can be undone", () => {
+  const o = opened({ mode: "edit" }),
+    sizes = () => JSON.stringify(o.view.now.columns.map(c => [c.size, c.places.map(p => p.size)])),
+    before = sizes(),
+    mouse = (x, y, pressed_button = "left") => ({ position: { x, y }, pressed_button, modifiers: {} }),
+    take = (name, at) => o.view.grasp(name, at, mouse(500, 400), o.clock);
+  assert.deepEqual(o.view.render(cx).ids().filter(id => id.startsWith("line-")), ["line-0-1", "line-1-"]); // prettier-ignore
+  take("line-1-", { col: 1 });
+  o.view.pull(mouse(530, 400), o.clock);
+  o.view.pull(mouse(560, 400), o.clock);
+  assert.notEqual(sizes(), before);
+  assert.match(o.html(), /Escape puts the line back/);
+  o.key("escape");
+  assert.deepEqual([sizes(), o.view.line, o.view.steps.length], [before, null, 0]);
+  take("line-1-", { col: 1 });
+  o.view.pull(mouse(500 + 141 * o.view.frame().scale + 3, 400), o.clock);
+  assert.match(o.html(), /Both the same size/);
+  assert.equal(new Set(o.view.now.columns.map(c => c.size.weight)).size, 1);
+  o.view.release(o.clock);
+  assert.equal(o.view.steps.length, 1);
+  take("line-0-1", { col: 0, row: 1 });
+  o.view.pull(mouse(500, 440), o.clock);
+  o.view.pull(mouse(500, 470, null), o.clock); // let go outside of the window
+  assert.deepEqual([o.view.line, o.view.steps.length], [null, 2]);
+  take("line-0-1", { col: 0, row: 1 });
+  o.view.release(o.clock);
+  assert.equal(o.view.steps.length, 2, "a click on a line changes nothing");
+  o.view.undo();
+  o.view.undo();
+  assert.equal(sizes(), before);
+});

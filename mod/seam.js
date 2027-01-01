@@ -4,7 +4,7 @@
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { layout, run } from "herdr";
-import { cornerOf, dragged, lineAt, nameOf, squeezed } from "./arrange.js";
+import { caughtBy, cornerOf, dragged, lineAt, marksOf, nameOf, squeezed } from "./arrange.js";
 import { INK } from "./colors.js";
 import { icon, press } from "./data.js";
 import { arrangement, putAway, room, settled, step, turn, zoom } from "./islands.js";
@@ -12,14 +12,16 @@ import { kept } from "./kept.js";
 import { HEIGHT, ICON, ROUND } from "./sizes.js";
 import { theme } from "./theme.js";
 
-const LINE = 2,
-  WIDE = 10; // the line, and the gap that it is in the middle of. The icon is as wide as the gap: a pixel more or less would put it beside the middle
+export const LINE = 2,
+  CAUGHT = 4; // while it stays at a size that it likes: see `marksOf`
+const WIDE = 10; // the line, and the gap that it is in the middle of. The icon is as wide as the gap: a pixel more or less would put it beside the middle
 /** The drag of a line, or of two from a corner. `lines`: which ones, as arrange.js names them. The mouse is followed all over the window until its button is up. */
 export class Drag {
   constructor(lines) {
     this.lines = lines;
     this.from = null;
     this.away = null; // what goes if you let go now
+    this.caught = false; // does a line stay on one of its marks?
   }
   get on() {
     return Boolean(this.from);
@@ -37,7 +39,7 @@ export class Drag {
     this.from = r
       ? this.lines.flatMap(line => {
           const from = lineAt(now, line, r.w, r.h);
-          return from ? [{ from, down: line.row !== undefined }] : [];
+          return from ? [{ from, down: line.row !== undefined, marks: marksOf(now, line, from, r.w, r.h) }] : [];
         })
       : null;
     this.first = JSON.stringify((this.from ?? []).flatMap(line => dragged(line.from, 0)));
@@ -55,8 +57,14 @@ export class Drag {
       this.away = away;
       kept.leaving.set(away && { in: this.name, ids: away }); // the island says it itself: see grip.js
     }
-    const sizes = this.from.flatMap(line => dragged(line.from, by(line))),
+    const to = this.from.map(line => caughtBy(line.marks, by(line))),
+      caught = to.some(one => one.why),
+      sizes = this.from.flatMap((line, i) => dragged(line.from, to[i].by)),
       now = JSON.stringify(sizes);
+    if (caught !== this.caught) {
+      this.caught = caught;
+      cx.notify();
+    }
     if (now === this.last) return;
     this.last = now;
     for (const size of sizes) run("layout.resize", size);
@@ -66,6 +74,7 @@ export class Drag {
     if (!this.from) return;
     const { away, before } = this;
     this.from = this.away = null;
+    this.caught = false;
     if (away) kept.leaving.set(null);
     if (nameOf(layout()) !== this.name) return cx.notify();
     if (away)
@@ -93,8 +102,9 @@ export class Seam {
     const t = theme(),
       side = this.side,
       tall = side === "columns",
-      { on } = this.drag,
-      lit = on || this.over;
+      { on, caught } = this.drag,
+      lit = on || this.over,
+      thick = caught ? CAUGHT : LINE;
     const root = div()
         .id(`seam-${side}`)
         .relative()
@@ -114,13 +124,13 @@ export class Seam {
           ? line
               .top(0)
               .bottom(0)
-              .left((WIDE - LINE) / 2)
-              .w(LINE)
+              .left((WIDE - thick) / 2)
+              .w(thick)
           : line
               .left(0)
               .right(0)
-              .top((WIDE - LINE) / 2)
-              .h(LINE),
+              .top((WIDE - thick) / 2)
+              .h(thick),
       )
       .child(
         h_flex()
