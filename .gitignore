@@ -3,3 +3,4 @@ __pycache__/
 .DS_Store
 mod/gpui-kit.d.ts
 mod/jsconfig.json
+.claude/settings.local.json
