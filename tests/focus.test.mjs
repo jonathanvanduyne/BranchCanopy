@@ -489,6 +489,7 @@ test("the handle opens once the mouse rests on it, and two quick drags are no do
   assert.equal(state.overlays[0].props.mode, "edit");
   assert.ok(state.overlays[0].modal, "a click beside it doesn't close it");
   state.overlays = [];
+  state.shared.delete("canopy.cards");
   press(1);
   holds(self.grip, "summary", el);
   got.move({ position: { x: 90, y: 90 }, pressed_button: "left" }, cx);
@@ -525,6 +526,21 @@ test("what a line says goes with it, also when it never hears that it was let go
   nextLayout();
   await herdr();
   assert.doesNotMatch(html(), /Let go/);
+});
+test("what waits for room can be damaged, too", async () => {
+  for (const bad of [5, {}, "files", null]) {
+    start();
+    state.shared.set("canopy.crowd", bad);
+    putAway(["summary"]);
+    await herdr();
+    focus();
+    await herdr();
+    assert.equal(now(), "chat | (files)", JSON.stringify(bad));
+    state.shared.set("canopy.crowd", bad);
+    putAway(["files"]);
+    await herdr();
+    assert.equal(now(), "chat");
+  }
 });
 test("what was kept can be damaged: then there is less to undo, and everything else goes on", async () => {
   const { undo, undoable, step } = await import("../mod/islands.js");

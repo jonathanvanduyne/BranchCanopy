@@ -24,6 +24,7 @@ import {
 } from "./arrange.js";
 import { busy, moves, prefers, report } from "./data.js";
 import { kept } from "./kept.js";
+import { writeOn } from "./keys.js";
 
 /** What they are called and look like, and what each is for. */
 export const ABOUT = {
@@ -161,23 +162,34 @@ export function keep(arr) {
  * So the one before is closed here: two quick changes don't lie over each other. The view to arrange in is a dialog, because only to that the keyboard comes back after
  * the command palette or another window, instead of to the chat below. */
 function overlay(props) {
-  const edit = props.mode === "edit",
-    was = kept.cards.get();
-  if (Date.now() - was?.at < 60000) closeOverlay(was.id); // Herdr counts them from one again after a restart
+  const was = cards();
+  if (was?.mode === "edit") return; // it is open already, and shows all of them
+  if (was) closeOverlay(was.id);
+  const { mode } = props,
+    // Somebody who was writing when the cards before these came still is.
+    field = mode === "glide" ? null : (was?.field ?? kept.writing.get());
+  if (was?.field && !field) writeOn(was.field);
   const id = openOverlay({
     mod: "canopy",
-    ...(edit ? { kind: "dialog", modal: true } : { kind: "window", at: { x: 0, y: 0 } }),
+    ...(mode === "edit" ? { kind: "dialog", modal: true } : { kind: "window", at: { x: 0, y: 0 } }),
     frame: "none",
     width: 1,
     height: 1,
-    props: { part: "arranger", ...props },
+    props: { part: "arranger", ...props, field },
   });
-  kept.cards.set(edit ? null : { id, at: Date.now() });
+  kept.cards.set({ id, mode, field, at: Date.now() });
 }
-/** The cards are gone. */
-export const gone = id => {
-  if (kept.cards.get()?.id === id) kept.cards.set(null);
-};
+/** The cards that are there now, or null. They say so every second: after a crash nobody would take it back, and Herdr gives the same ids again. */
+function cards() {
+  const now = kept.cards.get(),
+    age = Date.now() - now?.at;
+  return typeof now?.id === "string" && age >= 0 && age < 5000 ? now : null;
+}
+/** The cards say that they are still there, or gone. */
+export function stillThere(id, yes = true) {
+  const now = kept.cards.get();
+  if (now?.id === id) kept.cards.set(yes ? { ...now, at: Date.now() } : null);
+}
 /** Goes to another arrangement: the islands glide there, as cards, while Herdr moves the real ones behind them. `still`: at once. */
 export function rearrange(to, still = false) {
   const now = arrangement();
@@ -190,6 +202,11 @@ export const same = (a, b) => {
   const all = arr => JSON.stringify([sound(arr), arr.columns.map(c => c.places.map(p => Boolean(p.hidden)))]);
   return all(a) === all(b);
 };
+/** The islands that only wait for a wider window. */
+export const crowded = () => {
+  const all = kept.crowd.get();
+  return Array.isArray(all) ? all : [];
+};
 /** In a narrow window, this one stays and others make room: see `crowd`. */
 export const want = id => kept.wanted.set(id);
 const STEPS = 20;
@@ -200,7 +217,7 @@ const steps = () => {
 };
 /** Keeps how it was, before you change it: `undo` goes back there. */
 export function step(was) {
-  const waits = kept.crowd.get() ?? [], // what only waits for a wider window isn't hidden by you
+  const waits = crowded(), // what only waits for a wider window isn't hidden by you
     arr = hiding(was, p => p.hidden && !p.islands.some(id => waits.includes(id)));
   kept.steps.set([...steps(), arr].slice(-STEPS));
 }

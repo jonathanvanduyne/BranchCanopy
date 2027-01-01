@@ -186,8 +186,22 @@ function svg(file) {
 /** A text field shows its value, or else what it says while it is empty. */
 const input = (given = {}) => {
   let value = given.value ?? "";
-  return new Proxy(
+  const heard = {},
+    tells = event => heard[event]?.forEach(fn => fn({}, { notify() {} }));
+  const self = new Proxy(
     {
+      on: (event, fn) => Boolean((heard[event] ??= []).push(fn)),
+      /** One of them has the keyboard at most, `state.writes`. */
+      focus() {
+        if (state.writes === self) return;
+        state.writes?.blur();
+        state.writes = self;
+        tells("focus");
+      },
+      blur() {
+        state.writes = null;
+        tells("blur");
+      },
       value: () => value,
       set_value(v) {
         value = v;
@@ -196,6 +210,7 @@ const input = (given = {}) => {
     },
     { get: (own, name) => (name in own ? own[name] : () => null) },
   );
+  return self;
 };
 const written = s => {
   const e = element({ display: "flex", "align-items": "center" });

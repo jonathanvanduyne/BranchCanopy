@@ -10,14 +10,14 @@ import { badge } from "./chip.js";
 import { INK } from "./colors.js";
 import { current, isHome, openOn, prefers, prOf, showUpdates, spaceOf } from "./data.js";
 import { holds } from "./grip.js";
-import { ABOUT, arrangement, bring, fold, mend, openArranger, rearrange, room, stuck } from "./islands.js";
+import { ABOUT, arrangement, bring, crowded, fold, mend, openArranger, rearrange, room, stuck } from "./islands.js";
 import { kept } from "./kept.js";
 import { HEIGHT, SPACE } from "./sizes.js";
 import { theme } from "./theme.js";
 
 /** Are some hidden for a while? Not those that only wait for a wider window: nothing else brings them back. */
 const hiddenIn = now => {
-  const waits = kept.crowd.get() ?? [];
+  const waits = crowded();
   return now?.columns.some(c => c.places.some(p => p.hidden && !p.islands.some(id => waits.includes(id)))) ?? false;
 };
 export const anyFolded = () => hiddenIn(arrangement());
@@ -47,7 +47,7 @@ export function crowd() {
   const now = arrangement(),
     r = now && room(now);
   if (!r || stuck()) return;
-  const gone = kept.crowd.get() ?? [],
+  const gone = crowded(),
     ids = c => c.places.flatMap(p => p.islands),
     at = whereIs(now, kept.wanted.get()) ?? whereIs(now, "chat"),
     far = c => Math.abs(now.columns.indexOf(c) - (at?.col ?? 0)) + (ids(c).includes("chat") ? 0 : 20),

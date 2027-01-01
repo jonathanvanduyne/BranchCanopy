@@ -409,6 +409,29 @@ test("the last island can't be put away, and it doesn't say so", () => {
   o.move(500, 810);
   assert.match(o.html(), /Let go to leave it as it was/);
 });
+test("when Herdr stops a drawing halfway, what was read for it is soon forgotten, and a name can still be written", async () => {
+  const { drawing, kept } = await import("../mod/kept.js"),
+    { quietly } = await import("../mod/keys.js"),
+    { now } = Date;
+  state.shared = new Map([["canopy.tab", "files"]]);
+  drawing(() => {
+    assert.equal(kept.tab.get(), "files");
+    state.shared.set("canopy.tab", "search"); // by another part
+    assert.equal(kept.tab.get(), "files");
+    Date.now = () => now() + 200;
+    assert.equal(kept.tab.get(), "search");
+    Date.now = now;
+  });
+  const o = opened({ mode: "edit" });
+  await o.wait();
+  state.clicks = new Map();
+  o.view.render(cx);
+  const save = state.clicks.get("layout-save");
+  quietly(() => save({}, o.clock));
+  o.view.naming.set_value("Mine");
+  assert.ok(state.writes === o.view.naming);
+  state.writes = null;
+});
 test("when Herdr stops a drawing halfway, the view still answers, and what took too long isn't drawn again", async () => {
   const { aloud, isQuiet, quietly } = await import("../mod/keys.js"),
     { Copy } = await import("../mod/copies.js"),
@@ -473,33 +496,105 @@ test("Escape goes back one step at a time, and a second one is not for the chat"
   assert.equal(state.closed, "o1");
 });
 test("the keyboard goes back to the field that you were writing in, not to the chat", async () => {
-  const { takesBack, writes } = await import("../mod/keys.js"),
-    o = opened({ mode: "drag", id: "summary", grab: { x: 290, y: 70 } });
-  let every, got;
-  takesBack({ timer: { every: (_ms, fn) => (every = fn) } });
-  writes("message", { focus: () => (got = "message") }, true);
-  const again = new Arranger();
-  again.init(null, o.clock);
-  writes("message", { focus: () => (got = "message") }, false);
-  assert.equal(state.shared.get("canopy.writing"), null);
-  state.ran = [];
-  again.close();
-  every();
-  assert.deepEqual([got, state.ran.filter(([command]) => command === "pane.focus")], ["message", []]);
-  got = null;
-  every();
-  assert.equal(got, "message", "Herdr may have taken it in between");
-  got = null;
-  state.shared.set("canopy.writing", "message");
-  every();
-  assert.equal(got, null, "it has it");
-  state.shared.set("canopy.writing", null);
+  const { Explorer } = await import("../mod/explorer.js"),
+    { Viewer } = await import("../mod/viewer.js"),
+    { Copy } = await import("../mod/copies.js"),
+    { putAway, startDrag, openArranger } = await import("../mod/islands.js");
+  opened({ mode: "edit" });
+  state.spaces = [{ id: "a", name: "a", folder: "/w/a", active: true, tabs: [] }];
+  const looks = [],
+    some = { ...cx, notify() {}, spawn() {}, timer: { after() {}, every: (ms, fn) => ms === 40 && looks.push(fn) } },
+    look = () => looks.forEach(fn => fn(some)),
+    [explorer, viewer] = [new Explorer(), new Viewer()],
+    kept = name => state.shared.get(`canopy.${name}`);
+  state.shared.set("canopy.writing", "editor");
+  explorer.init(null, some);
+  assert.equal(looks.length, 1, "each island listens for its own fields");
+  viewer.init(null, some);
+  assert.equal(looks.length, 3, "and the viewer follows its cursor, too");
+  assert.equal(kept("writing"), null, "that was before a restart");
+  viewer.editor.open("let a;", "js", "js", false, some);
+  /** The cards that were opened last, and what Herdr does when they take the keyboard. */
+  const cards = () => {
+    const view = new Arranger();
+    state.props = { overlay: `o${state.overlays.length}`, ...state.overlays.at(-1).props };
+    view.init(null, { ...some, focus_handle: () => ({ focus: () => state.writes?.blur(), is_focused: () => false }) });
+    return view;
+  };
+  for (const [name, field] of Object.entries({
+    editor: viewer.editor.code,
+    message: explorer.source.message,
+    search: explorer.search.input,
+    filtering: explorer.filter,
+  })) {
+    for (const open of [() => startDrag("summary", { x: 290, y: 70 }), openArranger]) {
+      begin();
+      state.shared.delete("canopy.going");
+      field.focus();
+      assert.equal(kept("writing"), name);
+      new Copy().init({ id: "files" }, some); // the picture of the same fields
+      assert.equal(kept("writing"), name, "a picture doesn't write");
+      open();
+      const view = cards();
+      assert.deepEqual([state.writes, kept("writing")], [null, null], name);
+      state.ran = [];
+      view.close();
+      look();
+      assert.ok(state.writes === field, name);
+      assert.deepEqual(
+        state.ran.filter(([command]) => command === "pane.focus"),
+        [],
+      );
+      field.blur(); // Herdr gives it to the chat after that
+      look();
+      assert.ok(state.writes === field, name);
+    }
+  }
+  explorer.filter.focus();
+  begin();
+  startDrag("summary", { x: 290, y: 70 });
+  cards();
+  const going = state.shared.get("canopy.cards");
+  putAway(["files"]); // something else moves before those cards are gone
+  assert.deepEqual([state.closed, state.overlays.at(-1).props.field], [going.id, null]);
+  look();
+  assert.ok(state.writes === explorer.filter, "the cards that only glide don't keep it");
+  explorer.filter.blur();
+  explorer.search.input.focus();
+  look();
+  assert.ok(state.writes === explorer.search.input, "you write somewhere else by now");
+  state.writes.blur();
+  look();
+  assert.equal(state.writes, null, "and then nobody asks anymore");
   const { now } = Date;
   Date.now = () => now() + 1000;
-  every();
+  look();
   Date.now = now;
-  every();
-  assert.equal(got, null, "later the keyboard is yours to take elsewhere");
+  assert.equal(state.writes, null, "later it is yours to take anywhere");
+  state.spaces = [];
+});
+test("the view to arrange in is open once, and cards from before a crash are nobody's", async () => {
+  const { openArranger, startDrag, stillThere } = await import("../mod/islands.js");
+  opened({ mode: "edit" });
+  openArranger();
+  const { id } = state.shared.get("canopy.cards");
+  openArranger();
+  startDrag("summary", { x: 290, y: 70 });
+  assert.equal(state.overlays.length, 1);
+  const { now } = Date;
+  Date.now = () => now() + 4000;
+  stillThere(id);
+  Date.now = () => now() + 8000;
+  openArranger();
+  assert.equal(state.overlays.length, 1, "it said that it is still there");
+  stillThere(id, false);
+  state.closed = null;
+  for (const cards of [5, {}, { id: 3, at: now() }, { id: "o1", at: now() + 1e9 }, { id: "o1", at: now() }]) {
+    state.shared.set("canopy.cards", cards);
+    openArranger();
+  }
+  Date.now = now;
+  assert.deepEqual([state.overlays.length, state.closed], [6, null]);
 });
 test("the keyboard goes back to the chat, but doesn't take you back to another worktree", async () => {
   for (const [later, want] of [

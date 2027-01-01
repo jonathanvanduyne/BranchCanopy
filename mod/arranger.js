@@ -24,7 +24,6 @@ import {
   chose,
   failed,
   forget,
-  gone,
   keep,
   layouts,
   named,
@@ -36,6 +35,7 @@ import {
   save,
   showing,
   step,
+  stillThere,
   topOf,
   unused,
   want,
@@ -75,10 +75,12 @@ export class Arranger {
     this.seen = false;
     this.held = null;
     // Who had the keyboard gets it back: a field on an island, or the chat.
-    this.field = this.mode === "glide" ? null : kept.writing.get();
+    this.field = p.field ?? null;
+    if (this.mode !== "glide") writeOn(null); // who just asked for it has to wait
     this.typed = this.mode === "glide" ? null : focused()?.terminal;
     if (this.mode !== "glide") holdKeys(this, cx);
     if (checking()) return;
+    cx.timer.every(1000, () => stillThere(p.overlay));
     this.copies = Object.fromEntries(
       Object.keys(ISLANDS)
         .filter(id => this.mode === "edit" || p.id === id || [this.now, p.to].some(a => a && whereIs(a, id)))
@@ -106,8 +108,11 @@ export class Arranger {
   }
   close() {
     closeOverlay(props().overlay);
-    gone(props().overlay);
-    if (this.field) return writeOn(this.field);
+    stillThere(props().overlay, false);
+    if (this.field) {
+      if (this.mode === "edit" || kept.writing.get() !== this.field) writeOn(this.field);
+      return;
+    }
     // Not if you went to another worktree in the meantime: that would take you back.
     if (this.typed && focused()?.terminal === this.typed) run("pane.focus", { terminal: this.typed });
   }
@@ -131,6 +136,7 @@ export class Arranger {
       if (since < (this.still ? 0 : SETTLES) || (n !== null && !lost && !arrived(n) && since < LATEST)) return cx.timer.after(30, look);
       if (this.still) return this.close();
       this.leaving = true;
+      if (this.field && this.mode !== "edit") writeOn(this.field); // before this is gone, or the next key is for the chat
       cx.notify();
       cx.timer.after(FADES + 20, () => this.close());
     };
@@ -661,6 +667,7 @@ export class Arranger {
                     false,
                     "Keep what you see under a name",
                     () => {
+                      aloud(); // or it could be a field that nobody can write in
                       this.naming = InputState.new({ placeholder: "Its name", value: this.called ? unused(this.called, layouts().map(s => s.name)) : "" }); // prettier-ignore
                       this.called = null;
                       this.naming.focus();

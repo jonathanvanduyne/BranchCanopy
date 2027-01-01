@@ -58,23 +58,27 @@ export function aloud() {
 
 // What you write in on an island: { its name: its state }. Only the field itself can take the keyboard, so who borrowed it has to ask.
 const fields = new Map(),
-  AGAIN = 400;
+  AGAIN = 300;
 /** A field tells whether it has the keyboard. */
 export function writes(name, state, now) {
+  if (quiet) return; // it is only on a picture
   fields.set(name, state);
   if (now) kept.writing.set(name);
   else if (kept.writing.get() === name) kept.writing.set(null);
 }
 /** The island with those fields listens for who gives the keyboard back. */
 export function takesBack(cx) {
+  if (quiet) return;
   let last = kept.writeOn.get()?.at;
   if (kept.writing.get()) kept.writing.set(null); // from before a restart
   cx.timer.every(40, () => {
     const ask = kept.writeOn.get();
     if (!ask || ask.at === last) return;
-    if (Date.now() - ask.at > AGAIN) last = ask.at;
+    const now = kept.writing.get();
+    if (Date.now() - ask.at > AGAIN || (now && now !== ask.name))
+      last = ask.at; // or by now you write somewhere else
     // More than once: Herdr gives it to the chat when the view is really gone, and that can be after this.
-    else if (kept.writing.get() !== ask.name)
+    else if (!now)
       try {
         fields.get(ask.name)?.focus();
       } catch {
@@ -83,7 +87,7 @@ export function takesBack(cx) {
   });
 }
 /** Gives the keyboard back to the field with this name. Herdr gives it to the chat, where the rest of your sentence would go to the AI tool. */
-export const writeOn = name => kept.writeOn.set({ name, at: Date.now() });
+export const writeOn = name => kept.writeOn.set(name ? { name, at: Date.now() } : null);
 /** Makes `el` a button for them too. What has the keyboard gets a clear outline, or another ground when it has no outline (`line`: false). `say`: what an
  * icon without words is called. */
 export function reach(el, t, { say = null, line = true } = {}) {
