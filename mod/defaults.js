@@ -81,7 +81,6 @@ export const DEFAULTS = {
   card_icons: CARD_ICONS,
   notes: true,
   plan_board: true,
-  messages: true,
   look_for_updates: true,
   note_font: "handwritten",
   code_size: 11,

@@ -5,7 +5,6 @@ import { notify, readTextFile, window, writeTextFile } from "herdr";
 import { Asks } from "./asks.js";
 import { Maps } from "./maps.js";
 import { Plans } from "./plans.js";
-import { Talks } from "./talks.js";
 import { Versions } from "./updates.js";
 import { Bell } from "./bell.js";
 import {
@@ -44,7 +43,6 @@ export class Background {
     this.asks = new Asks();
     this.plans = new Plans();
     this.maps = new Maps();
-    this.talks = new Talks();
     this.versions = new Versions();
     this.testing = new Set(); // paths whose tests run right now
   }
@@ -71,7 +69,6 @@ export class Background {
     every(1000, cx => this.asks.look(cx));
     every(1000, cx => this.plans.look(cx));
     every(500, cx => this.maps.look(cx));
-    every(250, cx => this.talks.look(cx));
     every(700, cx => this.versions.look(cx));
     every(1000, cx => this.looks(cx));
     every(1000, () => {

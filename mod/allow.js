@@ -14,7 +14,6 @@ import { looking, wrong } from "./notice.js";
 import { legible } from "./palette.js";
 import { heading, item } from "./row.js";
 import { ICON, ROUND, SPACE, TEXT } from "./sizes.js";
-import { heard } from "./talks.js";
 import { theme } from "./theme.js";
 
 /** What the files are for, by their path. The rest are texts that the AI tool follows. */
@@ -24,8 +23,7 @@ const RUNS =
 export const what = path =>
   SERVERS.test(path) ? "Starts other programs for it" : RUNS.test(path) ? "Settings: they can run commands by themselves" : "Instructions it follows";
 
-const start = ({ space, folder, name, argv }) =>
-  run("tab.new", { ...(space ? { space } : {}), ...(folder ? { folder } : {}), name, argv: heard(argv), focus: true });
+const start = ({ space, folder, name, argv }) => run("tab.new", { ...(space ? { space } : {}), ...(folder ? { folder } : {}), name, argv, focus: true });
 const bring = w => tool("worktree.py", ["brings", w.repo, w.path], 60000, { config: true, data: false });
 
 /** Starts the AI tool in a new tab: `spec` is { space, folder, name, argv }. In a teammate's worktree it asks first, once for what the branch brings along.
