@@ -48,6 +48,7 @@ function glides(dialog, here, all, cx) {
   dialog.hereWas = here.id;
   const at = id => all.findIndex(s => s.id === id);
   if (!moves() || at(from) < 0) return 0;
+  dialog.down = at(from) < at(here.id);
   dialog.glide = Math.max(-FAR, Math.min(FAR, at(from) - at(here.id)));
   cx?.timer.after(60, cx => {
     dialog.glide = 0;
@@ -357,8 +358,7 @@ export function timeline(dialog, v, t, cx) {
     if (s.day !== main[i - 1]?.day) rows.push(section(dayName(s.day), null, above, t));
     rows.push(stop(dialog, s, rows.length, { state, above, below: ahead && i + 1 <= at ? "ahead" : "past", glide }, v, t));
   });
-  return v_flex()
-    .id("about-timeline")
-    .children(rows)
-    .children(main.length ? [planted(t)] : []);
+  if (main.length) rows.push(planted(t));
+  // What comes later is drawn over what came before. So that your window glides over the line, and not under it, they come in the order in which it goes.
+  return dialog.down ? v_flex().id("about-timeline").children(rows) : v_flex().id("about-timeline").flex_col_reverse().children(rows.reverse());
 }
