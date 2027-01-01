@@ -263,6 +263,7 @@ const STATES = [
       ];
     },
   ],
+  ["what is new", { part: "news", items: [{ kind: "New", title: "a", text: "" }] }],
   ["reviews", { part: "reviews" }],
   ["on hold", { part: "stuck" }],
   ["on hold, empty", { part: "stuck" }, () => kept.aside.set({})],
@@ -272,7 +273,7 @@ const STATES = [
     { part: "allow", path: THEIRS, spec: {}, found: { files: Array.from({ length: 9 }, (_, i) => ({ path: `.claude/${i}.md`, gone: i === 1 })), mark: "m" } },
   ],
   ["a teammate's branch, quiet", { part: "allow", path: THEIRS, spec: {}, found: { files: [], mark: "m" } }],
-  ...["connect", "look", "notices"].map(tab => [
+  ...["connect", "look", "notices", "about"].map(tab => [
     `settings, ${tab}`,
     { part: "setup" },
     p =>

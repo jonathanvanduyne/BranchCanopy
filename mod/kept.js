@@ -93,6 +93,10 @@ export const kept = {
   asked: part("asked", ["past.js"]),
   /** When undo.py last noted or changed something */
   undone: part("undone", ["past.js"]),
+  /** What update.py's `state` prints: which version this is, and whether there is something new */
+  version: part("version", ["updates.js"]),
+  /** { notes, news, branches } of it, for who draws them */
+  versionNotes: part("versionNotes", ["updates.js"]),
   /** { file, chats, asks, done }: the settings that a chat is started with, {terminal: the id of its chat}, what Claude Code asks in them, and which you answered. See
    *  talks.js */
   talk: part("talk", ["talks.js"]),
@@ -117,6 +121,10 @@ export const kept = {
   unsent: part("unsent", ["data.js"]),
   /** Which tab of the explorer is open */
   tab: part("tab", ["explorer.js", "focus.js"]),
+  /** How Source Control shows the files of a branch: "files", "fits" (together) or "order" (of reading) */
+  view: part("view", ["maps.js"]),
+  /** { root, files, between, limited, error }: which file of a branch uses which, as map.py reads it */
+  map: part("map", ["maps.js"]),
   /** Whether the changes are shown as a tree of folders */
   tree: part("tree", ["source-view.js"]),
   /** Which tab of the summary is open */

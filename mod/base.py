@@ -18,7 +18,7 @@ def sh(args, cwd=None, timeout=45, stop=None, **more):
 def load(path, default):
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return default
 
 

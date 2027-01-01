@@ -58,6 +58,7 @@ import { SLIM, alone, folded, oneByOne, planned, showing, tabs } from "./fold.js
 import { fold } from "./focus.js";
 import { busyHomes } from "./home.js";
 import { kept } from "./kept.js";
+import { gearDot, gearTip } from "./about.js";
 import { logo, logoWidth } from "./logo.js";
 import { about } from "./menu.js";
 import { nameFor } from "./more.js";
@@ -67,6 +68,7 @@ import { BRACE, brace, origin, originOf } from "./origin.js";
 import { legible, over } from "./palette.js";
 import { HEIGHT, ICON, ROUND, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
+import { newer, trying } from "./updates.js";
 import { many } from "./words.js";
 
 const LIGHTS = 78,
@@ -879,9 +881,10 @@ export class Strip {
             .justify_center()
             .rounded(ROUND.card)
             .hover(s => s.bg(t.hover))
-            .tooltip("Settings")
-            .child(icon("settings", 15, legible(t.dim, t, null, { ground: INK.header, least: 3 }))),
-          openSetup,
+            .tooltip(gearTip())
+            .child(icon("settings", 15, legible(t.dim, t, null, { ground: INK.header, least: 3 })))
+            .children(gearDot(t)),
+          () => openSetup(newer() || trying() ? "about" : undefined),
         ),
       )
       .when(buttons, el => el.child(this.controls(t)));

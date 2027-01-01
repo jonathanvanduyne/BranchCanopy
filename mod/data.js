@@ -508,7 +508,7 @@ export function showSetting(key, value) {
   return settings;
 }
 
-/** `start`: the step to begin with right away, "repos", "agent" or "host". */
+/** `start`: the step to begin with right away, "repos", "agent" or "host", or else the page to show: "about". */
 export const openSetup = start =>
   openOverlay({
     mod: "canopy",

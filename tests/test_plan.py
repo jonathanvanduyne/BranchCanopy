@@ -42,6 +42,11 @@ class Plan(unittest.TestCase):
         self.assertEqual((len(got["title"]), "\x1b" in got["title"], "\n" in got["title"]), (120, False, False))
         self.assertEqual((got["files"], got["steps"], got["tables"], got["links"], len(got["risks"])), ([{"path": "x", "change": "edit"}], [], [{"name": "T", "columns": []}], [], 20))
 
+    def test_what_a_file_is_going_to_use(self):
+        got = plan.understood({"title": "x", "files": [{"path": "a.ts", "uses": ["./b.ts", "a.ts", "../c.ts", 3]}, {"path": "b.ts", "uses": "a.ts"}]})["files"]
+        self.assertEqual(got, [{"path": "a.ts", "change": "edit", "uses": ["b.ts"]}, {"path": "b.ts", "change": "edit"}])
+        self.assertEqual(plan.understood({"title": "x", "files": got})["files"], got)
+
     def test_no_path_leads_out_of_the_worktree(self):
         for bad in ("/etc/passwd", "../x", "a/../../x", "C:\\x", "c:/x", "\\\\server\\x", "", None, "..\\x"):
             self.assertIsNone(plan.place(bad), bad)

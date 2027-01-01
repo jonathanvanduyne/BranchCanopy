@@ -27,7 +27,7 @@ from skills import command_of, forget, teach as write_skill
 
 HOME = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # Herdr's folder: this file is in its mods/canopy
 CONFIG, DATA = os.path.join(HOME, "canopy.json"), os.path.join(HOME, "canopy-data")
-MOST = {"files": 200, "steps": 60, "tables": 30, "links": 60, "columns": 40, "questions": 20, "decisions": 20, "risks": 20}
+MOST = {"files": 200, "steps": 60, "tables": 30, "links": 60, "columns": 40, "questions": 20, "decisions": 20, "risks": 20, "uses": 30}
 LONG, KEEP = 400, 60  # characters of a text, plans that are kept
 CHANGES, STATES = ("add", "edit", "rename", "remove"), ("todo", "doing", "done")
 
@@ -48,7 +48,7 @@ The user has a board beside this chat. It draws your plan and compares it with w
   "title": "Sleepy penguins dance too",
   "files": [
     {{"path": "src/worm.ts", "change": "add", "why": "The worm, and how fast it goes"}},
-    {{"path": "src/disco.ts", "change": "edit", "why": "Adds it to the playlist"}},
+    {{"path": "src/disco.ts", "change": "edit", "why": "Adds it to the playlist", "uses": ["src/worm.ts", "src/moves.ts"]}},
     {{"path": "src/moves.ts", "change": "rename", "from": "src/dance.ts"}},
     {{"path": "src/old.ts", "change": "remove", "why": "Not used anymore"}}
   ],
@@ -67,6 +67,7 @@ PLAN
 {hint}
 - Only `title` is needed. Leave out what the plan doesn't have, above all `tables` when no data changes.
 - `path` is from the top of the worktree. `why` is a few plain words.
+- `uses` are the other files of the plan that this one is going to import. The board draws a tree of them, from the page down to the smallest piece. List them for files that are there already too: the board knows only what changed already.
 - `kind` of a link is `1-1`, `1-n` or `n-n`. `change` of a table or column is `add`, `edit` or `remove`.
 - When you begin a step, run `{command} step 2 doing`, and `step 2 done` when it is finished. Count from 1.
 - When the plan changes, `set` the whole plan again. `show` prints the one that is there.
@@ -103,7 +104,7 @@ def file_of(x):
     x = {"path": x} if isinstance(x, str) else x if isinstance(x, dict) else {}
     path, before = place(x.get("path")), place(x.get("from"))
     change = x.get("change") if x.get("change") in CHANGES else "rename" if before else "edit"
-    return path and kept(path=path, change=change, why=words(x.get("why")), **({"from": before} if change == "rename" else {}))
+    return path and kept(path=path, change=change, why=words(x.get("why")), uses=[u for u in some(x, "uses", place) if u != path] or None, **({"from": before} if change == "rename" else {}))
 
 
 def step_of(x):
