@@ -36,6 +36,7 @@ export async function herdr() {
   await new Promise(done => setTimeout(done));
   const click = (id, what) => clicks.set(id, { ...clicks.get(id), ...what });
   for (const [command, { id, stack, child, ...size }] of state.ran.splice(0)) {
+    if (!find(JSON.parse(loaded), id ?? stack)) throw Error(`There is no ${id ?? stack} for ${command}`);
     if (command === "layout.resize") click(id, { size });
     else if (command === "layout.select") click(stack, { active: child });
     else if (/^layout\.(hide|show)$/.test(command)) click(id, { hidden: command === "layout.hide" });

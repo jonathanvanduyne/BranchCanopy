@@ -126,17 +126,23 @@ export function rectsOf(arr, wide, high) {
     return out;
   });
 }
+const gaps = list => GAP * (list.length - 1),
+  need = (list, least) => sum(list, x => Math.max(x.size.px ?? 0, least(x))) + gaps(list);
 /** Is there room for all of it, with none below its smallest size? */
 export function fits(arr, wide, high) {
-  const need = (list, least) => sum(list, x => Math.max(x.size.px ?? 0, least(x))) + GAP * (list.length - 1),
-    columns = arr.columns.filter(shows);
+  const columns = arr.columns.filter(shows);
   return need(columns, widest) <= wide && columns.every(c => need(open(c), highest) <= high);
 }
-/** The same one, without sizes in pixels if those don't fit here: it may have been made for a larger window. */
-export const fitted = (arr, wide, high) => {
-  const free = x => ({ ...x, size: x.size.px ? { weight: 1 } : x.size });
-  return fits(arr, wide, high) ? arr : { ...arr, columns: arr.columns.map(c => ({ ...free(c), places: c.places.map(free) })) };
-};
+/** The same one, without the sizes in pixels that are in the way of fitting: it may have been made for a larger window. If it is too much even without them, they
+ * stay, unless one is larger than all the room: then columns make room instead (see `crowd`), and come back with their size. */
+export function fitted(arr, wide, high) {
+  const loose = (list, seen, least, room) => {
+    const tight = sum(seen, least) + gaps(seen) > room;
+    return need(seen, least) <= room ? list : list.map(x => (x.size.px && (!tight || x.size.px > room) ? { ...x, size: { weight: 1 } } : x));
+  };
+  const columns = loose(arr.columns, arr.columns.filter(shows), widest, wide);
+  return { ...arr, columns: columns.map(c => ({ ...c, places: loose(c.places, open(c), highest, high) })) };
+}
 /** The same arrangement with every size as the share that it has now: then one more can take its part of it. What is hidden for a while gets the share that it would
  * have with everything in sight. */
 function evened(arr, wide, high) {

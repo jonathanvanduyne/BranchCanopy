@@ -3,11 +3,11 @@
 // Herdr has lines of its own, but nothing can lie on those.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { run } from "herdr";
-import { cornerOf, dragged, lineAt, squeezed } from "./arrange.js";
+import { layout, run } from "herdr";
+import { cornerOf, dragged, lineAt, nameOf, squeezed } from "./arrange.js";
 import { INK } from "./colors.js";
 import { icon, press } from "./data.js";
-import { arrangement, putAway, room, turn, zoom } from "./islands.js";
+import { arrangement, putAway, room, settled, turn, zoom } from "./islands.js";
 import { HEIGHT, ICON, ROUND } from "./sizes.js";
 import { theme } from "./theme.js";
 
@@ -25,8 +25,9 @@ export class Drag {
   start(e, cx) {
     cx.stop_propagation();
     const now = arrangement(),
-      r = now && room(now);
+      r = now && settled() && room(now);
     this.before = now;
+    this.name = nameOf(layout());
     this.zoom = zoom();
     this.at = e.position;
     this.last = "";
@@ -40,7 +41,8 @@ export class Drag {
   }
   move(e, cx) {
     if (!this.from) return;
-    if (e.pressed_button !== "left") {
+    // Another arrangement came in between: what was dragged has another name now.
+    if (e.pressed_button !== "left" || nameOf(layout()) !== this.name) {
       this.from = null;
       cx.notify();
       return;

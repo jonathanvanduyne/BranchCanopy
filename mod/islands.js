@@ -92,6 +92,10 @@ export function arrangement() {
     now = arrangementOf(tree);
   return now && (coming(tree)?.arr ?? now);
 }
+/** Is none on its way? Then the names in the tree are the ones that Herdr has, too. */
+export const settled = () => !coming(layout());
+/** Could the last one not be written, a moment ago? Then nothing should go on trying by itself. */
+export const stuck = () => Boolean(kept.going.get()?.failed) && Date.now() - kept.going.get().at < 60000;
 /** Is the arrangement with this number there? `failed`: it never will be. */
 export const arrived = n => nameOf(layout()) >= n;
 export const failed = n => kept.going.get()?.n === n && Boolean(kept.going.get().failed);
@@ -127,7 +131,8 @@ async function write(arr, n) {
       return;
     } catch (e) {
       if (tries < 3) continue; // somebody wrote it in between
-      kept.going.set({ n, failed: true });
+      if (kept.going.get()?.n !== n) return;
+      kept.going.set({ n, failed: true, at: Date.now() });
       report("Couldn't move the islands", e);
       return;
     }

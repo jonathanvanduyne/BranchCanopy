@@ -9,13 +9,16 @@ import { iconButton } from "./button.js";
 import { badge } from "./chip.js";
 import { INK } from "./colors.js";
 import { current, isHome, openOn, prefers, prOf, showUpdates, spaceOf } from "./data.js";
-import { ABOUT, arrangement, bring, fold, mend, openArranger, rearrange, room } from "./islands.js";
+import { ABOUT, arrangement, bring, fold, mend, openArranger, rearrange, room, stuck } from "./islands.js";
 import { kept } from "./kept.js";
 import { HEIGHT, SPACE } from "./sizes.js";
 import { theme } from "./theme.js";
 
-const hiddenIn = now => now?.columns.some(c => c.places.some(p => p.hidden)) ?? false;
-/** Are some hidden for a while? */
+/** Are some hidden for a while? Not those that only wait for a wider window: nothing else brings them back. */
+const hiddenIn = now => {
+  const waits = kept.crowd.get() ?? [];
+  return now?.columns.some(c => c.places.some(p => p.hidden && !p.islands.some(id => waits.includes(id)))) ?? false;
+};
 export const anyFolded = () => hiddenIn(arrangement());
 /** Only the chat, and it in front of whatever shares its place. Without a chat there is nothing to focus on. */
 function onlyChat(still = false) {
@@ -24,6 +27,7 @@ function onlyChat(still = false) {
   if (!at) return;
   const to = hiding(now, p => !p.islands.includes("chat"));
   whereIs(to, "chat").p.shown = "chat";
+  kept.crowd.set([]); // all of it is hidden because you want it so
   rearrange(to, still);
 }
 /** The button and the key: only the chat, or everything as it was. */
@@ -41,30 +45,32 @@ export function crowd() {
   mend();
   const now = arrangement(),
     r = now && room(now);
-  if (!r) return;
+  if (!r || stuck()) return;
   const gone = kept.crowd.get() ?? [],
     ids = c => c.places.flatMap(p => p.islands),
     at = whereIs(now, kept.wanted.get()) ?? whereIs(now, "chat"),
     far = c => Math.abs(now.columns.indexOf(c) - (at?.col ?? 0)) + (ids(c).includes("chat") ? 0 : 20),
-    wide = some => some.reduce((sum, c) => sum + widest(c) + GAP, -GAP);
+    fit = some => some.reduce((sum, c) => sum + widest(c) + GAP, -GAP) <= r.w;
   const shown = now.columns.filter(shows);
-  if (shown.length > 1 && wide(shown) > r.w) {
-    const less = shown.filter(c => c !== at?.c).sort((a, b) => far(b) - far(a))[0];
-    kept.crowd.set([...gone, ...ids(less)]);
+  if (shown.length > 1 && !fit(shown)) {
+    const less = shown.filter(c => c !== at?.c).sort((a, b) => far(b) - far(a))[0],
+      hides = less.places.filter(p => !p.hidden);
+    kept.crowd.set([...new Set([...gone, ...hides.flatMap(p => p.islands)])]);
     rearrange(
-      hiding(now, p => p.hidden || less.places.includes(p)),
+      hiding(now, p => p.hidden || hides.includes(p)),
       true,
     );
   } else if (gone.length) {
-    const back = now.columns.filter(c => !shows(c) && ids(c).some(id => gone.includes(id)));
-    if (back.length && wide([...shown, ...back]) > r.w) return;
-    kept.crowd.set([]);
-    if (back.length)
+    const waits = p => p.hidden && p.islands.some(id => gone.includes(id));
+    if (!now.columns.some(c => c.places.some(waits))) kept.crowd.set([]);
+    else if (fit(now.columns.filter(c => shows(c) || c.places.some(waits)))) {
+      kept.crowd.set([]);
       rearrange(
-        hiding(now, p => p.hidden && !back.some(c => c.places.includes(p))),
+        hiding(now, p => p.hidden && !waits(p)),
         true,
       );
-  }
+    }
+  } else if (kept.wanted.get()) kept.wanted.set(null); // there is room for everything again
 }
 
 /** What waits in an island that you can't see: { n, color, words }. */

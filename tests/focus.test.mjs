@@ -133,6 +133,22 @@ test("an island that is dragged too small to use is put away, with the size it h
   const share = arr => arr.columns[1].size.weight / (arr.columns[0].size.weight + arr.columns[1].size.weight);
   assert.ok(Math.abs(share(arrangement()) - share(before)) < 0.01);
 });
+test("a line isn't dragged while the islands are on their way", async () => {
+  start();
+  const drag = new Drag([{ col: 1 }]),
+    at = x => ({ position: { x, y: 0 }, pressed_button: "left" }),
+    on = { ...cx, stop_propagation() {} };
+  rearrange(READY[3].arr);
+  drag.start(at(0), on);
+  assert.equal(drag.on, false);
+  await herdr();
+  drag.start(at(0), on);
+  drag.move(at(20), on);
+  rearrange(READY[2].arr);
+  await herdr();
+  drag.move(at(40), on);
+  assert.deepEqual([drag.on, state.ran], [false, []]);
+});
 test("in a window that gets too narrow the one furthest from the chat makes room, and comes back with it", async () => {
   start();
   await rearrange({
@@ -308,22 +324,66 @@ test("somebody else wrote the layout in between: what they changed stays", async
   await herdr();
   assert.deepEqual([now(), find(state.layout, "strip").size], ["chat | files", { px: 77 }]);
 });
-test("in a narrow window the one that you asked for stays, and the others make room", async () => {
-  start({ wide: 740 });
-  const settle = async () => {
-    for (let i = 0; i < 4; i++) {
-      crowd();
-      await herdr();
-    }
-    return now();
-  };
-  assert.equal(await settle(), "summary / chat | (files)");
+/** The window gets this wide, and its columns make room or come back. */
+const wide = async px => {
+  if (px) state.shared.set("canopy.wide", px);
+  for (let i = 0; i < 6; i++) {
+    crowd();
+    await herdr();
+  }
+  return now();
+};
+test("in a narrow window the one that you asked for stays, the others make room, and all of it comes back", async () => {
+  start();
+  const before = arrangement();
+  assert.equal(await wide(740), "summary / chat | (files)");
   bring("files");
   await herdr();
-  assert.equal(await settle(), "(summary) / (chat) | files");
+  assert.equal(await wide(), "(summary) / (chat) | files");
   bring("chat");
   await herdr();
-  assert.equal(await settle(), "(summary) / chat | (files)");
+  assert.equal(await wide(), "(summary) / chat | (files)");
+  assert.equal(await wide(1440), "summary / chat | files");
+  assert.deepEqual(arrangement().columns[0].places[0].size, before.columns[0].places[0].size, "as high as before");
+  assert.equal(await wide(740), "summary / chat | (files)", "what you asked for back then is over");
+});
+test("in a narrow window the focus still leaves only the chat", async () => {
+  start();
+  await wide(740);
+  assert.ok(!anyFolded(), "there is nothing that a click could bring back");
+  focus();
+  await herdr();
+  assert.equal(await wide(), "(summary) / chat | (files)");
+  assert.ok(anyFolded());
+  assert.equal(await wide(1440), "(summary) / chat | (files)", "you wanted that");
+  focus();
+  await herdr();
+  assert.equal(now(), "summary / chat | files");
+});
+test("at every width it gets quiet, and something shows", async () => {
+  for (const lay of ["summary / chat | files", "chat | files | plan | summary", "files | plan | chat", "chat | summary / files | plan"]) {
+    start();
+    rearrange(from(lay), true);
+    await herdr();
+    for (let px = 400; px < 2000; px += 97) {
+      await wide(px);
+      const name = arrangement().columns[0].id;
+      await wide();
+      assert.equal(arrangement().columns[0].id, name, `${lay} at ${px}`);
+      assert.match(now(), /(^| )\w/);
+    }
+    assert.equal(await wide(2400), lay);
+  }
+});
+test("if the layout can't be written, a narrow window tries it once, not forever", async () => {
+  start({ wide: 740 });
+  state.files["/app/layouts/BranchCanopy.json"] = "{";
+  for (let i = 0; i < 10; i++) {
+    crowd();
+    await new Promise(done => setTimeout(done));
+  }
+  const errors = state.shared.get("canopy.errors");
+  assert.deepEqual(errors.map(e => [e.title, e.n ?? e.count ?? 1]), [["Couldn't move the islands", 1]]); // prettier-ignore
 });
 test("a layout for a larger window fits into this one", async () => {
   start();
