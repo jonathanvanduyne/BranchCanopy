@@ -95,7 +95,7 @@ export const kept = {
   undone: part("undone", ["past.js"]),
   /** What update.py's `state` prints: which version this is, and whether there is something new */
   version: part("version", ["updates.js"]),
-  /** { news, stops, tries }: what is new, and the timeline that the page About draws, as update.py's `state` prints them */
+  /** { stops, tries }: the timeline that the page About draws, as update.py's `state` prints them */
   versionNotes: part("versionNotes", ["updates.js"]),
   /** { worktree's path: the plan on its board }, as plan.py keeps them */
   plans: part("plans", ["plans.js"]),

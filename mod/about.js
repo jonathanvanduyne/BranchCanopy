@@ -6,7 +6,7 @@ import { closeOverlay, props } from "herdr";
 import { button } from "./button.js";
 import { chip, dot } from "./chip.js";
 import { TINT } from "./colors.js";
-import { busy, prefers, press } from "./data.js";
+import { prefers, press } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
 import { holdKeys } from "./keys.js";
 import { logo } from "./logo.js";
@@ -16,7 +16,7 @@ import { ROUND, SPACE, TEXT } from "./sizes.js";
 import { theme } from "./theme.js";
 import { COLORS, hereOf, timeline } from "./stops.js";
 import { toggle } from "./toggle.js";
-import { change, newer, notesNow, readVersion, trying, updating, versionNow } from "./updates.js";
+import { change, free, newer, notesNow, readVersion, trying, updating, versionNow } from "./updates.js";
 import { many } from "./words.js";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]; // prettier-ignore
@@ -74,6 +74,8 @@ export function named({ sha, at, branch, changed } = {}) {
   return `${branch && branch !== "main" ? `${branch}, ` : ""}from ${dayOf(at)}${changed ? ", with changes of your own" : ""}`;
 }
 
+/** The stop that is being installed, or was. */
+const goingTo = v => [...v.tries, ...v.stops].find(s => s.sha && s.sha === v.going?.sha);
 /** What is at the top: where you are, and the one thing to do about it. */
 function hero(dialog, v, t) {
   const on = trying(),
@@ -82,7 +84,7 @@ function hero(dialog, v, t) {
     ahead = v.stops.filter(s => !s.had),
     first = v.stops.at(-1)?.day.replace(/ \d{4}$/, ""),
     all = v.stops.reduce((sum, s) => sum + 1 + s.more.length, 0),
-    going = [...v.tries, ...v.stops].find(s => (runs === "main" ? s.sha === v.main : s.branch === runs));
+    going = goingTo(v);
   const [title, about] = runs
     ? [going ? `On the way to "${going.title}"` : "Updating…", "Your chats and terminals go on. The window blinks once."]
     : on
@@ -100,7 +102,6 @@ function hero(dialog, v, t) {
           ];
   const color = on && !runs ? t.warning : t.accent,
     marked = on || runs || fresh,
-    free = { on: !busy(), tip: busy() ? "Wait until the worktree is done" : undefined },
     go = to => () => change(to, to === "main" ? v.main : v.tip, hereOf(v)?.id);
   return h_flex()
     .flex_none()
@@ -122,8 +123,8 @@ function hero(dialog, v, t) {
         .child(div().text_size(TEXT.body).text_color(t.muted).child(about)),
     )
     .children(runs ? [looking("", t)] : [])
-    .children(!runs && fresh ? [button("about-update", "Update", on ? "quiet" : "main", t, go(on ?? "main"), free)] : [])
-    .children(!runs && on ? [button("about-main", "Back to main", "main", t, go("main"), free)] : [])
+    .children(!runs && fresh ? [button("about-update", "Update", on ? "quiet" : "main", t, go(on ?? "main"), free())] : [])
+    .children(!runs && on ? [button("about-main", "Back to main", "main", t, go("main"), free())] : [])
     .children(
       !marked
         ? [
@@ -141,8 +142,11 @@ export function aboutTab(dialog, t, cx) {
     fails = v?.going?.state === "failed" && Date.now() / 1000 - (v.going.at ?? Infinity) < 600 ? v.going.error : null;
   if (!v) return [dialog.aboutError ? wrong(dialog.aboutError, t) : looking("Looking which version this is…", t)];
   return [
-    ...(fails ? [wrong(`${v.going.to === "main" ? "The new version" : v.going.to} wasn't installed: ${fails}. Yours is as it was.`, t)] : []),
+    ...(fails
+      ? [wrong(`${goingTo(v)?.title ?? (v.going.to === "main" ? "The new version" : v.going.to)} wasn't installed: ${fails}. Yours is as it was.`, t)]
+      : []),
     hero(dialog, v, t),
+    ...(dialog.aboutError && !dialog.asking ? [wrong(`Couldn't look what is new: ${dialog.aboutError}`, t)] : []),
     ...(v.error && !dialog.asking ? [div().text_size(TEXT.small).text_color(legible(t.warning, t)).child(`${v.error}. What is new may be missing here.`)] : []),
     timeline(dialog, v, t, cx),
   ];

@@ -5,15 +5,17 @@ import { h_flex, v_flex } from "gpui-base";
 import { button } from "./button.js";
 import { chip } from "./chip.js";
 import { TINT } from "./colors.js";
-import { ago, busy, icon, moves, openUrl, press } from "./data.js";
+import { ago, icon, moves, openUrl, press } from "./data.js";
+import { reach } from "./keys.js";
 import { logo } from "./logo.js";
 import { legible } from "./palette.js";
 import { HEIGHT, ICON, ROUND, SPACE, TEXT } from "./sizes.js";
-import { change, leftFrom, trying, updating } from "./updates.js";
+import { change, free, leftFrom, trying, updating } from "./updates.js";
 import { many } from "./words.js";
 
 const HOME = "https://github.com/jonathanvanduyne/BranchCanopy";
 export const COLORS = { New: t => t.accent, Better: t => t.positive, Fixed: t => t.warning };
+const colorOf = (kind, t) => COLORS[kind]?.(t) ?? t.dim;
 const RAIL = 46, // what the line has for itself, left of the cards
   MIDDLE = 19, // of the line in it
   LEAF = 17,
@@ -24,7 +26,7 @@ const RAIL = 46, // what the line has for itself, left of the cards
   GLIDE = 900;
 
 /** All stops in the order in which they show, each with a name for the page: [{ id, … }]. */
-const stopsOf = v => [...v.tries.map(s => ({ ...s, id: `try-${s.branch}` })), ...v.stops.map(s => ({ ...s, id: `had-${s.key}` }))];
+const stopsOf = v => [...v.tries.map(s => ({ ...s, id: `try-${s.branch}` })), ...v.stops.map(s => ({ ...s, id: `had-${s.day}-${s.key}` }))];
 /** The stop where your window is: the branch that you try out, or the newest thing that yours has. */
 export function hereOf(v) {
   const branch = trying(),
@@ -34,7 +36,7 @@ export function hereOf(v) {
       all.find(s => s.branch === branch) ?? {
         id: `own-${branch}`,
         title: branch,
-        text: "A version of your own, from a folder on this computer.",
+        text: "It isn't on the line: it was merged since, or it comes from a folder of yours.",
         more: [],
         own: true,
       }
@@ -46,12 +48,17 @@ function glides(dialog, here, all, cx) {
   const from = (dialog.hereWas ??= leftFrom() ?? here?.id);
   if (!here || from === here.id) return dialog.glide ?? 0;
   dialog.hereWas = here.id;
-  const at = id => all.findIndex(s => s.id === id);
-  if (!moves() || at(from) < 0) return 0;
-  dialog.down = at(from) < at(here.id);
-  dialog.glide = Math.max(-FAR, Math.min(FAR, at(from) - at(here.id)));
+  const left = all.findIndex(s => s.id === from),
+    passed = left - all.findIndex(s => s.id === here.id);
+  if (!moves() || left < 0) return 0;
+  dialog.up = passed > 0;
+  dialog.glide = Math.max(-FAR, Math.min(FAR, passed));
   cx?.timer.after(60, cx => {
     dialog.glide = 0;
+    cx.notify();
+  });
+  cx?.timer.after(GLIDE + 200, cx => {
+    dialog.up = false;
     cx.notify();
   });
   return dialog.glide;
@@ -95,7 +102,7 @@ const small = (i, t) =>
       h_flex()
         .flex_none()
         .w(46)
-        .child(chip(i.kind, COLORS[i.kind](t), t)),
+        .child(chip(i.kind, colorOf(i.kind, t), t)),
     )
     .child(div().flex_1().min_w(0).text_size(TEXT.body).line_height("18px").text_color(t.muted).child([i.title, i.text].filter(Boolean).join(" ")));
 const first = text => text.split(/(?<=[.!?])\s+/)[0];
@@ -103,31 +110,33 @@ const first = text => text.split(/(?<=[.!?])\s+/)[0];
 /** One stop. `state`: "open" isn't merged, "ahead" is newer than yours, "here" is yours, "past" is older. */
 function stop(dialog, s, i, { state, above, below, glide }, v, t) {
   const open = dialog.picked === s.id,
-    sure = open && dialog.sure,
+    sure = open && Boolean(s.sha) && dialog.sure === s.sha, // not when it was changed since you were asked
     here = state === "here",
-    color = s.kind ? COLORS[s.kind](t) : t.dim,
+    color = s.kind ? colorOf(s.kind, t) : t.dim,
     short = first(s.text),
     more = s.more.length + (short === s.text ? 0 : 1),
     other = s.kind && s.kind !== "New", // most of them are: the leaf says that
     facts = other || s.pr || more || (state === "open" && s.at),
     // Going there: not while another one is on its way, and never to one that has no way back.
     goes = !here && s.can && !updating() && (state === "open" || state === "past"),
-    pick = (on, really) => (_e, cx) => {
+    pick = (on, really) => () => {
       dialog.picked = on ? s.id : null;
-      dialog.sure = on && really;
-      cx.notify();
+      dialog.sure = on && really ? s.sha : null;
     };
   const card = press(
-    v_flex()
-      .id(`stop-${i}`)
-      .px(SPACE.wide)
-      .py(SPACE.normal)
-      .gap(SPACE.hair)
-      .rounded(ROUND.card)
-      .border_1()
-      .border_color(here ? t.accent + TINT.line : open ? t.outline : t.popover)
-      .bg(here ? t.accent + TINT.wash : open ? t.hover : t.popover)
-      .hover(el => el.bg(here ? t.accent + TINT.soft : t.hover)),
+    reach(
+      v_flex()
+        .id(`stop-${i}`)
+        .px(SPACE.wide)
+        .py(SPACE.normal)
+        .gap(SPACE.hair)
+        .rounded(ROUND.card)
+        .border_1()
+        .border_color(here ? t.accent + TINT.line : open ? t.outline : t.popover)
+        .bg(here ? t.accent + TINT.wash : open ? t.hover : t.popover)
+        .hover(el => el.bg(here ? t.accent + TINT.soft : t.hover)),
+      t,
+    ),
     pick(!open, false),
   )
     .child(
@@ -174,8 +183,7 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
               ? [
                   button(`stop-go-${i}`, sure ? "Not now" : state === "open" ? "Try it" : "Go back here", "quiet", t, pick(!sure, !sure), {
                     size: "compact",
-                    on: !busy(),
-                    tip: busy() ? "Wait until the worktree is done" : undefined,
+                    ...free(),
                   }),
                 ]
               : [],
@@ -196,15 +204,20 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
                 s.pr
                   ? [
                       press(
-                        div()
-                          .id(`stop-pr-${i}`)
-                          .hover(el => el.underline().text_color(t.foreground))
-                          .tooltip("Open the pull request on GitHub"),
+                        reach(
+                          div()
+                            .id(`stop-pr-${i}`)
+                            .hover(el => el.underline().text_color(t.foreground))
+                            .tooltip("Open the pull request on GitHub"),
+                          t,
+                          { line: false },
+                        ),
                         (_e, cx) => openUrl(cx, `${HOME}/pull/${s.pr}`),
                       ).child(`#${s.pr}`),
                     ]
                   : [],
               )
+              .children(s.branch ? [div().min_w(0).truncate().child(s.branch)] : [])
               .children(state === "open" && s.at ? [ago(s.at * 1000) === "now" ? "just now" : `${ago(s.at * 1000)} ago`] : [])
               .children(
                 more
@@ -245,11 +258,9 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
                   "Put it in my window",
                   "main",
                   t,
-                  (_e, cx) => {
-                    dialog.picked = null;
-                    dialog.sure = false;
+                  () => {
+                    pick(false)();
                     change(s.branch ?? "main", s.sha, hereOf(v)?.id);
-                    cx.notify();
                   },
                   { size: "compact" },
                 ),
@@ -261,7 +272,9 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
                   .text_size(TEXT.small)
                   .line_height("16px")
                   .text_color(t.dim)
-                  .child("Its code runs on this computer. Your notes, chats and settings stay, and the way back is one click."),
+                  .child(
+                    `${s.branch ? `Code from the branch ${s.branch}, not merged yet, then` : "That version's code then"} runs on this computer. Your notes, chats and settings stay, and the way back is one click.`,
+                  ),
               ),
           ]
         : [],
@@ -356,9 +369,10 @@ export function timeline(dialog, v, t, cx) {
       line = ahead || i === at ? "ahead" : "past",
       above = i === 0 ? (open.length ? "open" : null) : line;
     if (s.day !== main[i - 1]?.day) rows.push(section(dayName(s.day), null, above, t));
-    rows.push(stop(dialog, s, rows.length, { state, above, below: ahead && i + 1 <= at ? "ahead" : "past", glide }, v, t));
+    rows.push(stop(dialog, s, rows.length, { state, above, below: i < at ? "ahead" : "past", glide }, v, t));
   });
   if (main.length) rows.push(planted(t));
-  // What comes later is drawn over what came before. So that your window glides over the line, and not under it, they come in the order in which it goes.
-  return dialog.down ? v_flex().id("about-timeline").children(rows) : v_flex().id("about-timeline").flex_col_reverse().children(rows.reverse());
+  const line = v_flex().id("about-timeline");
+  // What comes later is drawn over what came before. So that your window glides up over the line, and not under it, they come in turned order meanwhile.
+  return dialog.up ? line.flex_col_reverse().children(rows.reverse()) : line.children(rows);
 }

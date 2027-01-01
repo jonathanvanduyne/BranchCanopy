@@ -37,8 +37,8 @@ NOTES = """# What is new
 class Notes(unittest.TestCase):
     def test_the_notes_as_the_window_gets_them(self):
         self.assertEqual(update.notes(NOTES), [
-            {"date": "2 January", "items": [{"kind": "New", "title": "Penguins.", "text": "They wave.", "named": True, "line": 5}, {"kind": "Fixed", "title": "An emoji in a name opens", "text": "", "named": False, "line": 7}]},
-            {"date": "1 January", "items": [{"kind": "Better", "title": "Faster", "text": "", "named": False, "line": 14}]}])
+            {"date": "2 January", "items": [{"kind": "New", "title": "Penguins.", "text": "They wave.", "named": True}, {"kind": "Fixed", "title": "An emoji in a name opens", "text": "", "named": False}]},
+            {"date": "1 January", "items": [{"kind": "Better", "title": "Faster", "text": "", "named": False}]}])
         self.assertEqual([i["title"] for i in update.news(NOTES, NOTES.replace("- Faster", ""))], ["Faster"])
         self.assertEqual((update.notes(""), update.notes(None), update.notes("- x\n### New\n- y"), update.news("", NOTES)), ([], [], [], []))
 
@@ -94,7 +94,7 @@ class Updating(unittest.TestCase):
         self.commit("Second", {"CHANGELOG.md": "## 2 January\n### New\n- Two\n## 1 January\n### New\n- One\n", "mod/new-part.js": "// two\n"})
         self.assertFalse(update.state("quiet")["newer"], "it asked just now")
         got = update.state("ask")
-        self.assertEqual((got["newer"], [i["title"] for i in got["news"]], self.stops(got)), (True, ["Two"], [("Two", False, True), ("One", True, True)]))
+        self.assertEqual((got["newer"], self.stops(got)), (True, [("Two", False, True), ("One", True, True)]))
 
         update.run("main")
         got = update.state()
@@ -128,6 +128,61 @@ class Updating(unittest.TestCase):
             ("1 January", None, "One", "", [])])
         self.assertEqual([s["sha"] == two for s in stops], [False, True, False, False, False], "one commit is one version to go to")
         self.assertEqual([s["can"] for s in stops], [True, True, False, False, True])
+
+    def test_an_old_line_that_was_corrected_stays_where_it_was(self):
+        for n, text in enumerate(["## 2 May\n### New\n- **Two.** Helo\n## 1 May\n### New\n- One\n", "## 3 May\n### New\n- Three\n## 2 May\n### New\n- **Two.** Hello\n## 1 May\n### New\n- One\n",
+                                  "## 3 May\n### New\n- Three\n## 2 May\n### New\n- **Two.** Hello\n## 1 May\n### New\n- One!\n"]):
+            with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": f"{int(time.time()) + 60 * n} +0000"}):
+                self.commit(f"Change (#{n + 2})", {"CHANGELOG.md": text})
+        self.assertEqual([(s["title"], s["pr"], s["can"]) for s in update.state("ask")["stops"]], [("Three", 3, True), ("Two", 2, True), ("One!", None, False)], "the last one would lead to the newest version")
+
+    def test_two_with_the_same_name_are_two(self):
+        self.commit("Again", {"CHANGELOG.md": "## 2 January\n### New\n- One\n## 1 January\n### New\n- One\n"})
+        self.assertEqual(self.stops(update.state("ask")), [("One", False, True), ("One", True, True)])
+
+    def test_branches_that_are_odd_dont_keep_anybody_from_updating(self):
+        new = "## 2 January\n### New\n- %s\n## 1 January\n### New\n- One\n"
+        for name, text in {"fine": "Fine\u202e\x1b[1m", "odd\u2028name": "Odd", "long": "Long " + "[" * 50000, "huge": "x\n- y" * 60000}.items():
+            self.git("checkout", "-q", "-b", name, "main")
+            self.commit(name, {"CHANGELOG.md": new % text})
+        self.git("checkout", "-q", "main")
+        self.commit("Two", {"mod/new-part.js": "// two\n"})
+        began = time.time()
+        got = update.state("ask")
+        self.assertEqual(({t["title"][:6] for t in got["tries"]}, got["newer"], got["error"]), ({"Fine[1", "Long ["}, True, None))
+        self.assertLess(max(len(t["title"]) for t in got["tries"]), update.LONGEST + 1)
+        self.assertLess(time.time() - began, 20)
+        with mock.patch.object(update, "tries", side_effect=ValueError("no")), mock.patch("sys.stderr"):
+            os.remove(update.at("timeline.json"))
+            self.assertEqual((update.state()["newer"], self.stops(update.state())), (True, [("One", True, False)]), "the update matters more than the timeline")
+        update.save(update.at("timeline.json"), [])
+        self.assertEqual(len(update.state()["tries"]), 2)
+
+    def test_the_number_of_a_pull_request(self):
+        self.git("checkout", "-q", "-b", "moon")
+        self.commit("Moon", {"CHANGELOG.md": "## 2 January\n### New\n- **Moon.** Grey.\n## 1 January\n### New\n- One\n"})
+        self.git("checkout", "-q", "main")
+        self.assertEqual([t["pr"] for t in update.state("ask")["tries"]], [None])
+        self.git("update-ref", "refs/pull/7/head", "moon")  # opened after it was pushed
+        self.assertEqual([t["pr"] for t in update.state("ask")["tries"]], [7])
+        self.git("update-ref", "refs/pull/8/head", "moon")  # from a fork, with the same commit
+        self.assertEqual([t["pr"] for t in update.state("ask")["tries"]], [None])
+        self.git("update-ref", "-d", "refs/pull/8/head")
+        self.commit("The moon (#7)", {"CHANGELOG.md": "## 2 January\n### New\n- **The moon.** In other words.\n## 1 January\n### New\n- One\n"})
+        self.assertEqual(update.state("ask")["tries"], [], "merged, in other words")
+        real = update.git
+        with mock.patch.object(update, "git", lambda *args, **more: (_ for _ in ()).throw(subprocess.TimeoutExpired("git", 20)) if args[0] == "ls-remote" else real(*args, **more)):
+            self.assertIsNone(update.state("ask")["error"], "without the numbers it goes on")
+
+    def test_the_way_back_works_without_the_internet(self):
+        update.state("ask")
+        first = self.git("rev-parse", "HEAD")
+        self.commit("Second", {"mod/new-part.js": "// two\n"})
+        update.run("main")
+        with mock.patch.object(update, "SOURCE", str(self.dir / "nowhere")):
+            update.run("main", first)
+            self.assertEqual((update.going()["state"], update.going()["sha"]), ("done", first))
+        self.assertFalse((self.app / "mods" / "canopy" / "new-part.js").exists())
 
     def test_no_way_back_to_one_that_cannot_update_itself(self):
         code = (self.src / "mod" / "update.py").read_text(encoding="utf-8")

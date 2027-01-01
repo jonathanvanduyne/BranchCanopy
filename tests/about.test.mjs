@@ -24,7 +24,7 @@ const STOPS = [
     stop("Old", { can: false, kind: "Fixed", day: "2 May 2020" }),
   ],
   TRIES = [stop("Moon", { branch: "moon", sha: "m", pr: 14, had: undefined, more: [NEW[1]] })];
-const version = more => ({ now: { sha: "a", at: AT, branch: "main", installed: 1 }, going: null, looked: 1, error: null, main: "a", tip: "a", newer: false, news: [], fresh: [], stops: STOPS.map(s => ({ ...s, had: true })), tries: TRIES, ...more }); // prettier-ignore
+const version = more => ({ now: { sha: "a", at: AT, branch: "main", installed: 1 }, going: null, looked: 1, error: null, main: "a", tip: "a", newer: false, fresh: [], stops: STOPS.map(s => ({ ...s, had: true })), tries: TRIES, ...more }); // prettier-ignore
 /** The page as it draws, and what it had Python do. */
 function about(more = {}, config = {}) {
   state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
@@ -32,7 +32,7 @@ function about(more = {}, config = {}) {
     Object.entries({
       "canopy.config": { repos: ["/shop"], ...config },
       "canopy.version": version(more),
-      "canopy.versionNotes": (({ stops, news, tries }) => ({ stops, news, tries }))(version(more)),
+      "canopy.versionNotes": (({ stops, tries }) => ({ stops, tries }))(version(more)),
     }),
   );
   state.overlays = [];
@@ -51,7 +51,7 @@ function about(more = {}, config = {}) {
 
 test("the newest version, and one that isn't", () => {
   assert.match(about().html(), /You have the newest version[^]*6 things grew here since 2 May[^]*Look for updates/);
-  const one = about({ newer: true, news: NEW, stops: STOPS });
+  const one = about({ newer: true, stops: STOPS });
   assert.match(one.html(), /1 new thing since yours<[^]*Comet<[^]*Update</);
   assert.ok(!one.html().includes("Look for updates"));
   assert.match(about({ newer: true, stops: [stop("Dog", { had: false }), ...STOPS] }).html(), /2 new things since yours<[^]*Dog, and 1 more/);
@@ -73,10 +73,9 @@ test("the line: what isn't merged, what is newer, your window, and what came bef
       "Old<",
       "This is where it was planted",
     ];
-  // It is drawn from the bottom up, so that your window is over the line.
   const at = line.map(words => html.lastIndexOf(words));
   assert.ok(!at.includes(-1), at.join());
-  for (const [a, b] of [[1, 3], [3, 4], [4, 7], [7, 8], [8, 9]]) assert.ok(at[a] > at[b], `${line[a]} is above ${line[b]}`); // prettier-ignore
+  for (const [a, b] of [[1, 3], [3, 4], [4, 7], [7, 8], [8, 9]]) assert.ok(at[a] < at[b], `${line[a]} is above ${line[b]}`); // prettier-ignore
   assert.equal(html.split("Your window is here").length, 2);
   assert.ok(html.includes("Boat is here.") && !html.includes("And it stays"), "a short line, until you want all of it");
   assert.match(html, /\+ 2 small things/);
@@ -126,6 +125,32 @@ test("there is no way to one that couldn't come back, nor to where you are", () 
   assert.deepEqual([...state.clicks.keys()].filter(id => String(id).startsWith("stop-go")).sort(), ["stop-go-1", "stop-go-4", "stop-go-6"]);
 });
 
+test("what is asked about is what you get, and the page says where it goes", async () => {
+  const { page, did, html } = about();
+  click(page, "stop-go-1");
+  assert.match(html(), /Code from the branch moon, not merged yet, then runs on this computer/);
+  kept.versionNotes.set({ stops: STOPS, tries: [{ ...TRIES[0], sha: "other" }] }); // somebody pushed in the meantime
+  assert.ok(!html().includes("Put it in my window"));
+  assert.match(html(), />moon</, "whose words these are");
+  const back = about({ main: "B", tip: "B" });
+  click(back.page, "stop-go-6");
+  click(back.page, "stop-sure-6");
+  await new Promise(r => setTimeout(r, 5));
+  assert.match(back.html(), /On the way to "Anchor"|On the way to &quot;Anchor&quot;/, "and not to the newest");
+  assert.deepEqual(did, []);
+});
+
+test("what an older version left, and what a newer one may bring, doesn't break the page", () => {
+  const { page, html } = about();
+  state.shared.set("canopy.versionNotes", { notes: [], news: [], branches: [] });
+  assert.match(html(), /You have the newest version/);
+  kept.versionNotes.set({ stops: [stop("Later", { kind: "Removed", more: [{ kind: "Removed", title: "Gone", text: "" }] })], tries: [] });
+  click(page, "stop-1");
+  assert.match(html(), /Removed[^]*Gone/);
+  page.aboutError = "No Python";
+  assert.match(html(), /Couldn(?:'|&#39;|&apos;)t look what is new: No Python/);
+});
+
 test("your window glides from the stop that you left, and nothing else tells you then", async () => {
   const { page } = about({ newer: true, stops: STOPS }, { motion: "all" }),
     later = [],
@@ -133,15 +158,16 @@ test("your window glides from the stop that you left, and nothing else tells you
   draw();
   assert.equal(page.glide, undefined);
   click(page, "about-update");
-  assert.equal(leftFrom(), "had-Boat");
+  assert.equal(leftFrom(), "had-28 December 2020-Boat");
   kept.versionNotes.set({ ...kept.versionNotes.get(), stops: STOPS.map(s => ({ ...s, had: true })) });
   const after = new Setup(); // Herdr begins anew with the new files
   after.init(null, cx);
   after.tab = "about";
   after.render({ ...cx, notify() {}, timer: { after: (_ms, fn) => later.push(fn) } });
   assert.equal(after.glide, 1, "from one stop further down");
-  later.at(-1)({ notify() {} });
+  later.at(-2)({ notify() {} });
   assert.equal(after.glide, 0);
+  assert.equal(after.up, true, "it is drawn over the line as long as it moves");
   state.exec = (_program, args) => ({ code: 0, stdout: args.includes("state") ? JSON.stringify(version({ fresh: NEW })) : "null", stderr: "" });
   state.overlays = [];
   await new Promise(done => new Versions().look({ spawn: fn => fn().then(done) }));
@@ -176,7 +202,7 @@ test("while you try out a branch, it says so, also on the gear", () => {
   assert.equal(dots(), 1);
   assert.match(gearTip(), /trying moon/);
   const own = about({ now: { sha: "b", at: AT, branch: "mine" } }).html();
-  assert.match(own, /You are trying mine<[^]*A version of your own/);
+  assert.match(own, /You are trying mine<[^]*It isn(?:'|&#39;|&apos;)t on the line/);
   assert.equal(own.split("Your window is here").length, 2);
   about({ newer: true });
   assert.equal(dots(), 1);
