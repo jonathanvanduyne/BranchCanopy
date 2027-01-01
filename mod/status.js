@@ -45,6 +45,7 @@ import {
 } from "./data.js";
 import { Errors, howMany } from "./errors.js";
 import { trouble } from "./mistakes.js";
+import { grip } from "./grip.js";
 import { kept } from "./kept.js";
 import { endOf } from "./order.js";
 import { legible } from "./palette.js";
@@ -736,6 +737,9 @@ export class Status {
   }
 
   render() {
+    return this.draw().child(grip(this, "summary", theme()));
+  }
+  draw() {
     const t = theme(),
       sel = current(),
       data = kept.remote.get(),
@@ -747,6 +751,7 @@ export class Status {
       { tickets, rows, open } = openOn(pr, sel?.tickets ?? [], t);
     const root = v_flex()
       .id("canopy-status")
+      .relative()
       .size_full()
       .min_h(0)
       .overflow_hidden()

@@ -1,23 +1,22 @@
-// The lines between the islands: drag one to resize, or click the little button in its middle to change the order. Also the handle in the chat's corner that
+// The lines between the islands: drag one to resize, or click the little button in its middle to turn the two around. Also the handle in the chat's corner that
 // drags both lines at once.
 // Herdr has lines of its own, but nothing can lie on those.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { appHome, layout, readTextFile, run, settings, shared, writeTextFile } from "herdr";
-import { dragged, foldsOf, measured, orderOf, squeezed, turned } from "./arrange.js";
+import { run, settings } from "herdr";
+import { cornerOf, dragged, lineAt, squeezed } from "./arrange.js";
 import { INK } from "./colors.js";
-import { icon, press, report } from "./data.js";
-import { fold } from "./focus.js";
-import { kept } from "./kept.js";
+import { icon, press } from "./data.js";
+import { arrangement, putAway, room, turn } from "./islands.js";
 import { HEIGHT, ICON, ROUND } from "./sizes.js";
 import { theme } from "./theme.js";
 
 const LINE = 2,
   WIDE = 10; // the line, and the gap that it is in the middle of. The icon is as wide as the gap: a pixel more or less would put it beside the middle
-/** The drag of a line or a corner. `axes`: what it resizes. The mouse is followed all over the window until its button is up. */
+/** The drag of a line, or of two from a corner. `lines`: which ones, as arrange.js names them. The mouse is followed all over the window until its button is up. */
 export class Drag {
-  constructor(axes) {
-    this.axes = axes;
+  constructor(lines) {
+    this.lines = lines;
     this.from = null;
   }
   get on() {
@@ -25,11 +24,17 @@ export class Drag {
   }
   start(e, cx) {
     cx.stop_propagation();
+    const now = arrangement(),
+      r = now && room(now);
     this.zoom = settings().zoom || 1;
     this.at = e.position;
     this.last = "";
-    this.from = measured(layout(), (kept.wide.get() ?? 0) / this.zoom, (kept.high.get() ?? 0) / this.zoom);
-    this.sizes = this.from ? dragged(this.from, 0, 0, this.axes) : [];
+    this.from = r
+      ? this.lines.flatMap(line => {
+          const from = lineAt(now, line, r.w, r.h);
+          return from ? [{ from, down: line.row !== undefined }] : [];
+        })
+      : null;
     cx.notify();
   }
   move(e, cx) {
@@ -39,17 +44,16 @@ export class Drag {
       cx.notify();
       return;
     }
-    const x = (e.position.x - this.at.x) / this.zoom,
-      y = (e.position.y - this.at.y) / this.zoom,
-      away = squeezed(this.from, x, y, this.axes);
+    const by = ({ down }) => (down ? e.position.y - this.at.y : e.position.x - this.at.x) / this.zoom,
+      away = this.from.map(line => squeezed(line.from, by(line))).find(Boolean);
     if (away) {
       // It gets back the size it had before you began, so that it can be used when it comes back.
-      for (const size of this.sizes) run("layout.resize", size);
+      for (const { from } of this.from) for (const size of dragged(from, 0)) run("layout.resize", size);
       this.from = null;
-      fold({ [away]: true });
+      putAway(...away);
       return cx.notify();
     }
-    const sizes = dragged(this.from, x, y, this.axes),
+    const sizes = this.from.flatMap(line => dragged(line.from, by(line))),
       now = JSON.stringify(sizes);
     if (now === this.last) return;
     this.last = now;
@@ -61,23 +65,14 @@ export class Drag {
   }
 }
 
-/** Another order, with every island as big as it was. The chat, the terminals and the open file stay what they are. It goes into the layout's file, which
- * Herdr reads again by itself:
- *  its command for this, layout.set, takes nothing from a script that is as deep as this tree. */
-async function turn(which) {
-  const file = `${appHome()}/layouts/${shared("layout") ?? "BranchCanopy"}.json`;
-  try {
-    await writeTextFile(file, `${JSON.stringify(turned(layout(), which), null, 2)}\n`, await readTextFile(file));
-  } catch (e) {
-    report("Couldn't move the islands", e);
-  }
-}
-const TIPS = { columns: ["mods/canopy/swap.svg", "Swap the columns"], rows: ["mods/canopy/flip.svg", "Swap the summary and the chat"] };
+const TIPS = { columns: ["mods/canopy/swap.svg", "Swap these two"], rows: ["mods/canopy/flip.svg", "Swap these two"] };
 
 export class Seam {
-  constructor(side) {
+  /** `line`: { col } or { col, row }, as arrange.js names them. */
+  constructor(side, line) {
     this.side = side;
-    this.drag = new Drag([side]);
+    this.line = line;
+    this.drag = new Drag([line]);
   }
 
   render() {
@@ -99,9 +94,8 @@ export class Seam {
         .absolute()
         .bg(lit ? t.accent : INK.clear);
     const shown = this.over || this.near; // the button only shows while the mouse is on the line
-    // The one between the columns is as high as both rows together.
     return this.drag
-      .hold(tall ? root.cursor_col_resize().on_size_change(size => remember(kept.high, size.height)) : root.cursor_row_resize())
+      .hold(tall ? root.cursor_col_resize() : root.cursor_row_resize())
       .child(
         tall
           ? line
@@ -124,7 +118,7 @@ export class Seam {
           .child(
             press(
               h_flex()
-                .id(`turn-${side}`)
+                .id(`turn-${side}-${this.line.col}-${this.line.row ?? ""}`)
                 .flex_none()
                 .w(tall ? WIDE : HEIGHT.small)
                 .h(tall ? HEIGHT.small : WIDE)
@@ -139,7 +133,7 @@ export class Seam {
                   cx.notify();
                 })
                 .when(shown, el => el.child(icon(mark, WIDE, this.near ? t.foreground : t.dim))),
-              () => turn(side),
+              () => turn(this.line),
             ),
           ),
       );
@@ -152,16 +146,11 @@ export function remember(room, pixels) {
   if (room.get() !== now) room.set(now);
 }
 
-/** The corner of the chat that touches the other islands: "top right", or another one in another order. */
-export function cornerOf(tree) {
-  const { swapped, flipped } = orderOf(tree);
-  return { top: !flipped, right: !swapped };
-}
-/** The same now. `none`: without the other islands there is no corner between them. */
-export function cornerNow() {
-  const tree = layout(),
-    away = foldsOf(tree);
-  return { ...cornerOf(tree), none: away.files || away.summary };
+/** The chat's corner where two lines meet: { top, right }, or null without one. */
+export function cornerNow(drag) {
+  const at = cornerOf(arrangement());
+  if (at && drag && !drag.on) drag.lines = at.lines;
+  return at;
 }
 /** The handle in it. It lies over what is there, so leave it CORNER pixels. */
 export const CORNER = 14;

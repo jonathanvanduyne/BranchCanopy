@@ -116,6 +116,19 @@ class Window:
         time.sleep(0.3)
         self.do("xdotool", "click", 1)
 
+    def drag(self, start, end, name):
+        """With the mouse, as a hand would: it goes there in steps, and rests before it lets go."""
+        move = lambda x, y: self.do("xdotool", "mousemove", "--window", self.id, int(x), int(y))
+        move(*start)
+        time.sleep(0.5)
+        self.do("xdotool", "mousedown", 1)
+        for i in range(1, 21):
+            move(*(a + (b - a) * i / 20 for a, b in zip(start, end)))
+            time.sleep(0.03)
+        time.sleep(1)
+        self.look(name)
+        self.do("xdotool", "mouseup", 1)
+
     def key(self, *keys):
         for key in keys:
             self.do("xdotool", "key", key)
@@ -191,6 +204,18 @@ def used(w):
     until("the worktree is open", lambda: w.kept("canopy.job") is None, 60)
     w.look("worktree")
     said("a click on a card opens its worktree")
+
+    chats = (w.home / "started").read_text()
+    top = 10 + (WIDE - 30) // 5  # the middle of the left column, which has two fifths
+    w.drag((top, 65), (WIDE - 300, 150), "dragging")
+    places = lambda: [[n["id"] for p in c["children"] if p["id"].startswith("place-") for n in p["children"]] for c in next(d for d in next(d for d in json.loads(
+        (w.app / "layouts" / "BranchCanopy.json").read_text())["children"] if d["id"] == "desk")["children"] if d["id"] == "islands")["children"] if c["id"].startswith("col-")]
+    until("the summary is above the files", lambda: places() == [["chat-column"], ["updates-island", "code-island"]])
+    w.look("dragged")
+    time.sleep(3)
+    if (w.home / "started").read_text() != chats:
+        raise SystemExit("FAILED: the chat started again when an island moved")
+    said("an island goes where you drag it, and the chat goes on")
 
     wrong = w.kept("canopy.errors")
     if wrong:

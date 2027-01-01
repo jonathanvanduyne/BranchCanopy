@@ -69,8 +69,22 @@
           "resizable": false,
           "children": [
             {
-              "id": "left-side",
-              "type": "row",
+              "id": "m1",
+              "type": "block",
+              "size": {
+                "px": 10
+              },
+              "content": {
+                "mod": "canopy",
+                "props": {
+                  "part": "edge",
+                  "side": "room"
+                }
+              }
+            },
+            {
+              "id": "col-1-0",
+              "type": "column",
               "resizable": false,
               "size": {
                 "weight": 2
@@ -78,31 +92,17 @@
               "min": 320,
               "children": [
                 {
-                  "id": "m1",
-                  "type": "block",
-                  "size": {
-                    "px": 10
-                  },
-                  "content": {
-                    "mod": "canopy",
-                    "props": {
-                      "part": "edge",
-                      "side": "none"
-                    }
-                  }
-                },
-                {
-                  "id": "left",
+                  "id": "place-1-0-0",
                   "type": "column",
                   "resizable": false,
+                  "size": {
+                    "px": 320
+                  },
+                  "min": 120,
                   "children": [
                     {
                       "id": "updates-island",
                       "type": "column",
-                      "size": {
-                        "px": 320
-                      },
-                      "min": 120,
                       "resizable": false,
                       "background": "background",
                       "radius": 10,
@@ -118,25 +118,37 @@
                           }
                         }
                       ]
-                    },
-                    {
-                      "id": "seam-rows",
-                      "type": "block",
-                      "size": {
-                        "px": 10
-                      },
-                      "content": {
-                        "mod": "canopy",
-                        "props": {
-                          "part": "edge",
-                          "side": "rows"
-                        }
-                      }
-                    },
+                    }
+                  ]
+                },
+                {
+                  "id": "seam-1-0-1",
+                  "type": "block",
+                  "size": {
+                    "px": 10
+                  },
+                  "content": {
+                    "mod": "canopy",
+                    "props": {
+                      "part": "edge",
+                      "side": "rows",
+                      "col": 0,
+                      "row": 1
+                    }
+                  }
+                },
+                {
+                  "id": "place-1-0-1",
+                  "type": "column",
+                  "resizable": false,
+                  "size": {
+                    "weight": 1
+                  },
+                  "min": 160,
+                  "children": [
                     {
                       "id": "chat-column",
                       "type": "column",
-                      "min": 160,
                       "resizable": false,
                       "children": [
                         {
@@ -260,7 +272,7 @@
               ]
             },
             {
-              "id": "seam-columns",
+              "id": "seam-1-1",
               "type": "block",
               "size": {
                 "px": 10
@@ -269,13 +281,14 @@
                 "mod": "canopy",
                 "props": {
                   "part": "edge",
-                  "side": "columns"
+                  "side": "columns",
+                  "col": 1
                 }
               }
             },
             {
-              "id": "right-side",
-              "type": "row",
+              "id": "col-1-1",
+              "type": "column",
               "resizable": false,
               "size": {
                 "weight": 3
@@ -283,75 +296,72 @@
               "min": 420,
               "children": [
                 {
-                  "id": "code-island",
-                  "type": "row",
-                  "background": "background",
-                  "radius": 10,
-                  "divider": {
-                    "width": 1,
-                    "color": "input",
-                    "hover": "accent",
-                    "active": "accent"
+                  "id": "place-1-1-0",
+                  "type": "column",
+                  "resizable": false,
+                  "size": {
+                    "weight": 1
                   },
+                  "min": 160,
                   "children": [
                     {
-                      "id": "explorer",
-                      "type": "block",
-                      "size": {
-                        "px": 310
+                      "id": "code-island",
+                      "type": "row",
+                      "background": "background",
+                      "radius": 10,
+                      "divider": {
+                        "width": 1,
+                        "color": "input",
+                        "hover": "accent",
+                        "active": "accent"
                       },
-                      "min": 190,
-                      "content": {
-                        "mod": "canopy",
-                        "props": {
-                          "part": "explorer"
+                      "children": [
+                        {
+                          "id": "explorer",
+                          "type": "block",
+                          "size": {
+                            "px": 310
+                          },
+                          "min": 190,
+                          "content": {
+                            "mod": "canopy",
+                            "props": {
+                              "part": "explorer"
+                            }
+                          }
+                        },
+                        {
+                          "id": "viewer",
+                          "type": "block",
+                          "min": 220,
+                          "content": {
+                            "mod": "canopy",
+                            "props": {
+                              "part": "viewer"
+                            }
+                          }
                         }
-                      }
-                    },
-                    {
-                      "id": "viewer",
-                      "type": "block",
-                      "min": 220,
-                      "content": {
-                        "mod": "canopy",
-                        "props": {
-                          "part": "viewer"
-                        }
-                      }
+                      ]
                     }
                   ]
-                },
-                {
-                  "id": "m2",
-                  "type": "block",
-                  "size": {
-                    "px": 10
-                  },
-                  "content": {
-                    "mod": "canopy",
-                    "props": {
-                      "part": "edge",
-                      "side": "none"
-                    }
-                  }
                 }
               ]
+            },
+            {
+              "id": "m2",
+              "type": "block",
+              "size": {
+                "px": 10
+              },
+              "content": {
+                "mod": "canopy",
+                "props": {
+                  "part": "edge",
+                  "side": "none"
+                }
+              }
             }
           ]
-        },
-        {
-          "id": "board",
-          "type": "block",
-          "size": {
-            "px": 390
-          },
-          "hidden": true,
-          "content": {
-            "mod": "canopy",
-            "props": {
-              "part": "board"
-            }
-          }
         },
         {
           "id": "rail-right",
@@ -367,6 +377,23 @@
               "side": "right"
             }
           }
+        },
+        {
+          "id": "shelf",
+          "type": "row",
+          "hidden": true,
+          "children": [
+            {
+              "id": "board",
+              "type": "block",
+              "content": {
+                "mod": "canopy",
+                "props": {
+                  "part": "board"
+                }
+              }
+            }
+          ]
         }
       ]
     },

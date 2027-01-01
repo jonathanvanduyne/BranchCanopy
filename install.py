@@ -48,33 +48,71 @@ def rename_layout(layouts):
             old.rename(new)
 
 
+def nodes(node):
+    yield node
+    for child in node.get("children") or []:
+        yield from nodes(child)
+
+
 def as_arranged(new, file):
-    """The new layout with the islands in the order and of the sizes that you gave them: in the window their order is changed in Herdr's file of the layout (mod/seam.js), and an update would undo it."""
+    """The new layout with the islands where you put them, and as large: in the window they are moved in Herdr's file of the layout (mod/islands.js), and an update would undo it."""
     try:
         old = json.loads(file.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return new
-    tree = json.loads(new)
-
-    def nodes(node):
-        yield node
-        for child in node.get("children") or []:
-            yield from nodes(child)
-
-    try:
-        before = {n.get("id"): n for n in nodes(old)}
-        for node in nodes(tree):
-            was = before.get(node["id"])
-            if was and "size" in was and node["id"] in ("left-side", "right-side", "updates-island", "explorer"):
-                node["size"] = was["size"]
-            if was and node["id"] in ("islands", "left", "left-side", "right-side"):  # what these hold is a pair, with the line between them
-                place = {c.get("id"): i for i, c in enumerate(was.get("children") or [])}
-                known = [c["id"] for c in node["children"] if c["id"] in place]
-                if len(known) > 1 and place[known[0]] > place[known[-1]]:
-                    node["children"].reverse()
-    except (AttributeError, KeyError, TypeError):  # not a layout as this one knows it
+        tree = json.loads(new)
+        here, before = ({n["id"]: n for n in nodes(t)} for t in (tree, old))
+        if "shelf" in before:
+            keep_places(here, before)
+        elif "left-side" in before:
+            try:
+                clicks = json.loads((file.parent / ".state" / file.name).read_text(encoding="utf-8"))["nodes"]
+            except (OSError, ValueError, KeyError, TypeError):
+                clicks = {}
+            from_two_columns(here, before, clicks)
+    except (OSError, ValueError, AttributeError, KeyError, TypeError, IndexError, RecursionError):  # there is none, or not one as this knows it
         return new
     return new if tree == json.loads(new) else (json.dumps(tree, indent=2, ensure_ascii=False) + "\n").encode()
+
+
+def keep_places(here, before):
+    """The places of the old one, with the islands of the new one in them. An island that the old one didn't know waits to be added."""
+    wraps = ("col-", "place-", "stack-", "seam-", "tabs-")
+    islands = {n["id"]: n for row in ("islands", "shelf") for n in nodes(here[row]) if not n["id"].startswith(wraps) and n["id"] != row}
+    top = [i for i in islands if not any(i != o and i in (n["id"] for n in nodes(islands[o])) for o in islands) and i not in ("m1", "m2")]
+    seen = set()
+
+    def taken(node):
+        if node["id"] in top:
+            seen.add(node["id"])
+            return islands[node["id"]]
+        if not node["id"].startswith((*wraps, "m1", "m2")):
+            raise KeyError(node["id"])
+        return {**node, **({"children": [taken(c) for c in node["children"]]} if "children" in node else {})}
+
+    places = [taken(n) for n in before["islands"]["children"]]
+    away = [taken(n) for n in before["shelf"]["children"]]
+    here["islands"]["children"] = places
+    here["shelf"]["children"] = away + [islands[i] for i in top if i not in seen]
+    for name in ("rail-left", "rail-right"):
+        here[name]["hidden"] = bool(before[name].get("hidden"))
+    if "explorer" in here and "size" in before.get("explorer", {}):
+        here["explorer"]["size"] = before["explorer"]["size"]
+
+
+def from_two_columns(here, before, clicks):
+    """Before the islands could go anywhere there were two columns, which could be swapped, and so could the summary and the chat in one of them."""
+    first = lambda node, *ids: [c["id"] for c in before[node]["children"] if c["id"] in ids][0]
+    row = here["islands"]["children"]
+    at = [i for i, n in enumerate(row) if n["id"].startswith("col-")]
+    for column, was in zip(at, ("left-side", "right-side")):
+        row[column]["size"] = clicks.get(was, {}).get("size") or before[was].get("size") or row[column]["size"]
+    places = row[at[0]]["children"]
+    places[0]["size"] = clicks.get("updates-island", {}).get("size") or before["updates-island"].get("size") or places[0]["size"]
+    if "size" in before.get("explorer", {}):
+        here["explorer"]["size"] = before["explorer"]["size"]
+    if first("left", "updates-island", "chat-column") == "chat-column":
+        places[0], places[-1] = places[-1], places[0]
+    if first("islands", "left-side", "right-side") == "right-side":
+        row[at[0]], row[at[1]] = row[at[1]], row[at[0]]
 
 
 def put_all(mod, files):

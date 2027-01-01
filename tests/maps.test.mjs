@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
+import { treeWith } from "../mod/arrange.js";
 const { closely, isMissed, isShared, ofPlan, readingOrder, rowsOf, sorted, walkable, laidOut, Maps } = await import("../mod/maps.js"),
   { aboutFile, drawMap, viewSwitch } = await import("../mod/map-view.js"),
   { Board } = await import("../mod/board.js"),
   { theme } = await import("../mod/theme.js"),
   { kept } = await import("../mod/kept.js");
+const { READY } = await import("../mod/islands.js");
 
 const file = (path, uses = [], more = {}) => ({ path, status: "M", test: false, uses, others: 0, some: [], also: [], alsos: 0, tests: [], tested: 0, ...more });
 const BRANCH = {
@@ -153,7 +155,7 @@ test("the switch goes from one view to the next", () => {
 test("the plan board draws the same tree, and its folders with a click", () => {
   const plan = { title: "Disco", files: [{ path: "src/Disco.vue", change: "edit", uses: ["src/Floor.vue"] }, { path: "src/Floor.vue", change: "add" }], steps: [], tables: [], links: [], questions: [], decisions: [], risks: [] }; // prettier-ignore
   set({ plan, map: null });
-  state.layout.children.find(c => c.id === "desk").children.find(c => c.id === "board").hidden = false;
+  state.layout = treeWith(state.layout, READY[1].arr);
   const board = new Board();
   board.init(null, cx);
   const page = () => board.render(cx).html();

@@ -1,89 +1,229 @@
-// Run: node --test tests/*.mjs
+// Run: node --test tests/*.mjs. How the islands lie, and what moves and resizes them.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
-import { dragged, measured, orderOf, turned } from "../mod/arrange.js";
+import * as lie from "../mod/arrange.js";
 
-const { Drag, cornerOf } = await import("../mod/seam.js"),
-  { Edge } = await import("../mod/edge.js");
+const { Drag, cornerNow } = await import("../mod/seam.js"),
+  { Edge } = await import("../mod/edge.js"),
+  { READY, START } = await import("../mod/islands.js");
 state.theme = themeFrom(JSON.parse(readFileSync(new URL("../theme.json", import.meta.url), "utf8")));
 const own = JSON.parse(readFileSync(new URL("../layout.json", import.meta.url), "utf8")),
-  ids = (node, id) => (node.id === id ? node.children.map(c => c.id) : (node.children ?? []).map(c => ids(c, id)).find(Boolean));
-const both = turned(turned(own, "columns"), "rows"),
-  WIDE = 1510,
-  HIGH = 910; // 1500 and 900 without the lines: the chat's column gets two fifths, 600
+  W = 1420,
+  H = 820,
+  first = lie.arrangementOf(own);
+const nodes = node => [node, ...(node.children ?? []).flatMap(nodes)],
+  named = id => nodes(own).find(n => n.id === id);
+/** An arrangement in short: columns by " | ", places by " / ", and the one that shows first of those that share a place. */
+const short = arr =>
+  arr.columns.map(c => c.places.map(p => p.islands.map(i => (p.islands.length > 1 && p.shown === i ? `${i}*` : i)).join("+")).join(" / ")).join(" | ");
+const go = (arr, id, to) => lie.moved(arr, id, to, W, H);
 
-test("each button turns its own pair, and once more turns it back", () => {
-  assert.deepEqual(orderOf(own), { swapped: false, flipped: false });
-  assert.deepEqual(orderOf(turned(own, "columns")), { swapped: true, flipped: false });
-  assert.deepEqual(orderOf(turned(own, "rows")), { swapped: false, flipped: true });
-  assert.deepEqual(orderOf(both), { swapped: true, flipped: true });
-  assert.deepEqual(turned(turned(both, "rows"), "columns"), own);
+test("the layout that comes with it is the one that Standard goes back to", () => {
+  assert.equal(short(first), "summary / chat | files");
+  assert.deepEqual(first.away, ["plan"]);
+  assert.ok(lie.alike(first, START));
+  assert.deepEqual(lie.sound(first), START, "with the same sizes");
+  assert.deepEqual(READY.map(r => short(r.arr)), ["summary / chat | files", "chat | plan", "chat | files", "files | summary / chat"]); // prettier-ignore
 });
-test("the margins stay at the edge of the window, and the explorer left of the file", () => {
-  const got = turned(own, "columns");
+test("an island goes to a side of another one, above or below it, or into its place", () => {
+  assert.equal(short(go(first, "summary", { kind: "column", col: 2 })), "chat | files | summary");
+  assert.equal(short(go(first, "summary", { kind: "column", col: 0 })), "summary | chat | files");
+  assert.equal(short(go(first, "files", { kind: "column", col: 0 })), "files | summary / chat");
+  assert.equal(short(go(first, "files", { kind: "row", col: 0, row: 1 })), "summary / files / chat");
+  assert.equal(short(go(first, "chat", { kind: "row", col: 0, row: 0 })), "chat / summary | files");
+  assert.equal(short(go(first, "summary", { kind: "row", col: 1, row: 1 })), "chat | files / summary");
+  const both = go(first, "summary", { kind: "tab", col: 1, row: 0 });
+  assert.equal(short(both), "chat | files+summary*");
+  assert.equal(short(go(both, "summary", { kind: "row", col: 1, row: 0 })), "chat | summary / files");
+  assert.equal(short(go(both, "files", { kind: "column", col: 1 })), "chat | files | summary");
+  assert.equal(short(go(first, "plan", { kind: "column", col: 1 })), "summary / chat | plan | files", "one that was put away, too");
+  for (const [id, to] of [["files", { kind: "column", col: 1 }], ["files", { kind: "column", col: 2 }], ["summary", { kind: "row", col: 0, row: 0 }], ["summary", { kind: "row", col: 0, row: 1 }]]) assert.ok(lie.alike(go(first, id, to), first), "to where it is already"); // prettier-ignore
+});
+test("those that stay keep their shares, and a whole column takes its width along", () => {
+  const wide = arr => Object.fromEntries(lie.rectsOf(arr, W, H).flatMap(r => r.p.islands.map(id => [id, [Math.round(r.w), Math.round(r.h)]])));
+  assert.deepEqual(wide(first), { summary: [564, 320], chat: [564, 490], files: [846, 820] });
+  assert.deepEqual(wide(go(first, "files", { kind: "column", col: 0 })), wide(first));
+  assert.deepEqual(wide(go(first, "chat", { kind: "row", col: 0, row: 0 })), wide(first));
+  const three = wide(go(first, "summary", { kind: "column", col: 2 }));
+  assert.deepEqual([three.summary[0], three.chat, three.files], [467, [373, 820], [560, 820]], "a new one gets a third, and the others keep their proportion");
+});
+test("where the mouse is says where it would land", () => {
+  const at = (x, y, id = "summary") => lie.targetAt(first, id, x, y, W, H);
+  assert.equal(at(100, 100), null, "over its own place");
+  assert.deepEqual(at(1000, 410), { kind: "tab", col: 1, row: 0 }, "on the middle");
+  assert.deepEqual([at(600, 410), at(1410, 410)], [{ kind: "column", col: 1 }, { kind: "column", col: 2 }]); // prettier-ignore
+  assert.deepEqual([at(1000, 10), at(1000, 810)], [{ kind: "row", col: 1, row: 0 }, { kind: "row", col: 1, row: 1 }]); // prettier-ignore
+  assert.equal(at(1000, 2000), null, "outside");
+  const both = go(first, "summary", { kind: "tab", col: 1, row: 0 });
+  assert.equal(lie.targetAt(both, "summary", 1000, 410, W, H), null, "it shares that place already");
+  assert.deepEqual(lie.targetAt(both, "summary", 1410, 410, W, H), { kind: "column", col: 2 }, "and can leave it again");
+});
+test("what is put away comes back where it was, and the last one stays", () => {
+  for (const id of ["summary", "chat", "files"]) {
+    const spot = lie.spotOf(first, id, W, H),
+      less = lie.removed(first, id, W, H),
+      back = lie.added(less, id, W, H, spot);
+    assert.ok(less.away.includes(id));
+    assert.equal(short(back), short(first), id);
+    const [was, is] = [first, back].map(arr => lie.rectsOf(arr, W, H).find(r => r.p.islands.includes(id)));
+    assert.ok(Math.abs(was.w - is.w) < 3 && Math.abs(was.h - is.h) < 3, `${id} is as large as before`);
+  }
+  assert.equal(short(lie.added(first, "plan", W, H)), "summary / chat | files | plan");
+  assert.equal(short(lie.added(first, "plan", 760, 300)), "summary / chat | files+plan*", "without any room it shares a place, and not the chat's");
+  const one = ["summary", "files"].reduce((arr, id) => lie.removed(arr, id, W, H), first);
+  assert.equal(short(lie.removed(one, "chat", W, H)), "chat");
+});
+test("arrow keys go one step", () => {
+  const key = (arr, id, ...ways) => short(ways.reduce((a, way) => lie.nudged(a, id, way, W, H), arr));
+  assert.equal(key(first, "summary", "down"), "chat / summary | files");
+  assert.equal(key(first, "summary", "down", "down", "up"), "summary / chat | files");
+  assert.equal(key(first, "summary", "right"), "chat | summary | files");
+  assert.equal(key(first, "summary", "right", "right"), "chat | summary / files");
+  assert.equal(key(first, "summary", "right", "right", "right"), "chat | files | summary");
+  assert.equal(key(first, "summary", "left"), "summary | chat | files");
+  assert.equal(key(first, "files", "right", "up", "down"), short(first), "nowhere to go");
+  assert.equal(key(go(first, "summary", { kind: "tab", col: 1, row: 0 }), "summary", "up"), "chat | summary / files");
+});
+test("the button on a line turns the two at it around, and once more turns them back", () => {
+  assert.equal(short(lie.turned(first, { col: 1 })), "files | summary / chat");
+  assert.equal(short(lie.turned(first, { col: 0, row: 1 })), "chat / summary | files");
+  assert.deepEqual(lie.turned(lie.turned(first, { col: 1 }), { col: 1 }), first);
+});
+test("a line resizes the two at it, and nobody gets smaller than their smallest size", () => {
+  const across = lie.lineAt(first, { col: 1 }, W, H),
+    down = lie.lineAt(first, { col: 0, row: 1 }, W, H),
+    [left, right] = first.columns.map(c => c.id);
+  assert.deepEqual(lie.dragged(across, 100), [{ id: left, weight: 664 }, { id: right, weight: 746 }]); // prettier-ignore
   assert.deepEqual(
-    [ids(got, "islands"), ids(got, "right-side"), ids(got, "left-side")],
-    [
-      ["right-side", "seam-columns", "left-side"],
-      ["m2", "code-island"],
-      ["left", "m1"],
-    ],
+    [-9999, 9999].map(by => lie.dragged(across, by)[0].weight),
+    [320, 990],
   );
-  assert.deepEqual(ids(got, "code-island"), ["explorer", "viewer"]);
+  assert.deepEqual([0, 50, -9999, 9999].map(by => lie.dragged(down, by)), [320, 370, 120, 650].map(px => [{ id: first.columns[0].places[0].id, px }])); // prettier-ignore
+  const three = lie.arrangementOf(lie.treeWith(own, go(first, "summary", { kind: "column", col: 2 }))),
+    middle = lie.dragged(lie.lineAt(three, { col: 2 }, W, H), 30).map(s => s.weight);
+  assert.deepEqual(middle, [373, 590, 437], "the one that isn't at the line stays as it is");
+  assert.equal(lie.lineAt(first, { col: 0 }, W, H), null);
 });
-test("the corner drags both lines, whichever corner it is", () => {
-  const at = (tree, x, y) => dragged(measured(tree, WIDE, HIGH), x, y, ["columns", "rows"]);
-  const bigger = [
-    { id: "left-side", weight: 2.5 },
-    { id: "right-side", weight: 2.5 },
-    { id: "updates-island", px: 270 },
-  ]; // 150 wider, 50 higher
-  assert.deepEqual(at(own, 150, -50), bigger);
-  assert.deepEqual(at(turned(own, "columns"), -150, -50), bigger);
-  assert.deepEqual(at(turned(own, "rows"), 150, 50), bigger);
-  assert.deepEqual(at(both, -150, 50), bigger);
-  assert.deepEqual([own, turned(own, "columns"), turned(own, "rows"), both].map(cornerOf), [
-    { top: true, right: true },
-    { top: true, right: false },
-    { top: false, right: true },
-    { top: false, right: false },
-  ]);
+test("squeezed to less than half of what it needs, an island goes away, but never the chat", () => {
+  const across = lie.lineAt(first, { col: 1 }, W, H),
+    down = lie.lineAt(first, { col: 0, row: 1 }, W, H);
+  assert.deepEqual([lie.squeezed(across, 600), lie.squeezed(across, 700), lie.squeezed(across, -900)], [null, ["files"], null]);
+  assert.deepEqual([lie.squeezed(down, -250), lie.squeezed(down, -270), lie.squeezed(down, 900)], [null, ["summary"], null]);
 });
-test("a line drags one of them, and nobody gets smaller than their smallest size", () => {
-  const from = measured(own, WIDE, HIGH),
-    wide = x => Math.round((dragged(from, x, 0, ["columns"])[0].weight * 1500) / 5),
-    high = y => dragged(from, 0, y, ["rows"])[0].px;
-  assert.deepEqual(dragged(from, 0, 0, ["rows"]), [{ id: "updates-island", px: 320 }]);
-  assert.deepEqual([wide(-9999), wide(9999)], [320, 1080]);
-  assert.deepEqual([high(-9999), high(9999)], [120, 740]);
-  assert.equal(measured({ id: "root" }, 1, 1), null);
-  assert.equal(measured(own, 0, HIGH), null); // the window wasn't measured yet
+test("the chat's corner is where two lines meet, and there is none without both", () => {
+  const corner = arr => {
+    const at = lie.cornerOf(arr);
+    return at && [at.top, at.right, at.lines];
+  };
+  assert.deepEqual(corner(first), [true, true, [{ col: 1 }, { col: 0, row: 1 }]]);
+  assert.deepEqual(corner(lie.turned(first, { col: 1 })), [true, false, [{ col: 1 }, { col: 1, row: 1 }]]);
+  assert.deepEqual(corner(lie.turned(first, { col: 0, row: 1 })), [false, true, [{ col: 1 }, { col: 0, row: 1 }]]);
+  assert.equal(corner(lie.removed(first, "summary", W, H)), null);
+  assert.equal(corner(lie.removed(first, "chat", W, H)), null);
 });
-test("the mouse is followed until its button is up, in the pixels of the window's zoom", () => {
-  const cx = { notify() {}, stop_propagation() {} },
-    drag = new Drag(["rows"]),
-    move = (y, pressed_button) => drag.move({ position: { x: 0, y }, pressed_button }, cx);
+test("a file of somebody else can't bring anything in but islands", () => {
+  const odd = { columns: [{ size: { px: 1e9 }, places: [{ islands: ["chat", "chat", "evil", 3, "__proto__", "toString"], shown: "evil" }, { islands: ["chat"] }, null] }, { places: "x" }, 7] }; // prettier-ignore
+  assert.deepEqual(lie.sound(odd), { columns: [{ size: { weight: 1 }, places: [{ size: { weight: 1 }, islands: ["chat"], shown: "chat" }] }], away: ["files", "summary", "plan"] }); // prettier-ignore
+  for (const bad of [null, 3, {}, { columns: [] }, { columns: [{ places: [] }] }, { columns: Array(10).fill({}) }]) assert.equal(lie.sound(bad), null);
+});
+test("the tree has every island once, in names of its own, with the same in them", () => {
+  const all = nodes(own).map(n => n.id);
+  let tree = own,
+    arr = first;
+  for (const [id, to] of [
+    ["files", { kind: "tab", col: 0, row: 0 }],
+    ["plan", { kind: "column", col: 0 }],
+    ["chat", { kind: "row", col: 0, row: 0 }],
+  ]) {
+    // prettier-ignore
+    arr = go(arr, id, to);
+    tree = lie.treeWith(tree, arr);
+    const ids = nodes(tree).map(n => n.id),
+      inside = id => nodes(tree).find(n => n.id === id);
+    assert.equal(new Set(ids).size, ids.length, "no name twice");
+    for (const { node } of Object.values(lie.ISLANDS)) {
+      const { size: _s, hidden: _h, min: _m, ...was } = named(node);
+      assert.deepEqual(inside(node), was, node);
+    }
+    assert.ok(!ids.some(i => /^(col|place|seam|stack|tabs)-/.test(i) && all.includes(i)), "Herdr would give a name that it knows its old size");
+    assert.equal(short(lie.arrangementOf(tree)), short(arr));
+    assert.deepEqual(lie.arrangementOf(tree).away.sort(), arr.away.sort());
+  }
+});
+test("whatever you do, nothing gets lost, and everything has its size", () => {
+  let n = 42;
+  const random = most => (n = (n * 1103515245 + 12345) % 2147483648) % most;
+  let arr = first,
+    tree = own;
+  for (let i = 0; i < 3000; i++) {
+    const id = Object.keys(lie.ISLANDS)[random(4)],
+      wide = 800 + random(1200),
+      high = 500 + random(700);
+    const what = random(6);
+    if (what < 2) {
+      const to = lie.targetAt(arr, id, random(wide), random(high), wide, high);
+      if (to) arr = lie.moved(arr, id, to, wide, high);
+    } else if (what === 2) arr = lie.nudged(arr, id, ["left", "right", "up", "down"][random(4)], wide, high);
+    else if (what === 3) arr = lie.removed(arr, id, wide, high);
+    else if (what === 4) arr = lie.added(arr, id, wide, high, { col: random(5), row: random(3), alone: Boolean(random(2)), w: random(900), h: random(900) });
+    else arr = lie.turned(arr, { col: Math.min(1, arr.columns.length - 1) });
+    tree = lie.treeWith(tree, arr);
+    const now = lie.arrangementOf(tree),
+      there = now.columns.flatMap(c => c.places.flatMap(p => p.islands));
+    assert.deepEqual([...there, ...now.away].sort(), ["chat", "files", "plan", "summary"]);
+    assert.ok(there.length && now.columns.every(c => c.places.every(p => p.islands.includes(p.shown))));
+    for (const r of lie.rectsOf(now, wide, high)) assert.ok([r.x, r.y, r.w, r.h].every(Number.isFinite) && r.w > 0 && r.h > 0);
+    for (const s of now.columns.flatMap(c => [c.size, ...c.places.map(p => p.size)])) assert.ok(Object.values(s)[0] > 0);
+    arr = now;
+  }
+});
+
+// --- in the window -------------------------------------------------------------------------
+
+const still = { notify() {}, stop_propagation() {} };
+function opened() {
+  state.layout = JSON.parse(JSON.stringify(own));
   state.shared = new Map([
-    ["canopy.wide", WIDE * 2],
-    ["canopy.high", HIGH * 2],
+    ["canopy.wide", (W + 20) * 2],
+    ["canopy.high", H * 2],
+    ["canopy.config", { repos: [], motion: "less" }],
   ]);
   state.ran = [];
+  state.files = {};
+  state.overlays = [];
   state.zoom = 2;
+}
+test("the mouse is followed until its button is up, in the pixels of the window's zoom", () => {
+  opened();
+  const drag = new Drag([{ col: 0, row: 1 }]),
+    move = (y, pressed_button) => drag.move({ position: { x: 0, y }, pressed_button }, still);
   move(5, "left");
-  drag.start({ position: { x: 0, y: 100 } }, cx);
+  drag.start({ position: { x: 0, y: 100 } }, still);
   move(90, "left");
   move(90, "left");
   move(60, undefined);
   move(10, "left");
-  assert.deepEqual(state.ran, [["layout.resize", { id: "updates-island", px: 315 }]]);
+  assert.deepEqual(state.ran, [["layout.resize", { id: first.columns[0].places[0].id, px: 315 }]]);
   assert.equal(drag.on, false);
-  state.zoom = 1;
+});
+test("the corner drags both lines", () => {
+  opened();
+  const drag = new Drag([]);
+  cornerNow(drag);
+  drag.start({ position: { x: 0, y: 0 } }, still);
+  drag.move({ position: { x: 200, y: 40 }, pressed_button: "left" }, still);
+  assert.deepEqual(state.ran.map(([, { id: _id, ...size }]) => size), [{ weight: 664 }, { weight: 746 }, { px: 340 }]); // prettier-ignore
 });
 test("the button only shows while the mouse is on the line", () => {
-  for (const side of ["columns", "rows"]) {
-    state.props = { part: "edge", side };
+  opened();
+  for (const line of [
+    { side: "columns", col: 1 },
+    { side: "rows", col: 0, row: 1 },
+  ]) {
+    // prettier-ignore
+    state.props = { part: "edge", ...line };
     const edge = new Edge();
     edge.init();
     const icons = () =>
@@ -94,20 +234,21 @@ test("the button only shows while the mouse is on the line", () => {
     assert.equal(icons(), 0);
     edge.seam.over = true;
     assert.ok(icons() > 0);
-    assert.match(edge.render(cx).html(), /width:10px;height:10px/); // as wide as the gap in layout.json, so that it is in the middle of it
+    assert.match(edge.render(cx).html(), /width:10px;height:10px/); // as wide as the gap, so that it is in the middle of it
   }
 });
 test("a click on the button puts the other order into the layout's file", async () => {
-  for (const [side, order] of [
-    ["columns", { swapped: true, flipped: false }],
-    ["rows", { swapped: false, flipped: true }],
+  for (const [line, want] of [
+    [{ side: "columns", col: 1 }, "files | summary / chat"],
+    [{ side: "rows", col: 0, row: 1 }, "chat / summary | files"],
   ]) {
-    state.files = {};
-    state.props = { part: "edge", side };
+    opened();
+    state.props = { part: "edge", ...line };
     const edge = new Edge();
     edge.init();
-    click(edge, `turn-${side}`);
+    click(edge, `turn-${line.side}-${line.col}-${line.row ?? ""}`);
     await new Promise(done => setTimeout(done));
-    assert.deepEqual(orderOf(JSON.parse(state.files["/app/layouts/BranchCanopy.json"])), order);
+    assert.equal(short(lie.arrangementOf(JSON.parse(state.files["/app/layouts/BranchCanopy.json"]))), want);
   }
+  state.zoom = 1;
 });

@@ -131,6 +131,12 @@ export const kept = {
   starting: part("starting", ["jobs.js"]),
   /** Palettes that you gave a name */
   palettes: part("palettes", ["setup.js"]),
+  /** [{ name, arr }]: arrangements of the islands that you gave a name */
+  layouts: part("layouts", ["islands.js"]),
+  /** The islands that are hidden for now because the window is too narrow */
+  crowd: part("crowd", ["focus.js"]),
+  /** { island: { col, row, alone, w, h } }: where each was before it was put away, for when it comes back */
+  spots: part("spots", ["islands.js"]),
   /** How wide the window is, in pixels of the screen, for dragging the lines between the islands */
   wide: part("wide", ["seam.js"]),
   /** How high the islands are together, for the same */

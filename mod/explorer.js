@@ -5,7 +5,8 @@ import { checking } from "herdr";
 import { listen, shortcut } from "./commands.js";
 import { MARK, current, drafts, frameColor, icon, nothingYet, onWindows, openFile, opened, ownerOf, press, script, zoomed } from "./data.js";
 import { Repo, git } from "./git.js";
-import { bring } from "./focus.js";
+import { grip } from "./grip.js";
+import { bring } from "./islands.js";
 import { kept } from "./kept.js";
 import { ancestors, find } from "./parse.js";
 import { parts } from "./pulls.js";
@@ -410,6 +411,9 @@ export class Explorer {
   }
 
   render(cx) {
+    return this.draw(cx).child(grip(this, "files", theme()));
+  }
+  draw(cx) {
     const t = theme(),
       tab = this.tab,
       count = this.repo?.data?.files.length ?? 0,
@@ -422,6 +426,7 @@ export class Explorer {
     }
     return v_flex()
       .id("canopy-explorer")
+      .relative()
       .size_full()
       .min_h(0)
       .overflow_hidden()

@@ -12,7 +12,8 @@ const LINE = 2;
 
 export class Edge {
   init() {
-    if (["columns", "rows"].includes(props()?.side)) this.seam = new Seam(props().side);
+    const { side, col, row } = props() ?? {};
+    if (["columns", "rows"].includes(side)) this.seam = new Seam(side, side === "rows" ? { col, row } : { col });
   }
   render() {
     if (this.seam) return this.seam.render();
@@ -23,11 +24,13 @@ export class Edge {
     if (side === "chat-left") return root.child(div().absolute().left(0).top(0).bottom(0).w(LINE).bg(color));
     if (side === "chat-right") return root.child(div().absolute().right(0).top(0).bottom(0).w(LINE).bg(color));
     if (side === "chat-foot") {
-      const at = cornerNow(),
+      const drag = (this.drag ??= new Drag([])),
+        at = cornerNow(drag),
         foot = root.child(div().absolute().left(0).right(0).bottom(0).h(60).rounded(ROUND.card).border_2().border_color(color));
-      return at.top || at.none ? foot : foot.child(corner((this.drag ??= new Drag(["columns", "rows"])), at, t)); // the chat lies above the summary: the corner between the islands is down here
+      return !at || at.top ? foot : foot.child(corner(drag, at, t)); // the chat lies above the summary: the corner between the islands is down here
     }
     if (side === "wide") return root.id("canopy-wide").on_size_change(size => remember(kept.wide, size.width));
+    if (side === "room") return root.id("canopy-room").on_size_change(size => remember(kept.high, size.height));
     return root;
   }
 }

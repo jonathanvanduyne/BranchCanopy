@@ -250,8 +250,8 @@ state.herdr = {
   readFile: later,
   listDir: async () => [],
   openTab: later,
-  pickFolder: later,
-  pickFiles: later,
+  pickFolder: () => state.folder ?? later(),
+  pickFiles: () => state.picked ?? later(),
   watchFolder: later,
   nextCommand: () => new Promise(() => {}),
   hc: async (...what) => (state.hc ? state.hc(...what) : null),
@@ -282,11 +282,11 @@ export const cx = {
   open_url() {},
 };
 /** Draws a part, and clicks what has this id in it. What isn't there, or can't be clicked, is an error. */
-export function click(part, id) {
+export function click(part, id, context = cx) {
   state.clicks = new Map();
   part.render(cx);
   if (!state.clicks.has(id)) throw new Error(`Nothing to click with the id ${id}. There is: ${[...state.clicks.keys()].join(", ")}`);
-  state.clicks.get(id)({}, cx);
+  state.clicks.get(id)({}, context);
 }
 /** Herdr's theme() for one of BranchCanopy's theme files. */
 export const themeFrom = ({ colors, ansi }) => ({ ...colors, ...Object.fromEntries(ansi.map((c, i) => [`ansi${i}`, c])) });

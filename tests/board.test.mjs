@@ -3,16 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
-import { boardOf, foldsOf, measured } from "../mod/arrange.js";
+import { boardOf, foldsOf } from "../mod/arrange.js";
+import { herdr } from "./islands.mjs";
 const { Board, placed, showBoard, DIAGRAM } = await import("../mod/board.js"),
   { Plans, against, asText, byFolder, changedIn, planOf } = await import("../mod/plans.js"),
   { current } = await import("../mod/data.js"),
-  { fold } = await import("../mod/focus.js");
+  { focus } = await import("../mod/focus.js");
 
-const find = (node, id) => (node.id === id ? node : (node.children ?? []).map(c => find(c, id)).find(Boolean));
-function herdr() {
-  for (const [command, { id }] of state.ran.splice(0)) if (command.startsWith("layout.")) find(state.layout, id).hidden = command === "layout.hide";
-}
 const PLAN = {
   title: "Sleepy penguins",
   files: [
@@ -42,17 +39,19 @@ function set({ plan = PLAN, files = [], all = [], wide = 1600, config = {} } = {
   state.layout = JSON.parse(readFileSync(new URL("../layout.json", import.meta.url), "utf8"));
   state.shared = new Map(
     Object.entries({
-      "canopy.config": { repos: ["/shop"], ...config },
+      "canopy.config": { repos: ["/shop"], motion: "less", ...config },
       "canopy.local": { repos: [{ path: "/shop", name: "shop", default: "main", worktrees: [{ path: "/w/a", branch: "a", tickets: [], dirty: 0 }] }] },
       "canopy.remote": { prs: [], reviews: [], ended: [] },
       "canopy.plans": plan ? { "/w/a": plan } : {},
       "canopy.git": { root: "/w/a", files, all },
       "canopy.wide": wide,
+      "canopy.high": 820,
     }),
   );
   state.spaces = [{ id: "a", name: "a", folder: "/w/a", active: true, tabs: [] }];
   state.agents = [];
   state.ran = [];
+  state.files = {};
 }
 const board = () => {
   const b = new Board();
@@ -105,26 +104,25 @@ test("each line of the diagram has a lane of its own, and ends at its tables", (
   assert.ok(lines[1].end > lines[1].start && lines[1].end < height, "a table that leads to itself");
   assert.deepEqual(placed([], []), { at: new Map(), lines: [], left: 0, height: 0 });
 });
-test("the board shows, makes room in a narrow window, and says what it is for when there is no plan", () => {
+test("the board shows, makes room in a narrow window, and says what it is for when there is no plan", async () => {
   set({ wide: 1200 });
   showBoard();
-  herdr();
+  await herdr();
   assert.deepEqual([boardOf(state.layout), foldsOf(state.layout).files], [true, true]);
   set({ plan: null });
   showBoard();
-  herdr();
+  await herdr();
   assert.deepEqual([boardOf(state.layout), foldsOf(state.layout).files], [true, false]);
   assert.match(board().render().html(), /What is going to be built[^]*Ask Claude for a plan/);
-  const with_ = measured(state.layout, 1600, 900).room.wide;
   showBoard(false);
-  herdr();
-  assert.equal(measured(state.layout, 1600, 900).room.wide - with_, 390, "a drag counts with the room that is left");
+  await herdr();
+  assert.equal(boardOf(state.layout), false);
   assert.match(board().render().html(), /^<div[^>]*><\/div>$/);
 });
-test("it draws all of a plan, and what changed besides", () => {
+test("it draws all of a plan, and what changed besides", async () => {
   set({ files: [{ path: "src/worm.ts", status: "A" }, { path: "else.ts", status: "M" }] }); // prettier-ignore
   showBoard(true);
-  herdr();
+  await herdr();
   const b = board(),
     html = b.render().html();
   for (const words of [
@@ -149,7 +147,7 @@ test("it draws all of a plan, and what changed besides", () => {
   assert.ok(!b.render().html().includes("was src/dance.ts"));
   set({ all: [{ path: "x", status: "M" }], plan: { ...PLAN, files: [] } });
   showBoard(true);
-  herdr();
+  await herdr();
   assert.ok(!board().render().html().includes("not planned"), "without files in the plan nothing can be beside it");
 });
 test("the plan can be copied as text", () => {
@@ -161,8 +159,8 @@ test("the plan can be copied as text", () => {
 test("a new plan shows by itself only while the chat has the window", async () => {
   for (const alone of [true, false]) {
     set({ plan: null });
-    if (alone) fold({ files: true, summary: true });
-    herdr();
+    if (alone) focus();
+    await herdr();
     const plans = new Plans(),
       look = async () => {
         await plans.look({ ...cx, spawn: async fn => fn(cx) });
@@ -174,7 +172,7 @@ test("a new plan shows by itself only while the chat has the window", async () =
     state.files = { "/app/canopy-data/plans.json": JSON.stringify({ "/w/a": { ...PLAN, at: 5 } }) };
     await look();
     assert.equal(planOf(current()).title, "Sleepy penguins");
-    herdr();
+    await herdr();
     assert.equal(boardOf(state.layout), alone);
   }
   state.exec = null;

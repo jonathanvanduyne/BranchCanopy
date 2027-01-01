@@ -2,6 +2,16 @@
 
 For whoever uses BranchCanopy: what you can do now, in a sentence or two. The newest is at the top. BranchCanopy shows this file in the settings under `About`. How to add to it is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## 1 January 2027
+
+### New
+
+- **Put the islands where you want them.** Drag one by the handle at its top, and the others make room. Put some away, let two share a place, and keep your layouts under a name. Click a handle twice to arrange all of them.
+
+### Better
+
+- The plan board is an island like the others: move it, resize it, or give it a place next to the chat.
+
 ## 31 December 2026
 
 ### New

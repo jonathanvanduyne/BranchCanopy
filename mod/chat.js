@@ -33,6 +33,7 @@ import {
 import { boardOf } from "./arrange.js";
 import { showBoard } from "./board.js";
 import { anyFolded, focus } from "./focus.js";
+import { grip } from "./grip.js";
 import { planOf } from "./plans.js";
 import { kept } from "./kept.js";
 import { legible } from "./palette.js";
@@ -56,7 +57,7 @@ const ROOM = 379,
   PLAN = 60; // and its word on the button for the plan, the first one to go
 
 export class Chat {
-  drag = new Drag(["columns", "rows"]);
+  drag = new Drag([]);
   init(_props, cx) {
     if (checking()) return;
     this.closing = new Set(); // tabs whose programs are being ended
@@ -214,15 +215,15 @@ export class Chat {
           .when(roomy, el => el.child(label)),
         fn,
       );
-    const at = cornerNow(),
+    const at = cornerNow(this.drag),
       alone = anyFolded(),
       board = boardOf(layout());
     return h_flex()
       .id("canopy-chat")
       .relative()
       .size_full()
-      .pl(at.top && !at.right && !at.none ? CORNER + 6 : 8)
-      .pr(at.top && at.right && !at.none ? CORNER + 6 : 8)
+      .pl(at?.top && !at.right ? CORNER + 6 : 8)
+      .pr(at?.top && at.right ? CORNER + 6 : 8)
       .gap(12)
       .items_center()
       .border_t(2)
@@ -367,6 +368,7 @@ export class Chat {
             ),
         ),
       )
-      .when(at.top && !at.none, el => el.child(corner(this.drag, at, t)));
+      .when(Boolean(at?.top), el => el.child(corner(this.drag, at, t)))
+      .child(grip(this, "chat", t));
   }
 }
