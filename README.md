@@ -328,7 +328,7 @@ The commands are `canopy.new`, `next` (the next worktree that needs you), `revie
 
 The last two ask before they change anything, because the code then runs on your computer.
 
-BranchCanopy asks GitHub once a day whether there is something new. It never installs anything by itself, and you can turn the asking off on the same page. For all this it keeps a clone of this repository and a copy of your last two versions in `canopy-data/update`, in Herdr's folder, also with changes that you made yourself. To get the one before without the timeline, run `install.py` in `before` there. A version that Herdr finds a mistake in isn't installed.
+BranchCanopy asks GitHub once a day whether there is something new. It never installs anything by itself, and `look_for_updates` in `canopy.json` turns the asking off. `Check for new releases` asks right away. For all this it keeps a clone of this repository and a copy of your last two versions in `canopy-data/update`, in Herdr's folder, also with changes that you made yourself. To get the one before without the timeline, run `install.py` in `before` there. A version that Herdr finds a mistake in isn't installed.
 
 ## The plan board
 

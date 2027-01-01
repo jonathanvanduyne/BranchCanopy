@@ -50,10 +50,9 @@ function about(more = {}, config = {}) {
 }
 
 test("the newest version, and one that isn't", () => {
-  assert.match(about().html(), /You have the newest version[^]*6 things grew here since 2 May[^]*Look for updates/);
+  assert.match(about().html(), /You have the newest version[^]*6 things grew here since 2 May/);
   const one = about({ newer: true, stops: STOPS });
   assert.match(one.html(), /1 new thing since yours<[^]*Comet<[^]*Update</);
-  assert.ok(!one.html().includes("Look for updates"));
   assert.match(about({ newer: true, stops: [stop("Dog", { had: false }), ...STOPS] }).html(), /2 new things since yours<[^]*Dog, and 1 more/);
   assert.match(about({ newer: true }).html(), /There is a newer version[^]*nothing that you would see/);
   assert.match(about({ error: "Couldn't reach GitHub", looked: 5 }).html(), /Couldn't reach GitHub/);
@@ -150,6 +149,28 @@ test("the way back shows on the one that you picked, and never to one that could
   assert.ok(html().includes("Go back here") && !html().includes("Put it in my window"), "Not now: it is still picked");
   click(page, "stop-6");
   assert.deepEqual(ways(), ["stop-go-1"]);
+});
+
+test("a button checks for new releases right now, and says when that was", async () => {
+  const { page, did, html } = about({ looked: Date.now() / 1000 - 7200 });
+  assert.match(html(), /Check for new releases[^]*Checked 2h ago/);
+  assert.ok(!html().includes("once a day<"), "no switch");
+  let done;
+  state.exec = (_program, args) => (did.push(args.slice(args.findIndex(a => a.endsWith(".py")) + 1)), new Promise(ok => (done = ok)));
+  const waits = [],
+    real = cx.spawn;
+  cx.spawn = fn => waits.push(fn(cx));
+  try {
+    click(page, "releases-check");
+    await new Promise(r => setTimeout(r, 5));
+    assert.deepEqual(did, [["state", "ask"]]);
+    assert.match(html(), /Checking…/);
+    done({ code: 0, stdout: JSON.stringify(version({ looked: Date.now() / 1000, newer: true, stops: STOPS })), stderr: "" });
+    await Promise.all(waits);
+    assert.match(html(), /1 new thing since yours[^]*Check for new releases[^]*Checked just now/);
+  } finally {
+    cx.spawn = real;
+  }
 });
 
 test("a double click on the page's name doesn't press the button that comes there", async () => {

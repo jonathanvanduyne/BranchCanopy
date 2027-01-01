@@ -6,7 +6,7 @@ import { closeOverlay, props } from "herdr";
 import { button } from "./button.js";
 import { chip, dot } from "./chip.js";
 import { TINT } from "./colors.js";
-import { prefers, press } from "./data.js";
+import { ago, prefers } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
 import { holdKeys } from "./keys.js";
 import { logo } from "./logo.js";
@@ -15,7 +15,6 @@ import { legible } from "./palette.js";
 import { ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
 import { COLORS, hereOf, stripes, timeline } from "./stops.js";
-import { toggle } from "./toggle.js";
 import { change, free, newer, notesNow, readVersion, trying, updating, versionNow } from "./updates.js";
 import { many } from "./words.js";
 
@@ -31,7 +30,7 @@ export function dayOf(at, now = new Date()) {
 /** Asks for what is new, when you open the page. */
 export function askNow(dialog, cx, how = "quiet") {
   dialog.openedAt = Date.now();
-  dialog.asking = true;
+  dialog.asking = how;
   cx.notify();
   cx.spawn(async cx => {
     try {
@@ -152,17 +151,7 @@ function hero(dialog, v, t) {
     )
     .children(runs ? [looking("", t)] : [])
     .children(!runs && fresh ? [button("about-update", "Update", on ? "quiet" : "main", t, go(on ?? "main"), free())] : [])
-    .children(!runs && on ? [button("about-main", "Back to main", "main", t, go("main"), free())] : [])
-    .children(
-      !marked
-        ? [
-            button("about-look", dialog.asking ? "Looking…" : "Look for updates", "quiet", t, (_e, cx) => askNow(dialog, cx, "ask"), {
-              on: !dialog.asking,
-              size: "compact",
-            }),
-          ]
-        : [],
-    );
+    .children(!runs && on ? [button("about-main", "Back to main", "main", t, go("main"), free())] : []);
 }
 
 export function aboutTab(dialog, t, cx) {
@@ -179,19 +168,32 @@ export function aboutTab(dialog, t, cx) {
     timeline(dialog, v, t, cx),
   ];
 }
-/** Beside the page's last button: whether it looks by itself. */
+/** Beside the page's last button: looks right now, and says when that was done last. */
 export const aboutFoot = (dialog, t) => {
-  const on = prefers("look_for_updates");
-  return press(
-    h_flex()
-      .id("prefer-look_for_updates")
-      .gap(SPACE.normal)
-      .items_center()
-      .tooltip("It only shows a dot on the gear. Nothing installs by itself: updates come from BranchCanopy's own repository on GitHub, when you click"),
-    (_e, cx) => dialog.prefer(cx, "look_for_updates", !on),
-  )
-    .child(toggle(on, t))
-    .child(div().text_size(TEXT.body).text_color(t.muted).child("Look for something new once a day"));
+  const { looked } = versionNow() ?? {},
+    when = looked ? ago(looked * 1000) : null,
+    checks = dialog.asking === "ask"; // the page looks by itself when it opens: nobody waits for that
+  return h_flex()
+    .gap(SPACE.roomy)
+    .items_center()
+    .child(
+      button("releases-check", checks ? "Checking…" : "Check for new releases", "quiet", t, (_e, cx) => askNow(dialog, cx, "ask"), {
+        on: !checks && !updating(),
+        busy: checks,
+        mark: "mods/canopy/refresh.svg",
+        tip: `Asks GitHub now.${prefers("look_for_updates") ? " BranchCanopy also does that by itself once a day, and a dot on the gear says when there is something new" : ""}`,
+      }),
+    )
+    .children(
+      when && !checks
+        ? [
+            div()
+              .text_size(TEXT.small)
+              .text_color(t.dim)
+              .child(`Checked ${when === "now" ? "just now" : `${when} ago`}`),
+          ]
+        : [],
+    );
 };
 
 /** A dot on the gear: there is something new. Yellow while you try out a branch. */
