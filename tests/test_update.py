@@ -163,6 +163,7 @@ class Updating(unittest.TestCase):
         with mock.patch.object(update, "tries", side_effect=ValueError("no")), mock.patch("sys.stderr"):
             os.remove(update.at("timeline.json"))
             self.assertEqual((update.state()["newer"], self.stops(update.state())), (True, [("One", True, False)]), "the update matters more than the timeline")
+        update.state()
         update.save(update.at("timeline.json"), {**update.load(update.at("timeline.json"), {}), "tries": []})
         self.assertEqual(update.state()["tries"], [], "what was worked out is kept")
         with mock.patch.object(update, "__file__", str(HERE / "install.py")):
