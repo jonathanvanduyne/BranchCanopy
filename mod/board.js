@@ -417,48 +417,43 @@ export class Board {
       ready = files.filter(f => f.done).length,
       fitted = plan && ofPlan(plan, mapOf(w.path)),
       map = fitted?.used.size ? fitted : null; // nothing is known of what uses what: then the folders say more
-    return div()
+    return v_flex()
+      .id("canopy-board")
+      .relative()
       .size_full()
+      .rounded(ROUND.card)
+      .overflow_hidden()
+      .border_2()
+      .border_color(frameColor(t))
+      .bg(t.background)
       .child(
-        v_flex()
-          .id("canopy-board")
-          .relative()
-          .size_full()
-          .rounded(ROUND.card)
-          .overflow_hidden()
-          .border_2()
-          .border_color(frameColor(t))
-          .bg(t.background)
+        h_flex()
+          .flex_none()
+          .h(HEIGHT.header - 6)
+          .pl(SPACE.button)
+          .pr(SPACE.normal)
+          .gap(SPACE.normal)
+          .items_center()
+          .border_b(1)
+          .border_color(t.input)
+          .child(icon("layers", ICON.normal, t.accent))
           .child(
-            h_flex()
-              .flex_none()
-              .h(HEIGHT.header - 6)
-              .pl(SPACE.button)
-              .pr(SPACE.normal)
-              .gap(SPACE.normal)
-              .items_center()
-              .border_b(1)
-              .border_color(t.input)
-              .child(icon("layers", ICON.normal, t.accent))
-              .child(
-                div()
-                  .flex_1()
-                  .min_w(0)
-                  .truncate()
-                  .text_size(TEXT.lead)
-                  .font_semibold()
-                  .text_color(t.foreground)
-                  .child(plan?.title ?? "Plan"),
-              )
-              .children(
-                plan ? [iconButton("board-copy", "mods/canopy/copy.svg", "Copy the plan as text", t, (_e, cx) => cx.write_to_clipboard(asText(plan)))] : [],
-              )
-              .child(iconButton("board-close", "x", "Close the board", t, () => showBoard(false))),
+            div()
+              .flex_1()
+              .min_w(0)
+              .truncate()
+              .text_size(TEXT.lead)
+              .font_semibold()
+              .text_color(t.foreground)
+              .child(plan?.title ?? "Plan"),
           )
-          .children(plan?.steps.length ? [this.progress(plan.steps, t)] : [])
-          .child(
-            plan
-              ? v_flex()
+          .children(plan ? [iconButton("board-copy", "mods/canopy/copy.svg", "Copy the plan as text", t, (_e, cx) => cx.write_to_clipboard(asText(plan)))] : [])
+          .child(iconButton("board-close", "x", "Close the board", t, () => showBoard(false))),
+      )
+      .children(plan?.steps.length ? [this.progress(plan.steps, t)] : [])
+      .child(
+        plan
+          ? v_flex()
                   .id("board-body")
                   .flex_1()
                   .min_h(0)
@@ -479,9 +474,8 @@ export class Board {
                   .children(extra.length && plan.files.length ? this.section("extra", "Changed, but not planned", t, this.extra(extra, w, t)) : [])
                   .children(plan.tables.length ? this.section("tables", "Tables", t, [this.diagram(plan, t)]) : [])
                   .children(["decisions", "risks"].flatMap(key => this.section(key, { decisions: "Decided", risks: "What could go wrong" }[key], t, plan[key].map(words => line(words, t))))) // prettier-ignore
-              : this.empty(w, t),
-          )
-          .child(grip(this, "plan", t)),
-      );
+          : this.empty(w, t),
+      )
+      .child(grip(this, "plan", t));
   }
 }

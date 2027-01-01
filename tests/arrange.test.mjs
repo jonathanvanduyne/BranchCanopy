@@ -138,7 +138,6 @@ test("the tree has every island once, in names of its own, with the same in them
     ["plan", { kind: "column", col: 0 }],
     ["chat", { kind: "row", col: 0, row: 0 }],
   ]) {
-    // prettier-ignore
     arr = go(arr, id, to);
     tree = lie.treeWith(tree, arr);
     const ids = nodes(tree).map(n => n.id),
@@ -250,7 +249,6 @@ test("the button only shows while the mouse is on the line", () => {
     { side: "columns", col: 1 },
     { side: "rows", col: 0, row: 1 },
   ]) {
-    // prettier-ignore
     state.props = { part: "edge", ...line };
     const edge = new Edge();
     edge.init();

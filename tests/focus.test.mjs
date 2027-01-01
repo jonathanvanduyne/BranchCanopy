@@ -161,7 +161,6 @@ test("what the settings say shows when the window opens", async () => {
     ["focus", "(summary) / chat | (files)"],
     ["all", "summary / chat | files"],
   ]) {
-    // prettier-ignore
     start({ motion: "system" });
     if (how === "all") focus();
     await herdr();

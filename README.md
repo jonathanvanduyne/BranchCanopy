@@ -113,7 +113,7 @@ Then do it again with a second ticket. That is where it gets good.
 
 Every frame has the color of the worktree you are in. The green, red, amber, yellow and blue of the buttons mean something, so no worktree has those: at most a clearly different shade. How they lie is up to you: see below.
 
-**To plan, or for a long chat**, press the arrows at the end of the chat's tabs: the chat gets the whole window. The summary and the files become a thin bar at the edge that still shows what waits for you. A click there brings one back, and the arrows bring back everything as it was. Dragging an island until it is too small to use puts it away too. In Herdr's command palette it is `Focus on the chat`, and with `canopy.focus` you can give it a key.
+**To plan, or for a long chat**, press the arrows at the end of the chat's tabs: the chat gets the whole window. The summary and the files become a thin bar at the edge that still shows what waits for you. A click there brings one back, and the arrows bring back everything as it was. In Herdr's command palette it is `Focus on the chat`, and with `canopy.focus` you can give it a key.
 
 ### Arrange the islands
 
@@ -122,7 +122,7 @@ Every frame has the color of the worktree you are in. The green, red, amber, yel
 - **Put one away** with the × beside the handle, or by making it too small to use. It waits in the bar at the edge, with a number when something there needs you, and comes back to where it was.
 - **See all of them**: click a handle twice, or choose `Arrange the islands` in the command palette or the settings. There you drag islands in, and choose, save and share whole layouts. A click on a card and the arrow keys move it, `Delete` puts it away, and `1` to `9` choose a layout.
 
-It is the same in every worktree. The chat and the terminals go on while their island moves or is away. In a window that is too narrow for all columns, the ones furthest from the chat wait in the bar until there is room again. `Standard` is how it was at first.
+It is the same in every worktree. The chat and the terminals go on while their island moves or is away. In a window that is too narrow for all columns, the ones furthest from the chat wait in the bar until there is room again. One that you ask for there takes the room of another. `Standard` is how it was at first.
 
 ### The cards
 

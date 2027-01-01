@@ -183,7 +183,6 @@ test("a layout goes into a file, and comes out of one only if it is one", async 
     ["{}", "summary / chat | files"],
     ["nonsense", "summary / chat | files"],
   ]) {
-    // prettier-ignore
     const o = opened({ mode: "edit" });
     state.files["/x/a.json"] = file;
     o.view.take(o.clock);

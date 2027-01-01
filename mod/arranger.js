@@ -433,31 +433,34 @@ export class Arranger {
       here = all.findIndex(s => alike(possible(s.arr) ?? s.arr, this.now)),
       quiet = legible(t.muted, t, null, { ground: t.chrome });
     const tile = (id, on, tip, fn, inside, name, holds = el => el) =>
-      v_flex()
-        .flex_none()
-        .gap(SPACE.tight)
-        .items_center()
+      holds(
+        press(
+          v_flex()
+            .id(id)
+            .flex_none()
+            .p(SPACE.tight)
+            .gap(SPACE.tight)
+            .items_center()
+            .rounded(ROUND.control)
+            .hover(s => s.bg(t.hover))
+            .tooltip(tip),
+          fn,
+        ),
+      )
         .child(
-          holds(
-            press(
-              div()
-                .id(id)
-                .relative()
-                .w(SMALL.w)
-                .h(SMALL.h)
-                .rounded(ROUND.item)
-                .border_1()
-                .border_color(on ? t.accent : t.input)
-                .bg(on ? t.accent + TINT.soft : t.background)
-                .hover(s => s.border_color(t.accent))
-                .tooltip(tip),
-              fn,
-            ),
-          ).children(inside),
+          div()
+            .relative()
+            .w(SMALL.w)
+            .h(SMALL.h)
+            .rounded(ROUND.item)
+            .border_1()
+            .border_color(on ? t.accent : t.input)
+            .bg(on ? t.accent + TINT.soft : t.background)
+            .children(inside),
         )
         .child(
           div()
-            .max_w(SMALL.w + SPACE.normal)
+            .max_w(SMALL.w)
             .truncate()
             .text_size(TEXT.small)
             .text_color(on ? legible(t.accent, t, null, { ground: t.chrome }) : quiet)
@@ -517,14 +520,12 @@ export class Arranger {
             : []),
         ],
         s.name,
-      )
-        .id(`stamp-${i}`)
-        .when(own, el =>
-          el.on_hover((now, cx) => {
-            this.over = now ? s.name : this.over === s.name ? null : this.over;
-            cx.notify();
-          }),
-        );
+      ).when(own, el =>
+        el.on_hover((now, cx) => {
+          this.over = now ? s.name : this.over === s.name ? null : this.over;
+          cx.notify();
+        }),
+      );
     };
     const line = () => div().flex_none().w(1).h(SMALL.h).bg(t.input);
     return h_flex()
