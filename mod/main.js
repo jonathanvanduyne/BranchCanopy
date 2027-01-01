@@ -3,6 +3,7 @@ import { View } from "gpui-kit";
 import { props } from "herdr";
 import { Again } from "./again.js";
 import { Allow } from "./allow.js";
+import { Board } from "./board.js";
 import { Chat } from "./chat.js";
 import { wear } from "./colors.js";
 import { busy, showProgress } from "./data.js";
@@ -44,6 +45,7 @@ const PARTS = {
   progress: Progress,
   edge: Edge,
   rail: Rail,
+  board: Board,
   pr: Pull,
   stack: Stack,
   tests: Tests,

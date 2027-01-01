@@ -20,6 +20,7 @@ import {
   openAgain,
   openPast,
   openSkills,
+  prefers,
   ownerOf,
   waitsForYou,
   press,
@@ -29,7 +30,10 @@ import {
   worktrees,
   zoomed,
 } from "./data.js";
+import { boardOf } from "./arrange.js";
+import { showBoard } from "./board.js";
 import { anyFolded, focus } from "./focus.js";
+import { planOf } from "./plans.js";
 import { kept } from "./kept.js";
 import { legible } from "./palette.js";
 import { homeSpace } from "./home.js";
@@ -48,7 +52,8 @@ function startAgent(space) {
 }
 
 /** What the buttons at the right take with their words, and the space around them. */
-const ROOM = 379;
+const ROOM = 379,
+  PLAN = 60; // and its word on the button for the plan, the first one to go
 
 export class Chat {
   drag = new Drag(["columns", "rows"]);
@@ -210,7 +215,8 @@ export class Chat {
         fn,
       );
     const at = cornerNow(),
-      alone = anyFolded();
+      alone = anyFolded(),
+      board = boardOf(layout());
     return h_flex()
       .id("canopy-chat")
       .relative()
@@ -314,6 +320,27 @@ export class Chat {
                     .tooltip("Undo a request, or open a past chat")
                     .child(icon("clock", 14, t.muted)),
                   () => openPast(w),
+                ),
+              ),
+            )
+            .when(Boolean(w) && prefers("plan_board"), el =>
+              el.child(
+                press(
+                  h_flex()
+                    .id("chat-plan")
+                    .h(28)
+                    .px(8)
+                    .gap(6)
+                    .items_center()
+                    .rounded(ROUND.control)
+                    .text_size(TEXT.body)
+                    .text_color(board ? t.foreground : t.muted)
+                    .when(board, el => el.bg(t.selected))
+                    .hover(s => s.bg(t.hover))
+                    .tooltip(planOf(w) ? `The plan: ${planOf(w).title}` : "What is going to be built, on a board beside the chat")
+                    .child(icon("layers", 13, board || planOf(w) ? t.accent : t.muted))
+                    .when(roomy && (this.width ?? 600) - ROOM - PLAN >= (space?.tabs.length ?? 0) * 115, el => el.child("Plan")),
+                  () => showBoard(),
                 ),
               ),
             )

@@ -3,6 +3,7 @@
 // finds into kept.js, where the parts of the window read it. The header starts it, since that is always there. Every look is one of the timers in `start`.
 import { notify, readTextFile, window, writeTextFile } from "herdr";
 import { Asks } from "./asks.js";
+import { Plans } from "./plans.js";
 import { Bell } from "./bell.js";
 import { CONFIG, HERE, assignColors, keepOwners, keepTheme, openSetup, prs, takeSettings, testsOf, ticketOf, tidyAside, tool, worktrees } from "./data.js";
 import { leaveHome } from "./home.js";
@@ -22,6 +23,7 @@ export class Background {
     this.bell = new Bell();
     this.requests = new Requests();
     this.asks = new Asks();
+    this.plans = new Plans();
     this.testing = new Set(); // paths whose tests run right now
   }
 
@@ -45,6 +47,7 @@ export class Background {
     every(500, cx => this.tests(cx));
     every(1000, cx => this.stacks(cx));
     every(1000, cx => this.asks.look(cx));
+    every(1000, cx => this.plans.look(cx));
     every(1000, () => {
       this.bell.chats();
       this.requests.look();

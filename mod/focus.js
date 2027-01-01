@@ -4,10 +4,11 @@ import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { layout, props, run } from "herdr";
 import { foldsOf, folding, railOf } from "./arrange.js";
+import { showBoard } from "./board.js";
 import { iconButton } from "./button.js";
 import { badge } from "./chip.js";
 import { INK } from "./colors.js";
-import { current, isHome, openOn, prOf, showUpdates } from "./data.js";
+import { current, isHome, openOn, prefers, prOf, showUpdates } from "./data.js";
 import { kept } from "./kept.js";
 import { HEIGHT, SPACE } from "./sizes.js";
 import { theme } from "./theme.js";
@@ -76,6 +77,7 @@ export class Rail {
             ]
           : [],
       )
+      .children(prefers("plan_board") && w && !isHome(w) ? [divider(t), this.item("rail-plan", "layers", "Plan", {}, t, () => showBoard())] : [])
       .children(
         now.files
           ? [

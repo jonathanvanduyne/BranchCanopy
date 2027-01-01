@@ -397,6 +397,13 @@ export const lookTab = (dialog, t) => [
     t,
     setting(dialog, "logo", "Logo in the corner", "Off, your worktrees get its room", t),
     setting(dialog, "colored_frames", "Frames in the worktree's color", "Shows at a glance which worktree you are in", t),
+    setting(
+      dialog,
+      "plan_board",
+      "Plan board",
+      `${agentName()} keeps its plan on a board beside the chat. For that it gets a skill in your own folder of skills`,
+      t,
+    ),
     setting(dialog, "notes", "Sticky notes", "In the menu on a card. Those you write hang on the card", t),
     row("Sticky note font", null, t, noteFont(dialog, t)),
   ),

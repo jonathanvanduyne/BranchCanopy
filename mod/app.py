@@ -7,7 +7,7 @@ start   starts it as the card does, in a tab “App”, and waits until it answe
 stop    stops it as the card does
 log     the last lines that its tab shows
 login   an address that opens the app signed in, as `login <role>` if the project has roles
-teach   for BranchCanopy itself: writes the skill that tells your AI tool about this command (see `teach`)
+teach   for BranchCanopy itself: writes the skill that tells your AI tool about this command (see `teach` in skills.py)
 
 Starting, stopping and reading a tab is the window's work (asks.js), so an app started here is the same as one started on its card. What this file asks
 goes through app-ask.json in BranchCanopy's data folder, and the answer comes back in app-answer.json, one at a time."""
@@ -23,8 +23,8 @@ import stack
 import system
 from base import load, save
 from sessions import inside
-from settings import agent, config
-from skills import own_folders
+from settings import config
+from skills import command_of, teach as write_skill
 
 HOME = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # Herdr's folder: this file is in its mods/canopy
 CONFIG, DATA = os.path.join(HOME, "canopy.json"), os.path.join(HOME, "canopy-data")
@@ -33,7 +33,6 @@ HEARD, DONE = 15, 200  # seconds until the window has to react, and until it has
 UP = 90  # seconds that `start` waits for the app. AI tools give a command about two minutes
 
 SKILL = "worktree-app"
-MARK = "<!-- Written by BranchCanopy, and written again when it opens. -->"
 TEXT = """---
 name: {name}
 description: The running app of the git worktree you are in, with its address and how to start, stop and debug it. Use it before you start a dev server, open the app in a browser or test against localhost, because every worktree runs a copy of its own on a port of its own.
@@ -170,27 +169,11 @@ def stop(cfg, state_dir, folder):
 
 
 def command():
-    """How to run this file, in any shell: Git Bash would drop the backslashes of Windows."""
-    words = [system.python(), "-X", "utf8", os.path.abspath(__file__)]
-    return " ".join(f'"{w}"' if " " in w else w for w in map(system.tidy, words))
+    return command_of(__file__)
 
 
 def teach(cfg):
-    """Puts the skill in your own folder of skills, where your AI tool looks in every project: no file of a project changes. Only when the text changed, and
-    never over a skill of yours with the same name."""
-    folder = own_folders(system.program_name(agent(cfg)))[0][0]
-    run = command()
-    file, text = os.path.join(folder, SKILL, "SKILL.md"), TEXT.format(name=SKILL, mark=MARK, command=run, hint=system.shell_hint(run))
-    try:
-        with open(file, encoding="utf-8", errors="replace") as f:
-            now = f.read()
-    except FileNotFoundError:
-        now = None
-    if now == text or now is not None and MARK not in now:
-        return {"wrote": None}
-    os.makedirs(os.path.dirname(file), exist_ok=True)
-    system.write_whole(file, text)
-    return {"wrote": file}
+    return write_skill(cfg, SKILL, TEXT, command())
 
 
 DO = {"state": state, "start": start, "stop": stop, "log": log, "login": login}

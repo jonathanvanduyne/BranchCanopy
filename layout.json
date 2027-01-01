@@ -340,6 +340,20 @@
           ]
         },
         {
+          "id": "board",
+          "type": "block",
+          "size": {
+            "px": 390
+          },
+          "hidden": true,
+          "content": {
+            "mod": "canopy",
+            "props": {
+              "part": "board"
+            }
+          }
+        },
+        {
           "id": "rail-right",
           "type": "block",
           "size": {

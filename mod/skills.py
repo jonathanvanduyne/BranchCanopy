@@ -48,6 +48,49 @@ def own_folders(tool):
     return [(shared, ASK)]
 
 
+MARK = "<!-- Written by BranchCanopy, and written again when it opens. -->"
+
+
+def command_of(file):
+    """How to run one of these files, in any shell: Git Bash would drop the backslashes of Windows."""
+    words = [system.python(), "-X", "utf8", os.path.abspath(file)]
+    return " ".join(f'"{w}"' if " " in w else w for w in map(system.tidy, words))
+
+
+def taught(cfg, name):
+    """(where a skill of BranchCanopy's own is for your AI tool, what is there now or None)."""
+    file = os.path.join(own_folders(system.program_name(settings.agent(cfg)))[0][0], name, "SKILL.md")
+    try:
+        return file, Path(file).read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return file, None
+
+
+def teach(cfg, name, text, run):
+    """Puts a skill in your own folder of skills, where your AI tool looks in every project: no file of a project changes. Only when the text changed, and
+    never over a skill of yours with the same name."""
+    text = text.format(name=name, mark=MARK, command=run, hint=system.shell_hint(run))
+    file, now = taught(cfg, name)
+    if now == text or now is not None and MARK not in now:
+        return {"wrote": None}
+    os.makedirs(os.path.dirname(file), exist_ok=True)
+    system.write_whole(file, text)
+    return {"wrote": file}
+
+
+def forget(cfg, name):
+    """Takes it away again, unless it is yours by now."""
+    file, now = taught(cfg, name)
+    if now is None or MARK not in now:
+        return {"gone": None}
+    os.unlink(file)
+    try:
+        os.rmdir(os.path.dirname(file))
+    except OSError:
+        pass  # you put something beside it
+    return {"gone": file}
+
+
 def front(text):
     """(the settings on top of a Markdown file, the rest of it). Only what these files use of YAML: words, quoted words, and text over several lines."""
     found = re.match(r"\ufeff?---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|$)(.*)", text, re.S)

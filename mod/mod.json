@@ -11,6 +11,7 @@
     { "title": "Run the app of this worktree", "command": "canopy.app", "group": "BranchCanopy", "words": "start stop server" },
     { "title": "Run the tests of this worktree", "command": "canopy.tests", "group": "BranchCanopy", "words": "check" },
     { "title": "Focus on the chat, or bring the islands back", "command": "canopy.focus", "group": "BranchCanopy", "words": "hide show zoom maximize full plan" },
+    { "title": "Plan board", "command": "canopy.plan", "group": "BranchCanopy", "words": "steps files tables diagram feature" },
     { "title": "BranchCanopy settings", "command": "canopy.settings", "group": "BranchCanopy", "words": "setup sign in" }
   ]
 }

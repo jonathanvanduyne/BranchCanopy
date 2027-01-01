@@ -78,8 +78,8 @@ def home(variable, folder):
     return os.environ.get(variable) or os.path.join(os.path.expanduser("~"), folder)
 
 
-def claude(path):
-    """projects/<the folder's path, with - for everything but letters and digits>/<id>.jsonl. Two folders can share that name, so each file is asked for its own."""
+def claude_files(path):
+    """[(when, file, its lines)] of the chats in this folder: projects/<the folder's path, with - for everything but letters and digits>/<id>.jsonl. Two folders can share that name, so each file is asked for its own."""
     folder = os.path.join(home("CLAUDE_CONFIG_DIR", ".claude"), "projects", re.sub(r"[^a-zA-Z0-9]", "-", os.path.realpath(path)))
     for at, file in newest(glob.glob(os.path.join(glob.escape(folder), "*.jsonl")))[:LOOK]:
         try:
@@ -88,8 +88,12 @@ def claude(path):
             continue
         rows = head + tail
         where = next((r["cwd"] for r in rows if r.get("cwd")), None)
-        if not where or not inside(path, where) or next((r["isSidechain"] for r in rows if "isSidechain" in r), False):
-            continue
+        if where and inside(path, where) and not next((r["isSidechain"] for r in rows if "isSidechain" in r), False):
+            yield at, file, rows
+
+
+def claude(path):
+    for at, file, rows in claude_files(path):
         asked = [t for r in rows if r.get("type") == "user" and not r.get("isMeta") and not r.get("isSidechain") for t in [text_of((r.get("message") or {}).get("content"))] if t and not t.startswith(("<", "Caveat:", "[Request interrupted"))]
         named = {kind: next((r[key] for r in reversed(rows) if r.get("type") == kind and r.get(key)), None) for kind, key in (("custom-title", "customTitle"), ("ai-title", "aiTitle"), ("last-prompt", "lastPrompt"))}
         if asked or named["last-prompt"]:
