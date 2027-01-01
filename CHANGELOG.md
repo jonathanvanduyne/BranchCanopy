@@ -2,6 +2,12 @@
 
 For whoever uses BranchCanopy: what you can do now, in a sentence or two. The newest is at the top. BranchCanopy shows this file in the settings under `About`. How to add to it is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## 1 January 2027
+
+### New
+
+- **A timeline of everything new.** `About` shows where your window is, what came after it, and what isn't merged yet. Try one before it is in, or go back to an earlier one. It asks before it changes your window.
+
 ## 31 December 2026
 
 ### New

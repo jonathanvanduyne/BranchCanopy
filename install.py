@@ -143,7 +143,7 @@ def version(branch=None):
 
 
 def remember(app, branch=None):
-    """Keeps a copy of what was installed, and of what was before: then the settings can say what is new, and go back (mod/update.py)."""
+    """Keeps a copy of what was installed, and of what was before: then the settings can say what is new (mod/update.py), and nothing that you changed is lost."""
     place = app / "canopy-data" / "update"
     now, before, new = place / "now", place / "before", place / "new"
     about = version(branch)

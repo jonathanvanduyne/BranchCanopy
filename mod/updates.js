@@ -6,7 +6,7 @@ import { kept } from "./kept.js";
 
 const HOUR = 3600 * 1000;
 export const versionNow = () => kept.version.get() ?? null;
-export const notesNow = () => kept.versionNotes.get() ?? { notes: [], news: [], branches: [] };
+export const notesNow = () => kept.versionNotes.get() ?? { news: [], stops: [], tries: [] };
 /** The branch that you try out, or null: then it is the usual version. One of your own folder has the name of its branch too. */
 export const trying = () => {
   const branch = versionNow()?.now?.branch;
@@ -21,18 +21,27 @@ export const updating = () => (versionNow()?.going?.state === "running" ? versio
 
 /** Reads it again. `ask`: "ask" also asks GitHub, "quiet" does if the last time is a day ago. */
 export async function readVersion(ask = null) {
-  const { notes, news, branches, ...got } = await tool("update.py", ["state", ...(ask ? [ask] : [])], 330000, { data: false }),
+  const { news, stops, tries, ...got } = await tool("update.py", ["state", ...(ask ? [ask] : [])], 330000, { data: false }),
     mine = versionNow()?.going;
   // You clicked just now, and this was read before that began.
   if (mine?.state === "running" && (got.going?.at ?? 0) < mine.at && Date.now() / 1000 - mine.at < 20) got.going = mine;
-  kept.versionNotes.set({ notes, news, branches });
-  kept.version.set({ ...got, told: versionNow()?.told });
+  kept.versionNotes.set({ news, stops, tries });
+  kept.version.set({ ...got, told: versionNow()?.told, was: versionNow()?.was });
   return got;
 }
-/** Installs "before", or a branch with the commit `sha` that you saw. Chats and terminals go on: Herdr only draws BranchCanopy anew. */
-export async function change(to, sha = null) {
+/** Did the page About see you leave for another version, a moment ago? Then it shows how you arrive, and nothing else has to tell you. */
+const AWAY = 5 * 60000;
+export const leftFrom = () => {
+  const { was } = versionNow() ?? {};
+  return was && Date.now() - was.at < AWAY ? was.key : null;
+};
+/** That page is closed. */
+export const nobodyWaits = () => leftFrom() && kept.version.set({ ...versionNow(), was: null });
+/** Installs a branch with the commit `sha` that you saw. Chats and terminals go on: Herdr only draws BranchCanopy anew. `from`: the stop on the timeline that
+ * you leave. */
+export async function change(to, sha = null, from = null) {
   if (busy() || updating()) return;
-  kept.version.set({ ...versionNow(), going: { to, state: "running", at: Date.now() / 1000 } });
+  kept.version.set({ ...versionNow(), was: from && { key: from, at: Date.now() }, going: { to, state: "running", at: Date.now() / 1000 } });
   try {
     await tool("update.py", ["to", to, ...(sha ? [sha] : [])], 20000, { data: false });
   } catch (e) {
@@ -56,8 +65,10 @@ export class Versions {
         this.known = true;
         if (got.fresh.length && got.going?.state !== "running" && !busy()) {
           await tool("update.py", ["seen"], 20000, { data: false }); // before it opens: Escape closes it without a word
-          openNews(got.fresh);
-          kept.version.set({ ...versionNow(), told: got.now.installed });
+          if (!leftFrom()) {
+            openNews(got.fresh);
+            kept.version.set({ ...versionNow(), told: got.now.installed });
+          }
         }
       } catch (e) {
         if (first) report("Couldn't see which version this is", e);
