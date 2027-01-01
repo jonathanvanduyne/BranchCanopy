@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
-const { inShort, isMissed, isShared, ofPlan, readingOrder, rowsOf, sorted, walkable, Maps } = await import("../mod/maps.js"),
+const { closely, isMissed, isShared, ofPlan, readingOrder, rowsOf, sorted, walkable, Maps } = await import("../mod/maps.js"),
   { aboutFile, drawMap, viewSwitch } = await import("../mod/map-view.js"),
   { Board } = await import("../mod/board.js"),
   { theme } = await import("../mod/theme.js"),
@@ -66,8 +66,11 @@ test("what to look at closely", () => {
     which = is => BRANCH.files.filter(f => is(f, map)).map(f => f.path);
   assert.deepEqual(which(isShared), ["src/Card.vue"], "a page that only the router opens isn't shared");
   assert.deepEqual(which(isMissed), ["src/old.ts"]);
-  assert.deepEqual(inShort(map), ["Starts at Disco.vue", "1 deleted but still used", "1 shared", "2 on their own"]);
-  assert.deepEqual(inShort(walkable({ files: [file("a.md"), file("b.md")] })), []);
+  assert.deepEqual(
+    closely(walkable({ files: [file("a", [], { others: 2 }), file("b", [], { others: 9 }), file("c")] })).shared.map(f => f.path),
+    ["b", "a"],
+    "the one that reaches most comes first",
+  );
 });
 test("a plan has a tree before there is any code", () => {
   const plan = { files: [{ path: "page.vue", change: "edit", uses: ["floor.vue", "gone.ts"] }, { path: "floor.vue", change: "add" }, { path: "tile.vue", change: "add" }] }; // prettier-ignore
@@ -100,7 +103,7 @@ test("both views draw every file of the branch, and say what is to know about th
     set({ view });
     const page = html(self(), "src/Card.vue");
     for (const f of BRANCH.files) assert.ok(page.includes(f.path.split("/").pop()), `${view}: ${f.path}`);
-    for (const words of ["Starts at Disco.vue", "shared", "still used", "Used by", "Colony.vue", "penguin.ts"])
+    for (const words of ["1 change reaches beyond this branch", "1 deleted file still used", "also in 2", "Used by", "Colony.vue", "penguin.ts"])
       assert.ok(page.includes(words), `${view}: ${words}`);
   }
   set({ map: null });
@@ -130,6 +133,16 @@ test("a large branch is folded at first, and a click unfolds", () => {
   const before = page.render().html().length;
   click(page, "map-fold-f1");
   assert.ok(page.render().html().length > before);
+});
+test("a click on what to look at closely shows only that, and another one all of it again", () => {
+  set();
+  const who = self(),
+    page = part(() => drawMap(who, "/w/a", null, theme())),
+    shows = name => page.render().html().includes(name);
+  click(page, "map-only-shared");
+  assert.deepEqual([shows("Card.vue"), shows("Floor.vue"), shows("Show all")], [true, false, true]);
+  click(page, "map-only-shared");
+  assert.ok(shows("Floor.vue"));
 });
 test("the switch goes from one view to the next", () => {
   set({ view: "files" });

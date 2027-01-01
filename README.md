@@ -173,6 +173,14 @@ Everything between a change and its pull request, in the order you need it:
 - **Folded away**: all files that the branch changed so far, your stashes and the recent commits.
 - **`…`**: everything for all files at once, and the same files as folders.
 
+Above all of it is a switch, as soon as the branch changed more than one file:
+
+- **Files**: what is described here.
+- **Fits together**: the same files as a tree of what uses what, from the page down to the smallest piece. A file in gray didn't change. It is there because it leads from one that did to another.
+- **Reading order**: the smallest pieces first, then what is built with them, each test after what it tests. Good for a branch that somebody else wrote, or an AI.
+
+`also in 3` says that three files outside of the branch use a file too, so a change in it can show there. Click the line at the top to see only those. The card below says who uses the open file, what it uses, what tests it, and why the plan has it. It reads the `import` lines of JavaScript, TypeScript, Vue, Svelte, Astro, Python and styles, and knows the components that Nuxt finds by their name. What a program only puts together while it runs, it can't see.
+
 Whatever you discard can come back: see *Looking back*. BranchCanopy never force-pushes. A branch whose commits are nowhere else is deleted only after you confirm it.
 
 ### Code
@@ -334,7 +342,7 @@ Other AI tools show in their terminal, and so do chats that began before this wa
 
 ## The plan board
 
-`Plan` beside the chat's tabs opens a board with what is going to be built: the files that are added, changed, renamed or removed, the steps, and the tables with how they belong together. Your AI tool writes it while you plan. Once it builds, the board compares the plan with git: a file that is done gets a tick, and one that changed without being planned stands apart.
+`Plan` beside the chat's tabs opens a board with what is going to be built: the files that are added, changed, renamed or removed, the steps, and the tables with how they belong together. Your AI tool writes it while you plan. Once it builds, the board compares the plan with git: a file that is done gets a tick, and one that changed without being planned stands apart. As soon as it is known which file uses which, from the plan or from the code, the files show as a tree. `Show folders` goes back.
 
 When Claude Code shows a plan without writing it on the board, the files and steps are read from its text. The plans are in `canopy-data/plans.json`, never in your repository. The switch is in Settings › Look. When it is off, the skill `feature-plan` that tells your AI tool about the board is taken away.
 

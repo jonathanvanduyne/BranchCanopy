@@ -6,7 +6,6 @@ import { current, tool } from "./data.js";
 import { kept } from "./kept.js";
 import { changedIn, planOf } from "./plans.js";
 
-const nameOf = path => path.slice(path.lastIndexOf("/") + 1);
 /** What `read` of map.py prints, ready to walk: { at: path -> file, files, between, used: path -> [the files of the map that use it] }. A `between` one didn't
  * change, and is only there to show the way. */
 export function walkable({ files = [], between = [] }) {
@@ -85,16 +84,10 @@ export function readingOrder(map, { starts, tests, alone } = sorted(map)) {
 export const isShared = (f, map) => f.status === "M" && f.others > 0 && f.others + (map.used.get(f.path)?.length ?? 0) > 1;
 /** It is gone, and something still wants it. */
 export const isMissed = (f, map) => f.status === "D" && (f.others > 0 || map.used.has(f.path));
-/** The branch in one line: where it starts, and what to look at closely. */
-export function inShort(map, { starts, alone } = sorted(map)) {
-  const shared = map.files.filter(f => !f.test && isShared(f, map)).length,
-    missed = map.files.filter(f => isMissed(f, map)).length;
-  return [
-    starts.length ? `Starts at ${nameOf(starts[0].path)}${starts.length > 1 ? ` and ${starts.length - 1} more` : ""}` : null,
-    missed ? `${missed} deleted but still used` : null,
-    shared ? `${shared} shared` : null,
-    starts.length && alone.length ? `${alone.length} on ${alone.length === 1 ? "its" : "their"} own` : null,
-  ].filter(Boolean);
+/** { missed, shared }: what to look at closely, the file that most others use first. */
+export function closely(map) {
+  const most = is => map.files.filter(f => !f.test && is(f, map)).sort((a, b) => b.others - a.others || a.path.localeCompare(b.path, "en"));
+  return { missed: most(isMissed), shared: most(isShared) };
 }
 const STATUS = { add: "A", edit: "M", rename: "A", remove: "D" };
 /** The same for a plan, also for files that aren't there yet: with what the plan says that they will use, and what those that are there use already. */
@@ -123,13 +116,13 @@ export const showView = view => kept.view.set(view);
 /** The map of this worktree, or null while it is being read. */
 export const mapOf = root => (kept.map.get()?.root === root ? kept.map.get() : null);
 let known = null;
-/** Everything that is drawn of a map, worked out once for each that is read: { map, starts, tests, alone, order, rest, short, all }. `all`: how many rows the whole
+/** Everything that is drawn of a map, worked out once for each that is read: { map, starts, tests, alone, order, rest, close, all }. `all`: how many rows the whole
  * tree has. */
 export function workedOut(read) {
   if (known?.at !== read.at || known.root !== read.root) {
     const map = walkable(read),
       parts = sorted(map);
-    known = { at: read.at, root: read.root, map, ...parts, ...readingOrder(map, parts), short: inShort(map, parts), all: rowsOf(map, parts.starts).length };
+    known = { at: read.at, root: read.root, map, ...parts, ...readingOrder(map, parts), close: closely(map), all: rowsOf(map, parts.starts).length };
   }
   return known;
 }

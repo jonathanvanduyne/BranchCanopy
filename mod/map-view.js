@@ -59,8 +59,14 @@ export function viewSwitch(t) {
 const heading = (words, n, t) =>
   h_flex().flex_none().h(HEIGHT.small).px(SPACE.wide).gap(SPACE.close).items_center().text_size(TEXT.small).text_color(t.dim).child(words).child(String(n));
 
-/** What a file's row says in a word: that others use it too, or that it is missed. */
-const mark = (f, map, t) => (isMissed(f, map) ? [chip("still used", t.negative, t)] : isShared(f, map) ? [chip("shared", t.warning, t)] : []);
+/** What a file's row says at its end: that it is missed, or in how many files outside of the branch its change shows too. Only the first is a chip: half of a large
+ * branch can be the second, and then nothing stands out. */
+export const mark = (f, map, t) =>
+  isMissed(f, map)
+    ? [chip("still used", t.negative, t)]
+    : isShared(f, map)
+      ? [div().flex_none().text_size(TEXT.small).text_color(legible(t.warning, t)).child(`also in ${f.others}`)]
+      : [];
 
 /** Opens what a file changed, or the file itself when it didn't. */
 export function openIn(root, f) {
@@ -74,6 +80,7 @@ const tipOf = (f, map) => {
     f.path,
     f.between ? "It didn't change. It is here because it leads from one file that did to another" : CHANGE[f.status],
     n ? `Used by ${by.slice(0, 3).map(nameOf).join(", ")}${n > 3 ? ` and ${n - 3} more` : ""}` : null,
+    isShared(f, map) ? `${many(f.others, "file")} outside of this branch ${f.others === 1 ? "uses" : "use"} it too` : null,
   ]
     .filter(Boolean)
     .join("\n");
@@ -161,16 +168,58 @@ class Folds {
   }
 }
 
+/** What to look at closely, as a line to click: then only those files show, the one that reaches most first. */
+function closely(self, { missed, shared }, t) {
+  const line = (id, n, words, color) =>
+    n
+      ? [
+          press(
+            h_flex()
+              .id(`map-only-${id}`)
+              .flex_none()
+              .mx(SPACE.normal)
+              .px(SPACE.close)
+              .h(HEIGHT.small)
+              .gap(SPACE.close)
+              .items_center()
+              .rounded(ROUND.item)
+              .text_size(TEXT.small)
+              .text_color(legible(color, t))
+              .bg(self.only === id ? t.selected : t.background)
+              .hover(s => s.bg(t.hover)),
+            (_e, cx) => {
+              self.only = self.only === id ? null : id;
+              cx.notify();
+            },
+          )
+            .child(div().flex_1().min_w(0).truncate().child(words))
+            .child(
+              div()
+                .flex_none()
+                .text_color(t.dim)
+                .child(self.only === id ? "Show all" : "Show"),
+            ),
+        ]
+      : [];
+  return [
+    ...line("missed", missed.length, `${many(missed.length, "deleted file")} still used`, t.negative),
+    ...line("shared", shared.length, `${many(shared.length, "change")} ${shared.length === 1 ? "reaches" : "reach"} beyond this branch`, t.warning),
+  ];
+}
+
 /** The list in one of its two new ways. `self`: Source Control, `shown`: the open file. */
 export function drawMap(self, root, shown, t) {
   const read = mapOf(root),
     pad = el => div().px(SPACE.wide).py(SPACE.roomy).child(el);
   if (!read) return [pad(looking("Looking how the files fit together…", t))];
   if (read.error) return [pad(wrong(read.error, t))];
-  const { map, starts, tests, alone, order, rest, short, all } = workedOut(read),
-    top = short.length
-      ? [div().flex_none().px(SPACE.wide).pb(SPACE.close).text_size(TEXT.small).line_height("16px").text_color(t.muted).child(short.join("  ·  "))]
+  const { map, starts, tests, alone, order, rest, close, all } = workedOut(read),
+    top = closely(self, close, t),
+    end = read.limited
+      ? [pad(div().text_size(TEXT.small).text_color(t.dim).child("This project is too large to read all of it, so something may be missing"))]
       : [];
+  if (close[self.only]?.length)
+    return [...top, ...close[self.only].slice(0, SHOWN).map(file => row(self, { file }, map, root, shown, t, { folder: true })), ...end];
   const some = (words, files) =>
     files.length ? [heading(words, files.length, t), ...files.slice(0, SHOWN).map(file => row(self, { file }, map, root, shown, t, { folder: true }))] : [];
   if (viewNow() === "order") {
@@ -178,6 +227,7 @@ export function drawMap(self, root, shown, t) {
       ...top,
       ...order.slice(0, SHOWN).map((file, i) => row(self, { file }, map, root, shown, t, { n: i + 1, folder: true })),
       ...some("Quick looks", rest),
+      ...end,
     ];
   }
   const folds = new Folds(self, all > LARGE),
@@ -197,9 +247,7 @@ export function drawMap(self, root, shown, t) {
       : []),
     ...some("Tests", tests),
     ...some(starts.length ? "On their own" : "None of these uses another one", alone),
-    ...(read.limited
-      ? [pad(div().text_size(TEXT.small).text_color(t.dim).child("This project is too large to read all of it, so something may be missing"))]
-      : []),
+    ...end,
   ];
 }
 
@@ -235,7 +283,7 @@ export function aboutFile(root, shown, t) {
                 .flex_1()
                 .min_w(0)
                 .flex_wrap()
-                .gap(SPACE.normal)
+                .gap_x(SPACE.normal)
                 .children(paths.length ? paths.map(link) : [div().text_color(t.dim).child(none)])
                 .children(more > 0 ? [div().text_color(t.dim).child(`and ${more} more`)] : []),
             ),
@@ -243,7 +291,7 @@ export function aboutFile(root, shown, t) {
       : [];
   const users = map.used.get(shown) ?? [],
     others = (f.some ?? []).slice(0, Math.max(0, 5 - users.length)),
-    uses = (f.uses ?? []).filter(u => map.at.has(u)),
+    uses = [...(f.uses ?? []).filter(u => map.at.has(u)), ...(f.also ?? [])],
     tests = f.tests ?? [];
   return [
     v_flex()

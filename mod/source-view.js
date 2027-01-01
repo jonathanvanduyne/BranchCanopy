@@ -1055,19 +1055,25 @@ export function drawSource(self, t, shown) {
     .children(notice(self, t))
     .children(unsaved(self, t));
   if (self.picking) return top.child(branches(self, d, t));
+  // To commit is one thing and to read is another: what is for the first isn't there in the map, and the switch stays where it is.
   return top
-    .child(
-      mine
-        ? compose(self, d, staged, t)
-        : div()
-            .flex_none()
-            .px(12)
-            .pt(10)
-            .pb(4)
-            .text_size(TEXT.body)
-            .line_height("17px")
-            .text_color(t.dim)
-            .child(`This is ${ownerOf(w)}'s branch. You can look and pull, but not commit or push from here.`),
+    .children(several ? [viewSwitch(t)] : [])
+    .children(
+      mapped
+        ? []
+        : [
+            mine
+              ? compose(self, d, staged, t)
+              : div()
+                  .flex_none()
+                  .px(12)
+                  .pt(10)
+                  .pb(4)
+                  .text_size(TEXT.body)
+                  .line_height("17px")
+                  .text_color(t.dim)
+                  .child(`This is ${ownerOf(w)}'s branch. You can look and pull, but not commit or push from here.`),
+          ],
     )
     .child(
       v_flex()
@@ -1077,7 +1083,7 @@ export function drawSource(self, t, shown) {
         .overflow_y_scrollbar()
         .pb(6)
         .when(Boolean(d.error), el => el.child(div().px(12).py(6).text_size(TEXT.body).text_color(t.negative).child(d.error)))
-        .when(!d.files.length && !d.error && !self.unsaved.length && (mine || d.merging), el =>
+        .when(!mapped && !d.files.length && !d.error && !self.unsaved.length && (mine || d.merging), el =>
           el.child(
             h_flex()
               .px(12)
@@ -1090,7 +1096,6 @@ export function drawSource(self, t, shown) {
               .child(d.merging ? "Everything is resolved. Finish the merge." : "Everything is committed"),
           ),
         )
-        .children(several ? [viewSwitch(t)] : [])
         .children(mine || mapped ? [] : whole())
         .children(files(self, "conflict", "Conflicts", conflicts, t.negative, t, shown))
         .children(mapped ? drawMap(self, d.root, shown, t) : [])

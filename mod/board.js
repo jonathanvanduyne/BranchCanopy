@@ -9,10 +9,11 @@ import { TINT } from "./colors.js";
 import { CHANGE, agentName, current, frameColor, icon, isHome, mono, openFile, ownerOf, press } from "./data.js";
 import { fold } from "./focus.js";
 import { kept } from "./kept.js";
+import { mark } from "./map-view.js";
 import { nothing } from "./notice.js";
 import { legible } from "./palette.js";
 import { against, asText, byFolder, changedIn, planOf, signOf } from "./plans.js";
-import { isShared, mapOf, ofPlan, rowsOf, sorted } from "./maps.js";
+import { mapOf, ofPlan, rowsOf, sorted } from "./maps.js";
 import { heading } from "./row.js";
 import { HEIGHT, ICON, ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
@@ -176,7 +177,7 @@ export class Board {
           .text_color(t.dim)
           .child(at?.again ? "see above" : about),
       )
-      .children(at && isShared(at.file, map) ? [chip("shared", t.warning, t)] : [])
+      .children(at ? mark(at.file, map, t) : [])
       .children(f.done ? [icon("check", ICON.small, t.positive)] : []);
     const gone = f.change === "remove" ? f.done : (f.change === "add" || f.change === "rename") && !f.done;
     return gone
