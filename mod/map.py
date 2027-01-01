@@ -37,7 +37,7 @@ TEST = re.compile(r"(^|/)(__tests__|tests?|specs?|e2e|cypress)/|(^|/)(test_[^/]*
 # No pattern here may try the same text again and again: a file that is broken on purpose would take minutes, and nothing can interrupt it.
 SPECIAL = re.compile(r"""["'`]|//|/\*|/""")
 STRING = {q: re.compile(rf"{q}(?:\\.|[^{q}\\{line}])*(?:{q}|\\?\Z|)", re.S) for q, line in (('"', r"\n"), ("'", r"\n"), ("`", ""))}  # also one that never ends
-PIECE = re.compile(r"\\.|\[(?:\\.|[^\]\\\n]){0,200}\]|[^/\\\[\n]{1,200}")
+PIECE = re.compile(r"\\.|\[(?:\\.|[^\]\\\n]){0,60}\]|[^/\\\[\n]{1,60}")
 EXPORT = re.compile(r"\bexport\s+(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?(?:async\s+)?(?:function\*?|const|let|var|class|enum)\s+([A-Za-z_$][\w$]*)")
 LISTED = re.compile(r"\bexport\s*(?:(?:const|let|var)\s*)?\{([^{}]*)\}")
 LOCAL = re.compile(r"\b(?:function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)")
@@ -115,7 +115,7 @@ def pieces(text):
                 continue
         elif what == "/":
             end = start + 1
-            while begins_pattern(text, start) if end == start + 1 else end < start + 300:
+            while begins_pattern(text, start) if end == start + 1 else end < start + 150:
                 part = PIECE.match(text, end)
                 if not part:
                     break
