@@ -48,7 +48,7 @@ The user has a board beside this chat. It draws your plan and compares it with w
   "title": "Sleepy penguins dance too",
   "files": [
     {{"path": "src/worm.ts", "change": "add", "why": "The worm, and how fast it goes"}},
-    {{"path": "src/disco.ts", "change": "edit", "why": "Adds it to the playlist"}},
+    {{"path": "src/disco.ts", "change": "edit", "why": "Adds it to the playlist", "uses": ["src/worm.ts", "src/moves.ts"]}},
     {{"path": "src/moves.ts", "change": "rename", "from": "src/dance.ts"}},
     {{"path": "src/old.ts", "change": "remove", "why": "Not used anymore"}}
   ],
@@ -67,6 +67,7 @@ PLAN
 {hint}
 - Only `title` is needed. Leave out what the plan doesn't have, above all `tables` when no data changes.
 - `path` is from the top of the worktree. `why` is a few plain words.
+- `uses` are the other files of the plan that this one is going to import. The board draws a tree of them, from the page down to the smallest piece. Files that are there already are read by the board itself.
 - `kind` of a link is `1-1`, `1-n` or `n-n`. `change` of a table or column is `add`, `edit` or `remove`.
 - When you begin a step, run `{command} step 2 doing`, and `step 2 done` when it is finished. Count from 1.
 - When the plan changes, `set` the whole plan again. `show` prints the one that is there.
@@ -103,7 +104,8 @@ def file_of(x):
     x = {"path": x} if isinstance(x, str) else x if isinstance(x, dict) else {}
     path, before = place(x.get("path")), place(x.get("from"))
     change = x.get("change") if x.get("change") in CHANGES else "rename" if before else "edit"
-    return path and kept(path=path, change=change, why=words(x.get("why")), **({"from": before} if change == "rename" else {}))
+    uses = x.get("uses") if isinstance(x.get("uses"), list) else []
+    return path and kept(path=path, change=change, why=words(x.get("why")), uses=[u for u in map(place, uses[:30]) if u and u != path] or None, **({"from": before} if change == "rename" else {}))
 
 
 def step_of(x):

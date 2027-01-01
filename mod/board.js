@@ -12,6 +12,7 @@ import { kept } from "./kept.js";
 import { nothing } from "./notice.js";
 import { legible } from "./palette.js";
 import { against, asText, byFolder, changedIn, planOf, signOf } from "./plans.js";
+import { isShared, mapOf, ofPlan, rowsOf, sorted } from "./maps.js";
 import { heading } from "./row.js";
 import { HEIGHT, ICON, ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
@@ -60,7 +61,8 @@ export class Board {
     cx?.timer?.every(1000, cx => cx.notify()); // git and the plan change without a word from here
   }
 
-  section(id, title, t, children) {
+  /** `act`: a button at the end of its title. */
+  section(id, title, t, children, act = null) {
     if (!children.length) return [];
     const shut = this.folded?.has(id);
     return [
@@ -68,18 +70,24 @@ export class Board {
         .flex_none()
         .gap(SPACE.close)
         .child(
-          press(
-            h_flex()
-              .id(`board-${id}`)
-              .gap(SPACE.close)
-              .items_center()
-              .child(icon(shut ? "chevron-right" : "chevron-down", ICON.mini, t.dim))
-              .child(heading(title, t.muted)),
-            (_e, cx) => {
-              if (!this.folded.delete(id)) this.folded.add(id);
-              cx.notify();
-            },
-          ),
+          h_flex()
+            .gap(SPACE.normal)
+            .child(
+              press(
+                h_flex()
+                  .id(`board-${id}`)
+                  .flex_1()
+                  .gap(SPACE.close)
+                  .items_center()
+                  .child(icon(shut ? "chevron-right" : "chevron-down", ICON.mini, t.dim))
+                  .child(heading(title, t.muted)),
+                (_e, cx) => {
+                  if (!this.folded.delete(id)) this.folded.add(id);
+                  cx.notify();
+                },
+              ),
+            )
+            .children(act && !shut ? [act] : []),
         )
         .children(shut ? [] : children),
     ];
@@ -134,15 +142,16 @@ export class Board {
       );
   }
 
-  /** `f`: a file of the plan, with `done`. */
-  file(f, w, t) {
+  /** `f`: a file of the plan, with `done`. `at`: its place in the tree, as `rowsOf` has it. */
+  file(f, w, t, at = null, map = null) {
     const color = legible(t[ROLE[f.change]], t),
       name = f.path.split("/").pop(),
       about = [f.from && `was ${f.from.split("/").pop()}`, f.why].filter(Boolean).join(", "),
       whole = `${WORD[f.change]}: ${f.path}${f.from ? `\nIt was ${f.from}` : ""}${f.why ? `\n${f.why}` : ""}`;
     const row = h_flex()
-      .id(`board-file-${f.path}`)
+      .id(`board-file-${f.path}${at?.again ? `-${at.depth}` : ""}`)
       .px(SPACE.close)
+      .pl(SPACE.close + Math.min(at?.depth ?? 0, 7) * 14)
       .py(SPACE.hair)
       .gap(SPACE.normal)
       .items_center()
@@ -158,7 +167,16 @@ export class Board {
           .when(f.change === "remove", el => el.line_through())
           .child(name),
       )
-      .child(div().flex_1().min_w(0).truncate().text_size(TEXT.small).text_color(t.dim).child(about))
+      .child(
+        div()
+          .flex_1()
+          .min_w(0)
+          .truncate()
+          .text_size(TEXT.small)
+          .text_color(t.dim)
+          .child(at?.again ? "see above" : about),
+      )
+      .children(at && isShared(at.file, map) ? [chip("shared", t.warning, t)] : [])
       .children(f.done ? [icon("check", ICON.small, t.positive)] : []);
     const gone = f.change === "remove" ? f.done : (f.change === "add" || f.change === "rename") && !f.done;
     return gone
@@ -167,13 +185,43 @@ export class Board {
           openFile(w.path, f.path, f.done ? "branch" : "file"),
         );
   }
-  files(files, w, t) {
-    return byFolder(files).map(({ folder, files }) =>
+  /** The switch between the two ways to see the files. */
+  ways(t) {
+    return press(
+      div()
+        .id("board-ways")
+        .flex_none()
+        .text_size(TEXT.small)
+        .text_color(t.dim)
+        .hover(s => s.text_color(t.foreground))
+        .tooltip(this.flat ? "Which file uses which" : "In their folders"),
+      (_e, cx) => {
+        this.flat = !this.flat;
+        cx.notify();
+      },
+    ).child(this.flat ? "Show how they fit" : "Show folders");
+  }
+  /** The files of the plan: as they fit together, if that is known of any, or in their folders. */
+  files(files, map, w, t) {
+    const folders = some =>
+      byFolder(some).map(({ folder, files }) =>
+        v_flex()
+          .flex_none()
+          .children(folder ? [div().px(SPACE.close).truncate().text_size(TEXT.small).text_color(t.dim).child(folder)] : [])
+          .children(files.map(f => this.file(f, w, t))),
+      );
+    if (!map) return folders(files);
+    const of = new Map(files.map(f => [f.path, f])),
+      { starts } = sorted(map),
+      rows = rowsOf(map, starts),
+      placed = new Set(rows.map(r => r.file.path)),
+      rest = files.filter(f => !placed.has(f.path));
+    return [
       v_flex()
         .flex_none()
-        .children(folder ? [div().px(SPACE.close).truncate().text_size(TEXT.small).text_color(t.dim).child(folder)] : [])
-        .children(files.map(f => this.file(f, w, t))),
-    );
+        .children(rows.map(r => this.file(of.get(r.file.path), w, t, r, map))),
+      ...(rest.length ? [line("On their own", t, t.dim).text_size(TEXT.small), ...folders(rest)] : []),
+    ];
   }
 
   /** What changed without being in the plan. */
@@ -362,7 +410,9 @@ export class Board {
       changed = changedIn(w);
     const { files, extra } = plan ? against(plan.files, changed ?? []) : { files: [], extra: [] },
       steps = plan?.steps.filter(s => s.state === "done").length ?? 0,
-      ready = files.filter(f => f.done).length;
+      ready = files.filter(f => f.done).length,
+      fitted = plan && ofPlan(plan, mapOf(w.path)),
+      map = fitted?.used.size ? fitted : null; // nothing is known of what uses what: then the folders say more
     // The island beside it has a margin of its own on that side, except the chat without the files.
     return div()
       .size_full()
@@ -423,7 +473,7 @@ export class Board {
                       plan.steps.map((s, i) => this.step(s, i, t)),
                     ),
                   )
-                  .children(this.section("files", `Files${ready ? `, ${ready} of ${files.length} done` : ""}`, t, this.files(files, w, t)))
+                  .children(this.section("files", `Files${ready ? `, ${ready} of ${files.length} done` : ""}`, t, this.files(files, this.flat ? null : map, w, t), map && this.ways(t)))
                   .children(extra.length && plan.files.length ? this.section("extra", "Changed, but not planned", t, this.extra(extra, w, t)) : [])
                   .children(plan.tables.length ? this.section("tables", "Tables", t, [this.diagram(plan, t)]) : [])
                   .children(["decisions", "risks"].flatMap(key => this.section(key, { decisions: "Decided", risks: "What could go wrong" }[key], t, plan[key].map(words => line(words, t))))) // prettier-ignore

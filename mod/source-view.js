@@ -22,6 +22,8 @@ import {
   rowOf,
 } from "./data.js";
 import { kept } from "./kept.js";
+import { aboutFile, drawMap, viewSwitch } from "./map-view.js";
+import { viewNow } from "./maps.js";
 import { legible } from "./palette.js";
 import { treeRows } from "./parse.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
@@ -299,7 +301,7 @@ function header(self, d, w, pr, t) {
     [
       "View",
       [
-        { id: "view", text: tree ? "Show as a list" : "Show as folders", fn: () => kept.tree.set(!tree) },
+        viewNow() === "files" && { id: "view", text: tree ? "Show as a list" : "Show as folders", fn: () => kept.tree.set(!tree) },
         w && { id: "past", text: "Looking back…", tip: "Every request to the chat and everything you discarded, to bring back", fn: () => openPast(w) },
       ],
     ],
@@ -1041,7 +1043,9 @@ export function drawSource(self, t, shown) {
     staged = d.files.filter(f => f.staged),
     rest = d.files.filter(f => f.unstaged && !f.conflict),
     conflicts = d.files.filter(f => f.conflict);
-  const paths = some => some.map(f => f.path);
+  const paths = some => some.map(f => f.path),
+    several = new Set(paths([...(d.all ?? []), ...d.files])).size > 1, // one file fits together with nothing
+    mapped = several && viewNow() !== "files";
   /** Everything that its commits change. In a review it comes first and is open: that is what you are here for. */
   const whole = () => files(self, "branch", pr ? "Changed in this pull request" : "Changed on this branch", d.all ?? [], t.foreground, t, shown, [], mine);
   const top = v_flex()
@@ -1086,14 +1090,16 @@ export function drawSource(self, t, shown) {
               .child(d.merging ? "Everything is resolved. Finish the merge." : "Everything is committed"),
           ),
         )
-        .children(mine ? [] : whole())
+        .children(several ? [viewSwitch(t)] : [])
+        .children(mine || mapped ? [] : whole())
         .children(files(self, "conflict", "Conflicts", conflicts, t.negative, t, shown))
+        .children(mapped ? drawMap(self, d.root, shown, t) : [])
         .children(
           files(
             self,
             "staged",
             "Staged",
-            staged,
+            mapped ? [] : staged,
             t.positive,
             t,
             shown,
@@ -1105,7 +1111,7 @@ export function drawSource(self, t, shown) {
             self,
             "changed",
             "Changes",
-            rest,
+            mapped ? [] : rest,
             t.foreground,
             t,
             shown,
@@ -1118,8 +1124,9 @@ export function drawSource(self, t, shown) {
           ),
         )
         .when(d.limited, el => el.child(div().px(12).py(5).text_size(TEXT.small).text_color(t.dim).child(`Only the first ${d.files.length} files are listed`)))
-        .children(mine ? whole() : [])
+        .children(mine && !mapped ? whole() : [])
         .children(stashes(self, t))
         .children(commits(self, d, t)),
-    );
+    )
+    .children(mapped ? aboutFile(d.root, shown, t) : []);
 }

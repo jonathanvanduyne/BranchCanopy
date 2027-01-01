@@ -121,6 +121,10 @@ export const kept = {
   unsent: part("unsent", ["data.js"]),
   /** Which tab of the explorer is open */
   tab: part("tab", ["explorer.js", "focus.js"]),
+  /** How Source Control shows the files of a branch: "files", "fits" (together) or "order" (of reading) */
+  view: part("view", ["maps.js"]),
+  /** { root, files, between, limited, error }: which file of a branch uses which, as map.py reads it */
+  map: part("map", ["maps.js"]),
   /** Whether the changes are shown as a tree of folders */
   tree: part("tree", ["source-view.js"]),
   /** Which tab of the summary is open */
