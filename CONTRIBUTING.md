@@ -14,9 +14,11 @@ Bugs and ideas: open an issue. For a bug, add your system, the AI tool and the c
 3. Run the tests: `python3 tests/run.py` and, with Node 22 or later, `node --test tests/*.mjs`. Some are skipped without Herdr: the README says how to get it for them.
 4. Format the JavaScript: `npx prettier@3.10.3 --write "mod/*.js" "tests/*.mjs" "design/*.mjs"`. Lines have at most 160 characters; `.prettierrc.json` has the rest. Look for mistakes with `npx eslint@10.17.0 .`. To have `git blame` skip the commit that formatted everything: `git config blame.ignoreRevsFile .git-blame-ignore-revs`.
 5. Changed something you can see or click? On Linux, `python3 tests/ui.py pictures` opens the real Herdr with it and tries the main paths. Its first lines say what it needs. GitHub runs it too, and keeps the pictures with the run.
-6. Open a pull request that says what changes for the person using it. GitHub runs the tests on macOS, Linux and Windows.
+6. Open a pull request that says what changes for the person using it. The template asks for it: what, why, pictures from before and after, and how to test. GitHub runs the tests on macOS, Linux and Windows.
 
 For something large, open an issue first.
+
+Do you use Claude Code? In this repository it opens a pull request only after the newest commit was reviewed: `.claude/hooks/pr-ready.sh` reminds it, and says what to do.
 
 ## What the tests insist on
 
