@@ -6,7 +6,7 @@ For whoever uses BranchCanopy: what you can do now, in a sentence or two. The ne
 
 ### New
 
-- **Put the islands where you want them.** Drag one by the handle at its top, and the others make room. Put some away, let two share a place, and keep your layouts under a name. Click a handle twice to arrange all of them.
+- **Put the islands where you want them.** Drag one by the handle at its top: it floats where it will land, and the others flow around it. Put some away, let two share a place with `Shift`, and keep your layouts under a name. Every step can be undone. Click a handle twice to arrange all of them.
 
 ### Better
 

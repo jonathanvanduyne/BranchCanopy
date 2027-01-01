@@ -234,7 +234,7 @@ export function turn(line) {
 export function startDrag(id, grab) {
   const now = arrangement();
   if (!now || busy() || !room(now)) return;
-  overlay({ mode: "drag", id, grab: { x: grab.x / zoom(), y: grab.y / zoom() } });
+  overlay({ mode: "drag", id, at: Date.now(), grab: { x: grab.x / zoom(), y: grab.y / zoom() } });
 }
 /** The view to arrange all of them in. */
 export function openArranger() {

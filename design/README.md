@@ -92,7 +92,7 @@ Take one of these before you draw something. Clicks go through `press`, which ev
 | **`logo`**, `logo.js` | the header | see the brand guide |
 | Origin, `origin.js` | the start of the header | the default branch, `+ New Worktree` and the brackets around the cards. A dashed green outline is around both. The branch can't be pressed, only the dots beside it, which are there while something goes on in its folder: they open the menu that a card has behind its dots, `dots.js`. The brackets, `brace-open.svg` and `brace-close.svg`, are as high as the cards and scroll with them. They hold the worktrees of the repository that the origin names, which is why a repository's cards stay together, and are left out when it has none |
 | Several repositories, `fold.js` | the header, in place of the origin | names, dots, `+` and the brackets, in the three ways of `repo_header`. A repository never changes its place, and whatever needs you has a number |
-| Handle, `grip.js` | the top of every island | `grip(this, id, t)` is the last child of an island, which has to be `relative`. An island also needs a line in `ISLANDS` (`arrange.js`: its node and its smallest size) and in `ABOUT` (`islands.js`: its name, icon and what it is for), and a few strokes in `sketch` (`arranger.js`) |
+| Handle, `grip.js` | the top of every island | `grip(this, id, t)` is the last child of an island, which has to be `relative`. An island also needs a line in `ISLANDS` (`arrange.js`: its node and its smallest size) and in `ABOUT` (`islands.js`: its name, icon and what it is for), and what draws it in `PARTS` (`copies.js`), for its card. Under a resting mouse the handle opens: arrange, undo, put away |
 | Bar, `focus.js` | the edge of the window, while islands are put away | an icon for each of them, with the number that waits there. Only there when something is put away |
 | Card, `strip.js` · Menu, `menu.js` | a worktree in the header, and what can be done with it | each is there once |
 
@@ -124,7 +124,7 @@ Every icon without words has one. It says what happens, not what the icon is. On
 
 ### Movement
 
-Something moves because you did something, for 90 to 400 ms, and ends where it belongs: the menu drops, its rows follow, and the dots on the card become an arrow up for as long as it is open. Nothing bounces. Nothing moves under the pointer alone. Islands never move bit by bit, or the chat would wrap its lines anew at every step: cards in their places do (`arranger.js`), and the real ones are there when the cards are.
+Something moves because you did something, for 90 to 400 ms, and ends where it belongs: the menu drops, its rows follow, and the dots on the card become an arrow up for as long as it is open. Nothing bounces. Nothing moves under the pointer alone. Islands never move bit by bit, or the chat would wrap its lines anew at every step: cards in their places do (`arranger.js`), with the same on them (`copies.js`), and the real ones are there when the cards are. Putting an island away is a −, as it comes back. A × ends something.
 
 ### Icons
 

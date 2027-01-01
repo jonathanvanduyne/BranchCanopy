@@ -326,3 +326,16 @@ test("a layout gets its name in the view, and the keys are the view's again", as
   o.key("4");
   assert.equal(o.now(), "files | summary / chat");
 });
+test("let go before the cards were there, it lands all the same", async () => {
+  const o = opened({ mode: "drag", id: "summary", grab: { x: 1100, y: 700 }, at: 1000 });
+  state.shared.set("canopy.released", 999);
+  o.rest();
+  assert.ok(o.view.held, "that was the one before");
+  const late = opened({ mode: "drag", id: "summary", grab: { x: 290, y: 70 }, at: 1000 });
+  late.move(1100, 700);
+  state.shared.set("canopy.released", 1001);
+  late.rest();
+  assert.equal(late.view.held, null);
+  await late.wait();
+  assert.equal(shows(), "chat | files / summary");
+});

@@ -137,6 +137,8 @@ export const kept = {
   going: part("going", ["islands.js"]),
   /** [arrangement]: how the islands were before each of your last changes */
   steps: part("steps", ["islands.js"]),
+  /** When an island was last let go by its handle: see arranger.js */
+  released: part("released", ["grip.js"]),
   /** [island]: the ones that go if you let go of the line now */
   leaving: part("leaving", ["seam.js"]),
   /** The name of the layout that you chose last */

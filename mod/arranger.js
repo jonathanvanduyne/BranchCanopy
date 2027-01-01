@@ -40,6 +40,7 @@ import {
   withoutIsland,
   zoom,
 } from "./islands.js";
+import { kept } from "./kept.js";
 import { atRest, before, behind, holdKeys, reach } from "./keys.js";
 import { legible } from "./palette.js";
 import { HEIGHT, ICON, ROUND, SPACE, TEXT } from "./sizes.js";
@@ -71,7 +72,13 @@ export class Arranger {
     if (this.mode !== "glide") holdKeys(this, cx);
     if (checking()) return;
     this.copies = Object.fromEntries(Object.keys(ISLANDS).map(id => [id, cx.new(Copy, { id })]));
-    if (this.mode === "drag") this.lift(p.id, p.grab.x, p.grab.y);
+    if (this.mode === "drag") {
+      this.lift(p.id, p.grab.x, p.grab.y);
+      for (const ms of [60, 200, 500])
+        cx.timer.after(ms, cx => {
+          if (this.held && kept.released.get() > p.at) this.drop(cx); // it was let go before this was here
+        });
+    }
     // The cards are first drawn where the islands are: from there they can move.
     cx.timer.after(16, cx => {
       this.seen = true;

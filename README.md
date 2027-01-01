@@ -117,10 +117,11 @@ Every frame has the color of the worktree you are in. The green, red, amber, yel
 
 ### Arrange the islands
 
-- **Move** one by the handle at its top. The others make room where the mouse rests, and it glides into its place when you let go: at a side of an island for a column of its own, above or below it, or on its middle to share the place, as tabs. Escape takes it back.
-- **Resize** two of them by dragging the gap between them, or all around the chat with the handle in its corner. The small button in a gap swaps the two.
-- **Put one away** with the × beside the handle, or by making it too small to use. It waits in the bar at the edge, with a number when something there needs you, and comes back to where it was.
-- **See all of them**: click a handle twice, or choose `Arrange the islands` in the command palette or the settings. There you drag islands in, and choose, save and share whole layouts. A click on a card and the arrow keys move it, `Delete` puts it away, and `1` to `9` choose a layout.
+- **Move** one by the handle at its top. It floats where it will land, and the others flow around it while you drag. Let go, and that's how it stays. Hold `Shift` to share a place, as tabs. Escape takes it back.
+- **Resize** two of them by dragging the gap between them, or all around the chat with the handle in its corner. The small button in a gap swaps the two. An island that gets too small says that it will be put away: that only happens when you let go.
+- **Put one away** with the − beside the handle. The others take its room. It waits in the bar at the edge, with a number when something there needs you. A click brings it back to where it was, or drag it out to where you want it.
+- **Undo** any of this with the arrow beside the handle, step by step.
+- **See all of them**: click a handle twice, or choose `Arrange the islands` in the command palette or the settings. There you add islands, or put them away, and choose, save and share whole layouts. A click on a card and the arrow keys move it, `Delete` puts it away, `1` to `9` choose a layout, and `Ctrl+Z` takes the last step back.
 
 It is the same in every worktree. The chat and the terminals go on while their island moves or is away. In a window that is too narrow for all columns, the ones furthest from the chat wait in the bar until there is room again. One that you ask for there takes the room of another. `Standard` is how it was at first.
 

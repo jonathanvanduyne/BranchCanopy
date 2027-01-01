@@ -20,31 +20,39 @@ const FAR = 5, // so many pixels, and it isn't a click anymore
   OPEN = 22;
 /** Makes `el` what an island is dragged by. `self` remembers where the button went down. `twice`: does a double click arrange all of them? */
 export function holds(self, id, el, twice = true) {
-  return el
-    .on_mouse_down("left", (e, cx) => {
-      cx.stop_propagation();
-      if (twice && e.click_count === 2 && Date.now() - (self.dragged ?? 0) > TWICE) {
-        self.held = null; // of the first of the two clicks
-        return openArranger();
-      }
-      self.held = { id, at: e.position };
-      cx.notify();
-    })
-    .when(self.held?.id === id, el =>
-      el.on_window_mouse_move((e, cx) => {
-        const from = self.held?.at;
-        if (!from) return;
-        const moved = Math.hypot(e.position.x - from.x, e.position.y - from.y) > FAR;
-        if (e.pressed_button === "left" && !moved) return;
-        self.held = null;
-        self.over = false; // the cards are over it from now on, so nobody says that the mouse has left
-        if (e.pressed_button === "left") {
-          self.dragged = Date.now();
-          startDrag(id, e.position);
+  return (
+    el
+      .on_mouse_down("left", (e, cx) => {
+        cx.stop_propagation();
+        if (twice && e.click_count === 2 && Date.now() - (self.dragged ?? 0) > TWICE) {
+          self.held = null; // of the first of the two clicks
+          return openArranger();
         }
+        self.held = { id, at: e.position };
         cx.notify();
-      }),
-    );
+      })
+      // Let go before the cards are there, nobody else would hear of it.
+      .when(Boolean(self.held) || Date.now() - (self.dragged ?? 0) < 1000, el =>
+        el.on_window_mouse_up("left", () => {
+          if (Date.now() - (self.dragged ?? 0) < 1000) kept.released.set(Date.now());
+        }),
+      )
+      .when(self.held?.id === id, el =>
+        el.on_window_mouse_move((e, cx) => {
+          const from = self.held?.at;
+          if (!from) return;
+          const moved = Math.hypot(e.position.x - from.x, e.position.y - from.y) > FAR;
+          if (e.pressed_button === "left" && !moved) return;
+          self.held = null;
+          self.over = false; // the cards are over it from now on, so nobody says that the mouse has left
+          if (e.pressed_button === "left") {
+            self.dragged = Date.now();
+            startDrag(id, e.position);
+          }
+          cx.notify();
+        }),
+      )
+  );
 }
 /** The handle itself, over whatever is at the top of the island `id`. The island has to be `relative`. */
 export function grip(self, id, t) {
@@ -115,8 +123,7 @@ export function grip(self, id, t) {
             .h_full()
             .items_center()
             .justify_center()
-            .cursor_grab()
-            .tooltip(`Drag to move ${ABOUT[id].name}\nClick twice to arrange all islands`),
+            .cursor_grab(),
         ).child(
           div()
             .w(over ? 28 : 36)
