@@ -132,11 +132,14 @@ test("everything that the branch's commits change is one list, without what the 
 });
 test("the last request alone: one click shows only what it changed, and another view shows everything again", async t => {
   const s = await open(t);
-  const undo = mode => real(process.env.PY ?? "python3", ["undo.py", mode, join(state.home, "canopy-data"), s.here]);
+  const path = s.git("rev-parse", "--show-toplevel"), // as git writes it, and so as status.py has it: with / on Windows too
+    [repo] = kept.local.get().repos,
+    undo = mode => real(process.env.PY ?? "python3", ["undo.py", mode, join(state.home, "canopy-data"), path]);
+  kept.local.set({ repos: [{ ...repo, worktrees: [{ ...repo.worktrees[0], path }] }] });
   assert.equal(s.source.request, null);
   await undo("begin");
   s.put("b.txt", "one\ntwo\n");
-  kept.asked.set({ [s.here]: 1 });
+  kept.asked.set({ [path]: 1 });
   await s.press("fetch");
   const look = async () => {
     s.source.due = 0;
