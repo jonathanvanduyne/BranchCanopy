@@ -153,6 +153,7 @@ function element(style = {}, inside = "") {
         if (given.some(v => v === undefined || Number.isNaN(v))) throw new Error(`${name} was given ${given}`);
         if (name === "id") own = given[0];
         if (name === "on_click") state.clicks.set(own, given[0]);
+        if (name === "tab_index") state.tabs?.push(own);
         if (/^on_window_mouse_(?:move|up)$/.test(name)) state.mouse?.push([name, given.at(-1)]);
         if (name === "on_action") state.actions?.set(...given);
         if (name === "tooltip") tip = given[0];

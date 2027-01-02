@@ -8,7 +8,7 @@ Say what can go wrong, how to reproduce it, and your system (macOS, Linux or Win
 
 ## Supported version
 
-Only the newest `main` gets fixes. To update: settings, `About`, `Update`. Or `git pull`, then install again.
+Only the newest `main` gets fixes. To update: settings, `Releases`, `Update`. Or `git pull`, then install again.
 
 ## Most useful to hear about
 

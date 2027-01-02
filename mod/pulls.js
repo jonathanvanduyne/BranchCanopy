@@ -72,6 +72,8 @@ export function stateOf(pr) {
   return pr.review ? reviewOf(pr) : ["Open", "info"];
 }
 
+/** The same as a sentence says it. */
+export const since = at => (ago(at) === "now" ? "just now" : `${ago(at)} ago`);
 export function ago(iso) {
   const m = Math.max(0, (Date.now() - new Date(iso).getTime()) / 60000);
   return m < 1 ? "now" : m < 60 ? `${Math.floor(m)}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
