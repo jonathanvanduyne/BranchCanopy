@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
 const { Setup } = await import("../mod/setup.js"),
-  { News, dayOf, gearDot, gearTip, named } = await import("../mod/about.js"),
+  { News, askNow, dayOf, gearDot, gearTip, named } = await import("../mod/about.js"),
   { Versions, change, leftFrom, readVersion } = await import("../mod/updates.js"),
   { theme } = await import("../mod/theme.js"),
   { kept } = await import("../mod/kept.js"),
@@ -109,11 +109,15 @@ test("a stop has a row less when nothing but the arrow would be in it, and its n
   const plain = about({ stops: [stop("Bare", { text: "One sentence." })], tries: [] }).html(),
     longer = about({ stops: [stop("Bare")], tries: [] }).html();
   assert.ok(longer.length > plain.length, "the arrow is only there when there is more to read");
+  const old = [stop("New"), stop("Bare", { text: "One sentence." })],
+    with_ = about({ stops: old, tries: [] }).html(),
+    without = about({ stops: [old[0], { ...old[1], can: false }], tries: [] }).html();
+  assert.ok(with_.length > without.length, "or when a click brings the way back");
 });
 test("Update is one click. Trying and going back ask once, and a second click on the same place only takes that back", async () => {
   for (const [buttons, to, more] of [
     [["about-update"], ["main", "a"], { newer: true, stops: STOPS }],
-    [["about-update"], ["moon", "c"], { newer: true, tip: "c", now: { sha: "b", at: AT, branch: "moon" } }],
+    [["about-update", "stop-sure-1"], ["moon", "m"], { newer: true, tip: "m", now: { sha: "b", at: AT, branch: "moon" } }],
     [["about-main"], ["main", "a"], { now: { sha: "b", at: AT, branch: "moon" } }],
     [["stop-go-1", "stop-go-1", "stop-go-1", "stop-sure-1"], ["moon", "m"], {}],
     [["stop-6", "stop-go-6", "stop-go-6", "stop-go-6", "stop-sure-6"], ["main", "A"], {}],
@@ -146,7 +150,6 @@ test("the way back shows on the one that you picked, and never to one that could
     ["stop-7", false],
     ["stop-3", false],
   ]) {
-    // prettier-ignore
     click(page, id);
     assert.deepEqual(ways(), has ? ["stop-go-1", id.replace("stop-", "stop-go-")] : ["stop-go-1"], id);
   }
@@ -162,7 +165,7 @@ test("the way back shows on the one that you picked, and never to one that could
 test("a button checks for new releases right now, and says when that was", async () => {
   const { page, did, html } = about({ looked: Date.now() / 1000 - 7200 });
   assert.match(html(), /Check for new releases[^]*Checked 2h ago/);
-  assert.ok(!html().includes("once a day<"), "no switch");
+  assert.ok(![...state.clicks.keys()].some(id => String(id).includes("look_for_updates")), "no switch");
   let done;
   state.exec = (_program, args) => (did.push(args.slice(args.findIndex(a => a.endsWith(".py")) + 1)), new Promise(ok => (done = ok)));
   const waits = [],
@@ -176,6 +179,29 @@ test("a button checks for new releases right now, and says when that was", async
     done({ code: 0, stdout: JSON.stringify(version({ looked: Date.now() / 1000, newer: true, stops: STOPS })), stderr: "" });
     await Promise.all(waits);
     assert.match(html(), /1 new thing since yours[^]*Check for new releases[^]*Checked just now/);
+  } finally {
+    cx.spawn = real;
+  }
+});
+
+test("the page's own look and yours: only the last one says how it went, and a failure shows beside the button", async () => {
+  const { page, html } = about(),
+    answers = [],
+    waits = [],
+    real = cx.spawn;
+  state.exec = () => new Promise((ok, no) => answers.push({ ok, no }));
+  cx.spawn = fn => waits.push(fn(cx));
+  try {
+    askNow(page, cx);
+    click(page, "releases-check");
+    await new Promise(r => setTimeout(r, 5));
+    answers[0].ok({ code: 1, stdout: "", stderr: "busy" });
+    await waits[0];
+    assert.match(html(), /Checking…/, "yours still runs");
+    assert.ok(!html().includes("busy"));
+    answers[1].ok({ code: 0, stdout: JSON.stringify(version({ error: "Couldn't reach GitHub" })), stderr: "" });
+    await waits[1];
+    assert.match(html(), /Check for new releases[^]*That didn't work/);
   } finally {
     cx.spawn = real;
   }
@@ -198,6 +224,7 @@ test("what is asked about is what you get, and the page says where it goes", asy
   const { page, did, html } = about();
   click(page, "stop-go-1");
   assert.match(html(), /Code from the branch moon, not merged yet, then runs on this computer/);
+  assert.ok(!html().includes("And it stays"), "what somebody wrote doesn't push the question away");
   kept.versionNotes.set({ stops: STOPS, tries: [{ ...TRIES[0], sha: "other" }] }); // somebody pushed in the meantime
   assert.ok(!html().includes("Put it in my window"));
   assert.match(html(), />moon</, "whose words these are");

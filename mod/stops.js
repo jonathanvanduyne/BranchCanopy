@@ -4,14 +4,13 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { button } from "./button.js";
 import { chip } from "./chip.js";
-import { LOGO, TINT, themeOf } from "./colors.js";
-import { ago, icon, moves, openUrl, press } from "./data.js";
-import { kept } from "./kept.js";
+import { TINT } from "./colors.js";
+import { icon, moves, openUrl, press, since } from "./data.js";
 import { reach } from "./keys.js";
-import { logo } from "./logo.js";
+import { logo, logoColors } from "./logo.js";
 import { legible } from "./palette.js";
 import { HEIGHT, ICON, ROUND, SPACE, TEXT } from "./sizes.js";
-import { change, free, leftFrom, trying, updating } from "./updates.js";
+import { change, free, leftFrom, newer, trying, updating } from "./updates.js";
 import { many } from "./words.js";
 
 const HOME = "https://github.com/jonathanvanduyne/BranchCanopy";
@@ -33,7 +32,7 @@ const stopsOf = v =>
     nth: all.length - i,
   }));
 /** The colors of the logo's awning. Every stop has one of them, counted from the first one, so that it keeps its own when new ones come. */
-export const stripes = () => LOGO[themeOf(kept.config.get()).light ? "light" : "dark"].stripes;
+export const stripes = () => logoColors().stripes;
 const inkOf = s => stripes()[(s.nth ?? 0) % stripes().length];
 /** The stop where your window is: the branch that you try out, or the newest thing that yours has. */
 export function hereOf(v) {
@@ -47,6 +46,8 @@ export function hereOf(v) {
         text: "It isn't on the line: it was merged since, or it comes from a folder of yours.",
         more: [],
         own: true,
+        branch,
+        sha: v.tip,
       }
     );
   return all.find(s => s.had) ?? null;
@@ -130,7 +131,7 @@ const pull = (s, i, t) =>
       { line: false },
     ),
     (_e, cx) => {
-      cx.stop_propagation?.();
+      cx.stop_propagation();
       openUrl(cx, `${HOME}/pull/${s.pr}`);
     },
   ).child(`#${s.pr}`);
@@ -144,8 +145,10 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
     short = first(s.text),
     more = s.more.length + (short === s.text ? 0 : 1),
     other = s.kind && s.kind !== "New", // most of them are
-    facts = other || s.branch || (s.more.length && !open),
+    facts = other || (s.branch && !s.own) || (s.more.length && (!open || sure)),
     // Going there: not while another one is on its way, and never to one that has no way back.
+    // There is a newer one of the branch that you try: other code than the one you said yes to, so you are asked again.
+    again = here && Boolean(s.branch) && newer(),
     goes = !here && s.can && !updating() && (state === "open" || (state === "past" && open)), // the way back only on the one that you picked
     pick = (on, really) => () => {
       dialog.picked = on ? s.id : null;
@@ -224,7 +227,7 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
                 ]
               : [],
         )
-        .children(more ? [icon(open ? "chevron-down" : "chevron-right", ICON.small, t.dim)] : []),
+        .children(more || (state === "past" && s.can) ? [icon(open ? "chevron-down" : "chevron-right", ICON.small, t.dim)] : []),
     )
     .children(
       s.text
@@ -233,7 +236,7 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
               .text_size(TEXT.body)
               .line_height("18px")
               .text_color(state === "past" ? t.dim : t.muted)
-              .child(open ? s.text : short),
+              .child(open && !sure ? s.text : short), // while you are asked, nothing that somebody wrote pushes the question away
           ]
         : [],
     )
@@ -248,13 +251,13 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
               .text_size(TEXT.small)
               .text_color(t.dim)
               .children(other ? [chip(s.kind, colorOf(s.kind, t), t)] : [])
-              .children(s.branch ? [div().min_w(0).truncate().child(s.branch)] : [])
-              .children(state === "open" && s.at ? [ago(s.at * 1000) === "now" ? "just now" : `${ago(s.at * 1000)} ago`] : [])
-              .children(s.more.length && !open ? [`+ ${many(s.more.length, "small thing")}`] : []),
+              .children(s.branch && !s.own ? [div().min_w(0).truncate().child(s.branch)] : [])
+              .children(state === "open" && s.at ? [since(s.at * 1000)] : [])
+              .children(s.more.length && (!open || sure) ? [`+ ${many(s.more.length, "small thing")}`] : []),
           ],
     )
     .children(
-      open && s.more.length
+      open && !sure && s.more.length
         ? [
             v_flex()
               .pt(SPACE.tight)
@@ -264,7 +267,7 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
         : [],
     )
     .children(
-      sure && goes
+      sure && (goes || again)
         ? [
             h_flex()
               .mt(SPACE.close)

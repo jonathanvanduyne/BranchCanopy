@@ -29,6 +29,7 @@ KINDS = ("New", "Better", "Fixed")
 ORIGIN, NAME = "refs/remotes/origin/", r"[\w./+@#-]{1,200}"
 LARGEST, LONGEST, MOST = 200_000, 600, 40  # a branch may have anything in its notes: letters of all of them, letters of one, and things at one stop
 OWN = 50_000_000  # main's own may grow
+BLANK = "\u115f\u1160\u2800\u3164\uffa0"  # letters that show as nothing
 
 
 def at(*parts):
@@ -80,7 +81,7 @@ def notes(text):
         elif line.startswith("- ") and days and kind in KINDS:
             bold = re.match(r"\*\*(.+?)\*\*,?\s*(.*)", line[2:].strip())
             title, more = (bold[1].strip(), bold[2].strip()) if bold else (line[2:].strip(), "")
-            if not plain(title).strip():
+            if not re.search(r"\w", plain(title)):
                 continue
             days[-1]["items"].append({"kind": kind, "title": plain(title), "text": plain(more[:1].upper() + more[1:]), "named": bool(bold)})
         elif line.startswith("  ") and line.strip() and days and days[-1]["items"]:
@@ -92,7 +93,8 @@ def notes(text):
 
 def plain(text):
     """Only words: without the marks, and without letters that nobody sees, which can turn a line around."""
-    seen = "".join(c for c in text if c == "\u200d" or unicodedata.category(c) not in ("Cc", "Cf", "Zl", "Zp"))
+    seen = "".join(c for c in text if c == "\u200d" or (unicodedata.category(c) not in ("Cc", "Cf", "Zl", "Zp") and c not in BLANK))
+    seen = re.sub(r"([\u0300-\u036f\u0483-\u0489\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff]{2})[\u0300-\u036f\u0483-\u0489\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff]+", r"\1", seen)  # piles of accents reach over the lines above
     return re.sub(r"\[([^\[\]]*)\]\([^()]*\)", r"\1", seen).replace("`", "").replace("**", "")[:LONGEST]
 
 
@@ -172,7 +174,7 @@ def tries(known):
     merged = {int(n) for n in re.findall(r"\(#(\d+)\)$", git("log", "--first-parent", "-n", "1000", "--format=%s", ORIGIN + MAIN), re.M)}
     for line in git("for-each-ref", "--sort=-committerdate", "--count=60", f"--no-merged={ORIGIN}{MAIN}", "--format=%(refname:lstrip=3)%09%(objectname)%09%(committerdate:unix)%09", ORIGIN).split("\n"):
         name, sha, when, *_ = [*line.split("\t"), "", "", ""]
-        if name not in (MAIN, "HEAD") and re.fullmatch(NAME, name) and numbers.get(sha) not in merged:
+        if name not in (MAIN, "HEAD") and re.fullmatch(NAME, name, re.A) and numbers.get(sha) not in merged:
             rows.append((name, sha, min(int(when), int(time.time())) if when.isdigit() else None))
     texts, out = files([f"{sha}:{file}" for _, sha, _ in rows for file in ("CHANGELOG.md", "mod/update.py")]), []
     for name, sha, when in rows:
@@ -216,12 +218,17 @@ def going():
 def state(ask=None):
     looked, error = load(at("looked.json"), {}), None
     if ask == "ask" or (ask == "quiet" and time.time() - looked.get("at", 0) > DAILY and time.time() - looked.get("tried", 0) > AGAIN):
+        began = time.time()
+        held = system.hold(at("asking"), 60)  # two at once would be in each other's way
         try:
-            fetch()
+            if load(at("looked.json"), {}).get("at", 0) < began:  # or somebody else found out while this one waited
+                fetch()
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
             error = "Couldn't reach GitHub" if "resolve" in str(e) or isinstance(e, subprocess.TimeoutExpired) else f"Couldn't ask GitHub: {e}"
         looked = {"at": looked.get("at", 0) if error else time.time(), "tried": time.time(), "error": error}
         save(at("looked.json"), looked)
+        if held is not None:
+            os.close(held)
     now, there = load(at("now", "version.json"), {}), read("now", "CHANGELOG.md")
     main = commit(MAIN) if os.path.isdir(at("code", ".git")) else None
     tip = commit(now.get("branch") or MAIN) if main else None  # while you try out a branch, that one may get newer too
@@ -310,7 +317,7 @@ def run(to, sha=None):
 
 
 def start(to, sha=None):
-    if to.startswith("-") or not re.fullmatch(NAME, to) or ".." in to:
+    if to.startswith("-") or not re.fullmatch(NAME, to, re.A) or ".." in to:
         raise RuntimeError("That isn't a branch")
     if sha and not re.fullmatch(r"[0-9a-f]{40,64}", sha):
         raise RuntimeError("That isn't a commit")

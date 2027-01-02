@@ -6,7 +6,7 @@ import { closeOverlay, props } from "herdr";
 import { button } from "./button.js";
 import { chip, dot } from "./chip.js";
 import { TINT } from "./colors.js";
-import { ago, prefers } from "./data.js";
+import { prefers, since } from "./data.js";
 import { backdrop, sheet } from "./dialog.js";
 import { holdKeys } from "./keys.js";
 import { logo } from "./logo.js";
@@ -31,15 +31,17 @@ export function dayOf(at, now = new Date()) {
 export function askNow(dialog, cx, how = "quiet") {
   dialog.openedAt = Date.now();
   dialog.asking = how;
+  const mine = (dialog.askedAs = (dialog.askedAs ?? 0) + 1), // only the last one that asked says how it went
+    last = () => mine === dialog.askedAs;
   cx.notify();
   cx.spawn(async cx => {
     try {
       await readVersion(how);
-      dialog.aboutError = null;
+      if (last()) dialog.aboutError = null;
     } catch (e) {
-      dialog.aboutError = String(e.message ?? e);
+      if (last()) dialog.aboutError = String(e.message ?? e);
     } finally {
-      dialog.asking = false;
+      if (last()) dialog.asking = false;
       cx.notify();
     }
   });
@@ -125,7 +127,13 @@ function hero(dialog, v, t) {
   const color = on && !runs ? t.warning : t.accent,
     marked = on || runs || fresh,
     // The page is higher than the others: its button comes to where the mouse just clicked on "Releases", and a second click there means nothing.
-    go = to => () => Date.now() - (dialog.openedAt ?? 0) > TWICE && change(to, to === "main" ? v.main : v.tip, hereOf(v)?.id);
+    go = to => () => {
+      if (Date.now() - (dialog.openedAt ?? 0) <= TWICE) return;
+      if (to === "main") return change(to, v.main, hereOf(v)?.id);
+      const here = hereOf(v); // what was added to a branch since is code that nobody asked you about
+      dialog.picked = here?.id;
+      dialog.sure = here?.sha;
+    };
   return h_flex()
     .relative()
     .flex_none()
@@ -170,8 +178,9 @@ export function aboutTab(dialog, t, cx) {
 }
 /** Beside the page's last button: looks right now, and says when that was done last. */
 export const aboutFoot = (dialog, t) => {
-  const { looked } = versionNow() ?? {},
-    when = looked ? ago(looked * 1000) : null,
+  const { looked, error } = versionNow() ?? {},
+    fails = Boolean(error || dialog.aboutError), // what it was is at the top of the page, which may be out of sight
+    when = fails ? "That didn't work" : looked ? `Checked ${since(looked * 1000)}` : null,
     checks = dialog.asking === "ask"; // the page looks by itself when it opens: nobody waits for that
   return h_flex()
     .gap(SPACE.roomy)
@@ -181,7 +190,7 @@ export const aboutFoot = (dialog, t) => {
         on: !checks && !updating(),
         busy: checks,
         mark: "mods/canopy/refresh.svg",
-        tip: `Asks GitHub now.${prefers("look_for_updates") ? " BranchCanopy also does that by itself once a day, and a dot on the gear says when there is something new" : ""}`,
+        tip: `Asks GitHub now.${prefers("look_for_updates") ? " BranchCanopy also does that by itself once a day, and a dot on the gear says when there is something new (look_for_updates in canopy.json)" : ""}`,
       }),
     )
     .children(
@@ -189,8 +198,8 @@ export const aboutFoot = (dialog, t) => {
         ? [
             div()
               .text_size(TEXT.small)
-              .text_color(t.dim)
-              .child(`Checked ${when === "now" ? "just now" : `${when} ago`}`),
+              .text_color(fails ? legible(t.warning, t) : t.dim)
+              .child(when),
           ]
         : [],
     );

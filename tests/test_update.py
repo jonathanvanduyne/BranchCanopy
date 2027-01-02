@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -44,10 +45,14 @@ class Notes(unittest.TestCase):
 
     def test_whatever_is_in_them_they_are_read_at_once(self):
         began = time.time()
-        odd = update.notes("## 1 January\n### New\n- " + "[" * 100_000 + "\n- \u200b\n- **A\u2028b.** C\x1bd\n" + "  more\n" * 1000)
+        odd = update.notes("## 1 January\n### New\n- a" + "[" * 100_000 + "\n- \u200b\n- **A\u2028b.** C\x1bd\n" + "  more\n" * 1000)
         self.assertLess(time.time() - began, 1)
-        self.assertEqual([(i["title"][:3], len(i["title"]) <= update.LONGEST, len(i["text"]) <= update.LONGEST) for i in odd[0]["items"]], [("[[[", True, True), ("Ab.", True, True)])
+        self.assertEqual([(i["title"][:3], len(i["title"]) <= update.LONGEST, len(i["text"]) <= update.LONGEST) for i in odd[0]["items"]], [("a[[", True, True), ("Ab.", True, True)])
         self.assertEqual(update.plain("[a]" * 800), update.plain(("[a]" * 800)[:update.LONGEST]))
+
+    def test_a_name_that_shows_as_nothing_or_reaches_over_others_is_none(self):
+        odd = update.notes("## 1 January\n### New\n- \u3164\u2800\n- **.** x\n- Mo" + "\u0301" * 50 + "on, caf\u0065\u0301\n")
+        self.assertEqual([i["title"] for i in odd[0]["items"]], ["Mo\u0301\u0301on, cafe\u0301"])
 
     def test_the_real_ones_can_all_be_read(self):
         text = (HERE / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -269,6 +274,27 @@ class Updating(unittest.TestCase):
         self.git("commit", "-q", "--amend", "-m", "Written anew")
         update.run("main", "0" * 40)
         self.assertIn("anew", update.state()["going"]["error"])
+
+    def test_two_that_ask_at_once_ask_one_after_the_other(self):
+        update.state("ask")
+        busy, most, calls, real = [0], [0], [0], update.fetch
+
+        def slow():
+            busy[0] += 1
+            calls[0] += 1
+            most[0] = max(most[0], busy[0])
+            time.sleep(0.4)
+            real()
+            busy[0] -= 1
+        with mock.patch.object(update, "fetch", slow):
+            both = [threading.Thread(target=update.state, args=("ask",)) for _ in range(3)]
+            for one in both:
+                one.start()
+            for one in both:
+                one.join()
+        self.assertEqual(most[0], 1)
+        self.assertLess(calls[0], 3, "who waited has the answer that came meanwhile")
+        self.assertIsNone(update.load(update.at("looked.json"), {})["error"])
 
     def test_offline_once_is_not_offline_for_a_day(self):
         update.state("ask")
