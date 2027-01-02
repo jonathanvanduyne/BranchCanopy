@@ -14,7 +14,7 @@ import { looking, wrong } from "./notice.js";
 import { legible } from "./palette.js";
 import { ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
-import { COLORS, hereOf, stripes, timeline } from "./stops.js";
+import { COLORS, dayName, hereOf, stripes, timeline } from "./stops.js";
 import { change, free, newer, notesNow, readVersion, trying, updating, versionNow } from "./updates.js";
 import { many } from "./words.js";
 
@@ -22,10 +22,10 @@ const AWNING = 8,
   STRIPES = 24;
 const TWICE = 500; // so long after a click, another one is no double click
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]; // prettier-ignore
-/** "28 December", and the year if it is another one. `at`: seconds. */
+/** "today", "yesterday" or "28 December", as the timeline says it. `at`: seconds. */
 export function dayOf(at, now = new Date()) {
   const d = new Date(at * 1000);
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}${d.getFullYear() === now.getFullYear() ? "" : ` ${d.getFullYear()}`}`;
+  return dayName(`${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`, now).replace(/^[TY]/, c => c.toLowerCase());
 }
 /** Asks for what is new, when you open the page. */
 export function askNow(dialog, cx, how = "quiet") {

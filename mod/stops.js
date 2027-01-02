@@ -115,6 +115,26 @@ const small = (i, t) =>
     .child(div().flex_1().min_w(0).text_size(TEXT.body).line_height("18px").text_color(t.muted).child([i.title, i.text].filter(Boolean).join(" ")));
 const first = text => text.split(/(?<=[.!?])\s+/)[0];
 
+/** Its pull request, which opens on GitHub. */
+const pull = (s, i, t) =>
+  press(
+    reach(
+      div()
+        .id(`stop-pr-${i}`)
+        .flex_none()
+        .text_size(TEXT.small)
+        .text_color(t.dim)
+        .hover(el => el.underline().text_color(t.foreground))
+        .tooltip("Open the pull request on GitHub"),
+      t,
+      { line: false },
+    ),
+    (_e, cx) => {
+      cx.stop_propagation?.();
+      openUrl(cx, `${HOME}/pull/${s.pr}`);
+    },
+  ).child(`#${s.pr}`);
+
 /** One stop. `state`: "open" isn't merged, "ahead" is newer than yours, "here" is yours, "past" is older. */
 function stop(dialog, s, i, { state, above, below, glide }, v, t) {
   const open = dialog.picked === s.id,
@@ -124,7 +144,7 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
     short = first(s.text),
     more = s.more.length + (short === s.text ? 0 : 1),
     other = s.kind && s.kind !== "New", // most of them are
-    facts = other || s.pr || more || (state === "open" && s.at),
+    facts = other || s.branch || (s.more.length && !open),
     // Going there: not while another one is on its way, and never to one that has no way back.
     goes = !here && s.can && !updating() && (state === "open" || (state === "past" && open)), // the way back only on the one that you picked
     pick = (on, really) => () => {
@@ -149,31 +169,25 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
   )
     .child(
       h_flex()
-        .gap(SPACE.roomy)
-        .items_start()
+        .min_h(HEIGHT.small)
+        .gap(SPACE.normal)
+        .items_center()
         .child(
-          v_flex()
+          h_flex()
             .flex_1()
             .min_w(0)
-            .gap(SPACE.hair)
+            .gap(SPACE.normal)
+            .items_center()
             .child(
               div()
+                .min_w(0)
+                .flex_shrink_1()
                 .text_size(TEXT.title)
                 .font_semibold()
                 .text_color(state === "past" ? t.muted : t.foreground)
                 .child(s.title),
             )
-            .children(
-              s.text
-                ? [
-                    div()
-                      .text_size(TEXT.body)
-                      .line_height("18px")
-                      .text_color(state === "past" ? t.dim : t.muted)
-                      .child(open ? s.text : short),
-                  ]
-                : [],
-            ),
+            .children(s.pr ? [pull(s, i, t)] : []),
         )
         .children(
           here
@@ -189,13 +203,39 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
               ]
             : goes
               ? [
-                  button(`stop-go-${i}`, sure ? "Not now" : state === "open" ? "Try it" : "Go back here", "quiet", t, pick(!sure || state === "past", !sure), {
-                    size: "compact",
-                    ...free(),
-                  }),
+                  // No higher than the row, or the title would jump when you open it.
+                  h_flex()
+                    .flex_none()
+                    .h(HEIGHT.small)
+                    .items_center()
+                    .child(
+                      button(
+                        `stop-go-${i}`,
+                        sure ? "Not now" : state === "open" ? "Try it" : "Go back here",
+                        "quiet",
+                        t,
+                        pick(!sure || state === "past", !sure),
+                        {
+                          size: "compact",
+                          ...free(),
+                        },
+                      ),
+                    ),
                 ]
               : [],
-        ),
+        )
+        .children(more ? [icon(open ? "chevron-down" : "chevron-right", ICON.small, t.dim)] : []),
+    )
+    .children(
+      s.text
+        ? [
+            div()
+              .text_size(TEXT.body)
+              .line_height("18px")
+              .text_color(state === "past" ? t.dim : t.muted)
+              .child(open ? s.text : short),
+          ]
+        : [],
     )
     .children(
       !facts
@@ -208,36 +248,9 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
               .text_size(TEXT.small)
               .text_color(t.dim)
               .children(other ? [chip(s.kind, colorOf(s.kind, t), t)] : [])
-              .children(
-                s.pr
-                  ? [
-                      press(
-                        reach(
-                          div()
-                            .id(`stop-pr-${i}`)
-                            .hover(el => el.underline().text_color(t.foreground))
-                            .tooltip("Open the pull request on GitHub"),
-                          t,
-                          { line: false },
-                        ),
-                        (_e, cx) => openUrl(cx, `${HOME}/pull/${s.pr}`),
-                      ).child(`#${s.pr}`),
-                    ]
-                  : [],
-              )
               .children(s.branch ? [div().min_w(0).truncate().child(s.branch)] : [])
               .children(state === "open" && s.at ? [ago(s.at * 1000) === "now" ? "just now" : `${ago(s.at * 1000)} ago`] : [])
-              .children(
-                more
-                  ? [
-                      h_flex()
-                        .gap(SPACE.tight)
-                        .items_center()
-                        .child(open ? "Less" : s.more.length ? `+ ${many(s.more.length, "small thing")}` : "More")
-                        .child(icon(open ? "chevron-down" : "chevron-right", ICON.mini, t.dim)),
-                    ]
-                  : [],
-              ),
+              .children(s.more.length && !open ? [`+ ${many(s.more.length, "small thing")}`] : []),
           ],
     )
     .children(
@@ -353,8 +366,12 @@ const planted = (line, t) =>
         .child(icon("mods/canopy/sprout.svg", ICON.large, t.positive)),
     )
     .child(div().px(SPACE.wide).text_size(TEXT.small).text_color(t.dim).child("This is where it was planted"));
-/** "31 December", and the year only if it is another one. */
-const dayName = (day, now = new Date()) => day.replace(new RegExp(` ${now.getFullYear()}$`), "");
+/** "Today", "Yesterday" or "28 December", with the year only if it is long ago. `day`: as the release notes write it. */
+export function dayName(day, now = new Date()) {
+  const at = new Date(`${day} 12:00`),
+    ago = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12) - at) / 86400000);
+  return ago === 0 ? "Today" : ago === 1 ? "Yesterday" : Math.abs(ago) < 300 ? day.replace(/ \d{4}$/, "") : day;
+}
 
 /** The whole line, the newest at the top. */
 export function timeline(dialog, v, t, cx) {

@@ -8,7 +8,7 @@ const { Setup } = await import("../mod/setup.js"),
   { Versions, change, leftFrom, readVersion } = await import("../mod/updates.js"),
   { theme } = await import("../mod/theme.js"),
   { kept } = await import("../mod/kept.js"),
-  { hereOf } = await import("../mod/stops.js");
+  { dayName, hereOf } = await import("../mod/stops.js");
 
 const AT = Date.UTC(2026, 11, 28, 12) / 1000,
   NEW = [
@@ -102,6 +102,14 @@ test("a stop opens and closes, and only one is open", () => {
   assert.ok(!html().includes("And it stays."));
 });
 
+test("a stop has a row less when nothing but the arrow would be in it, and its number is beside its name", () => {
+  const html = about().html();
+  assert.match(html, /Comet<[^]*?#12</);
+  assert.doesNotMatch(html, />(More|Less)</);
+  const plain = about({ stops: [stop("Bare", { text: "One sentence." })], tries: [] }).html(),
+    longer = about({ stops: [stop("Bare")], tries: [] }).html();
+  assert.ok(longer.length > plain.length, "the arrow is only there when there is more to read");
+});
 test("Update is one click. Trying and going back ask once, and a second click on the same place only takes that back", async () => {
   for (const [buttons, to, more] of [
     [["about-update"], ["main", "a"], { newer: true, stops: STOPS }],
@@ -295,8 +303,16 @@ test("an update that failed says why, for a while", () => {
 
 test("a version in words", () => {
   const now = new Date("2026-12-31T12:00:00Z");
-  assert.deepEqual([dayOf(AT, now), dayOf(AT, new Date("2027-03-01T12:00:00Z"))], ["28 December", "28 December 2026"]);
+  assert.deepEqual([dayOf(AT, now), dayOf(AT, new Date("2027-12-01T12:00:00Z"))], ["28 December", "28 December 2026"]);
   assert.equal(named({}), "without a date");
+  const days = (day, at) => dayName(day, new Date(at));
+  assert.deepEqual(
+    [days("1 January 2027", "2027-01-01T00:10:00"), days("31 December 2026", "2027-01-01T23:50:00"), days("29 December 2026", "2027-01-01T12:00:00")],
+    ["Today", "Yesterday", "29 December"],
+  );
+  assert.equal(days("2 May 2020", "2027-01-01T12:00:00"), "2 May 2020");
+  assert.equal(days("some day", "2027-01-01T12:00:00"), "some day", "a heading that is no date stays as it is");
+  assert.equal(dayOf(AT, new Date(AT * 1000 + 3600)), "today");
   assert.match(named({ sha: "a", at: AT, branch: "mine", changed: true }), /^mine, from 28 December.*, with changes of your own$/);
 });
 
