@@ -42,8 +42,10 @@ export const ask = (w, all = false, auto = false) => kept.testAsk.set({ path: w.
 export const askHere = w => {
   // canopy.json may name the folder in another way, like ~/code: what the island asked testing.py is right then.
   const now = kept.checked.get()?.found?.[w.path]?.now ?? kept.config.get()?.tests?.[w.repo];
-  if (now?.length && !waitsForYou(w)) ask(w);
+  if (now?.length && !waitsForYou(w)) ask(w, againAll(w));
 };
+/** What there is to check it with. In somebody else's work the commands come from your own checkout of the project: what their branch says is not for you to run. */
+export const suggest = w => testTool("suggest", waitsForYou(w) ? w.repo : w.path);
 /** Has the next look to be at everything? What a look at all of it found can only be fixed for another one. */
 export const againAll = w => Boolean(testsOf(w)?.all && testsOf(w).state !== "passed");
 /** Checks a worktree once by itself, when its chat is done with what it was asked to fix. Or not anymore. */
@@ -76,14 +78,14 @@ export class Tests {
   look(cx) {
     cx.spawn(async cx => {
       try {
-        const { now, options } = await testTool("suggest", props().path);
+        const { now, options } = await suggest(worktrees().find(w => w.path === props().path) ?? { path: props().path });
         this.now = now;
         this.options = options;
         const w = props().go && worktrees().find(w => w.path === props().path);
         if (now.length && w && !testsOf(w)) ask(w);
         this.rows = (now.length ? now : options.length ? options : [{ folder: "", command: "" }]).map(s => this.row(s));
       } catch (e) {
-        this.options = [];
+        this.lost = true; // nothing can be saved then: it would take away what was saved before
         this.error = String(e.message ?? e);
       }
       cx.notify();
@@ -348,7 +350,7 @@ export class Tests {
     const r = testsOf(w),
       [words, tone] = testState(r, w.stamp),
       closed = !spaceOf(w),
-      only = this.show === "output",
+      only = this.show === "output" || this.lost,
       form = !only && this.options !== null && (!this.now.length || this.editing) && !r?.running,
       loading = !only && this.options === null,
       done = r && !r.running;
@@ -470,7 +472,7 @@ export class Tests {
                   el.child(
                     main("tests-run", none ? "Check everything" : r ? "Check again" : "Check now", () => {
                       this.output = null;
-                      ask(w, none);
+                      ask(w, none || againAll(w));
                     }),
                   ),
                 )

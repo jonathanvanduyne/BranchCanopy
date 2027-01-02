@@ -339,6 +339,22 @@ test("when it can't be told what there is to run, nothing that was saved is lost
   await o.settle();
   assert.ok(!o.called.some(c => c[0] === "testing.py set"));
 });
+test("the dialog saves nothing either when it can't tell what there is", async () => {
+  const { Tests } = await import("../mod/tests.js");
+  for (const [error, mine] of [
+    [new Error("git is busy"), true],
+    [null, false],
+  ]) {
+    const o = await island({ now: SUITES, mine, said: error ? { "testing.py suggest": error } : {} });
+    state.props = { part: "tests", path: "/w/a", overlay: "1", show: "commands" };
+    o.called.length = 0;
+    const dialog = new Tests();
+    dialog.init(null, o.clock);
+    await o.settle();
+    assert.equal(dialog.render(o.clock).ids().includes("tests-save"), !error);
+    assert.equal(o.called[0].at(-1), mine ? "/w/a" : "/a", "and for somebody else's work it asks your own checkout");
+  }
+});
 test("what went wrong in one worktree isn't told in another", async () => {
   const o = await island({ r: DONE, said: { "testing.py suggest": new Error("git is busy") } }),
     local = kept.local.get();

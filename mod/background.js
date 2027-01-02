@@ -267,7 +267,8 @@ export class Background {
       this.testAsked = asked.at;
       if (!this.testing.has(asked.path)) {
         this.testing.add(asked.path);
-        const { failures = [], fixed = [], state, stamp } = testsOf(asked) ?? {},
+        const last = testsOf(asked),
+          { failures = [], fixed = [], state, stamp } = last ?? {},
           before = [...failures, ...(state === "passed" ? [] : fixed.map(f => ({ ...f, was: "fixed" })))];
         // Nothing of the last result counts from now on: what was broken is looked at again.
         put(asked.path, { path: asked.path, running: true, auto: asked.auto, all: asked.all, state, stamp, before, failures: [], ran: [] });
@@ -279,6 +280,7 @@ export class Background {
             if ((r.state === "failed" || r.state === "passed") && !shownInChecks(asked))
               notify({ title: testState(r)[0], body: branch, level: r.state === "failed" ? "warning" : "success", timeout: 9000 });
           } catch (e) {
+            put(asked.path, last ?? { failures: [], ran: [], alone: [], state: "stopped" });
             await this.testsAre(asked.path);
             put(asked.path, {
               ...(testsOf(asked)?.state ? testsOf(asked) : { failures: [], ran: [], alone: [], state: "stopped" }),

@@ -40,7 +40,7 @@ import { legible } from "./palette.js";
 import { tile } from "./row.js";
 import { HEIGHT, ICON, ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { askStop, stackState, stackTab, startStack, stopOf } from "./stack.js";
-import { againAll, ask, askAfter, testTool } from "./tests.js";
+import { againAll, ask, askAfter, suggest, testTool } from "./tests.js";
 import { theme } from "./theme.js";
 import { askAgent } from "./work.js";
 
@@ -73,8 +73,6 @@ export class Checks {
     return at && !isHome(at) ? at : null;
   }
 
-  /** What there is to check it with. In somebody else's work the commands come from your own checkout of the project: what their branch says is not for you to run. */
-  suggest = w => testTool("suggest", waitsForYou(w) ? w.repo : w.path);
   /** Finds that out, now and then again, and reads why the code host's checks failed. Nothing of the project runs for that. */
   look(w, cx) {
     const { r, pr } = known(w),
@@ -85,7 +83,7 @@ export class Checks {
       this.looking = true;
       cx.spawn(async cx => {
         try {
-          this.found.set(w.path, { key, at: Date.now(), ...(await this.suggest(w)) });
+          this.found.set(w.path, { key, at: Date.now(), ...(await suggest(w)) });
           if (this.trouble.get(w.path)?.of === "look") this.trouble.delete(w.path);
         } catch (e) {
           this.fail(w, e, "look");
@@ -159,7 +157,7 @@ export class Checks {
     this.busy = true;
     cx.spawn(async cx => {
       try {
-        const { now } = await this.suggest(w), // they may have been saved somewhere else in the meantime
+        const { now } = await suggest(w), // they may have been saved somewhere else in the meantime
           list = [...(now.length ? now : have.options), ...more];
         if (list.length > now.length) await testTool("set", w.path, JSON.stringify(list.map(({ folder, command }) => ({ folder, command }))));
         await readSettings();

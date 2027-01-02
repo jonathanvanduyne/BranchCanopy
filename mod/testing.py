@@ -11,7 +11,8 @@ canopy.json has under "tests", per repository, a list of suites (see suites.py).
 
 What a run came to: {state, at, seconds, stamp, print, all, old, passed, failed, failures, fixed, elsewhere, alone, untested, ran}. `failures`: [{kind, name, message, rule, file, line, by}], `by`: the suite that found it.
 `fixed`: those of the run before that are gone, as long as not everything passed in between. `elsewhere`: problems in files that the branch didn't change, and that were there when it was first checked, `others`: some of
-them. `known`: {suite: what makes each of those the same}, so that one that comes later counts as a problem of this branch. `more`: how many problems there are beyond those in `failures`.
+them. `known`: {suite: {files, had}}: what it was about at its first look, and what makes each problem of then the same one, so that one that comes later counts as a problem of this branch.
+`seen`: {suite: the files it was about last, or "*" for all}. `more`: how many problems there are beyond those in `failures`.
 While it runs there are also `running`, `now` ({kind, at, about}: what runs since when, and how many seconds it took last time) and `before` (what was broken until then; `was`: "fixed" for what is fixed by now).
 """
 import hashlib
@@ -31,8 +32,9 @@ from stack import key_of, name_of, ports, repo_of, values
 from status import count_changes, default_of
 
 LONGEST = 45 * 60  # seconds
-KEEP = 20 << 20  # bytes of output that are read
+KEEP = 5 << 20  # bytes of output that are read
 MOST = 50  # problems that are kept
+OLD = 5000  # problems that were there before: with more, nobody can tell which ones are new
 
 
 def inner(folder):
@@ -196,7 +198,7 @@ def launch(command, cwd, env, log, stop):
 
 def run(cfg, state_dir, path, all_=None):
     from reports import counts, hint, plain, read
-    from suites import KINDS, endings, fill, kind_of, plan
+    from suites import KINDS, SLOT, endings, fill, kind_of, plan
     repo = repo_of(cfg, path)
     suites = [{**s, "kind": kind_of(s["command"]), "by": short(s["folder"], s["command"])} for s in commands(cfg, repo["path"])]
     suites.sort(key=lambda s: KINDS.index(s["kind"]))
@@ -211,7 +213,7 @@ def run(cfg, state_dir, path, all_=None):
     began, base, prose = time.time(), base_of(path), any(s["kind"] == "own" for s in suites)
     before = changed(path, base)
     out = {"path": path, "at": int(began * 1000), "all": bool(all_), "stamp": stamp_of(path), "base": base, "prose": prose, "print": fingerprint(path, base, before, prose),
-           "failures": [], "passed": None, "failed": None, "alone": [], "ran": [], "elsewhere": 0, "others": [], "untested": [], "more": 0, "state": "none"}
+           "failures": [], "passed": None, "failed": None, "alone": [], "ran": [], "elsewhere": 0, "others": [], "seen": {}, "untested": [], "more": 0, "state": "none"}
     last = load(result, None) or {}
     known = last.get("known") or {} if last.get("base") == base else {}
     took = {(r["folder"], r["kind"]): r["seconds"] for r in last.get("ran") or [] if r.get("seconds") and r.get("kind")}
@@ -222,10 +224,24 @@ def run(cfg, state_dir, path, all_=None):
     env = {**os.environ, "CI": "true", "NO_COLOR": "1", "FORCE_COLOR": "0", **values(path, repo["path"], ports(state_dir, [w["path"] for w in repo["worktrees"]])[path])}
     codes, through = [], set()  # the suites that ran to their end, and whose output could be read
 
+    still, spots = set(), {}
+    # What counted as this branch's stays so, also when main was merged and the first look is another one.
+    ours = {same(f) for f in last.get("failures") or [] if f.get("by") and not f.get("all")}
+
+    def spot(folder, at):
+        if (folder, at) not in spots:
+            spots[folder, at] = place(path, folder, at, everything)
+        return spots[folder, at]
+
+    def looked(f):
+        """Did what had found it look there again? It did when it was about all files, about this one, or about all those of the last time and maybe more."""
+        if not f.get("by"):  # from a version that didn't say
+            return f["kind"] in {s["kind"] for s in suites if s["by"] in through}
+        now, then = out["seen"].get(f["by"]), (last.get("seen") or {}).get(f["by"])
+        return f["by"] in through and (now == "*" or f.get("file") in now or (isinstance(then, list) and set(then) <= set(now)))
+
     def so_far():
-        """What was broken before: a problem only counts as fixed when what had found it looked there again, and didn't say it anymore."""
-        still, kinds = {same(f) for f in out["failures"]}, {s["kind"] for s in suites if s["by"] in through}
-        looked = lambda f: (f["by"] in through if f.get("by") else f["kind"] in kinds) and (all_ or not last.get("all") or f.get("file") in mine)
+        """What was broken before. What isn't anymore is fixed, if somebody looked."""
         return [{**f, "was": "fixed"} if f.get("was") == "fixed" or looked(f) else f for f in was if same(f) not in still]
 
     def told():
@@ -263,18 +279,32 @@ def run(cfg, state_dir, path, all_=None):
                         out[key] = (out[key] or 0) + got[key]
                 if len(got["failures"]) == MOST:  # it reads no more than these
                     out["more"] += max(0, (got["failed"] or 0) - MOST)
-            found = [{"kind": kind, "by": suite["by"], "name": f["name"], "message": f["message"], "rule": f.get("rule"), **place(path, suite["folder"], f["at"], everything)} for f in got["failures"]]
+            found = [{"kind": kind, "by": suite["by"], "name": f["name"], "message": f["message"], "rule": f.get("rule"), **spot(suite["folder"], f["at"]), **({"all": True} if all_ else {})} for f in got["failures"]]
+            # Without any file for them, its places for files say something for all of them, like `.`
+            about = [system.tidy(os.path.join(suite["folder"], f)) for f in what["files"] + what["changed"]] if SLOT.search(suite["command"]) else []
+            about = sorted(about) or "*"
             # A type check looks at all files. What is wrong in those that the branch didn't touch was often there before: it counts apart. But what comes up there after the
             # first look is new, like the callers of something that you changed.
-            other = [f for f in found if not all_ and kind in ("types", "lint") and f.get("file") and f["file"] not in mine]
-            if suite["by"] in known:
-                other = [f for f in other if short(*same(f)) in known[suite["by"]]]
+            first, apart = known.get(suite["by"]), not all_ and kind in ("types", "lint")
+            had = set(first["had"]) if first and first["files"] == about and first["had"] is not None else None
+
+            def elsewhere(f):
+                if not apart or not f.get("file") or f["file"] in mine:
+                    return False
+                return short(*same(f)) in had if had is not None else same(f) not in ours
             if isinstance(code, int) and (code == 0 or found):
                 through.add(suite["by"])
-                if not all_ and suite["by"] not in known:
-                    known[suite["by"]] = [short(*same(f)) for f in other]
+                out["seen"][suite["by"]] = about
+                if apart and had is None:
+                    all_had = {short(*same(f)) for f in found if not (f.get("file") not in mine and same(f) in ours)} | set((first or {}).get("had") or [])
+                    known[suite["by"]] = {"files": about, "had": sorted(all_had) if len(all_had) <= OLD else None}
+            still |= {same(f) for f in found}
             there_ = {(*same(f), f.get("line")) for f in out["failures"] + out["others"]}  # two suites may look at the same files
-            other, found = ([f for f in some if (*same(f), f.get("line")) not in there_] for some in (other, [f for f in found if f not in other]))
+            other, here = [], []
+            for f in found:
+                if (*same(f), f.get("line")) not in there_:
+                    (other if elsewhere(f) else here).append(f)
+            found = here
             out["elsewhere"] += len(other)
             out["others"] += other[:MOST - len(out["others"])]
             out["failures"] += found
@@ -296,6 +326,7 @@ def run(cfg, state_dir, path, all_=None):
     out["fixed"] = [f for f in past if f.get("was") == "fixed"][:MOST]
     if out["state"] in ("stopped", "late"):  # what it didn't get to is as it was
         out["failures"] += [f for f in past if f.get("was") != "fixed"]
+        out["seen"] = {**(last.get("seen") or {}), **out["seen"]}
     out["untested"] = list(dict.fromkeys(out["untested"]))[:20]
     out["alone"] = list(dict.fromkeys(out["alone"]))[:20]
     save(result, {**told(), "known": known, "old": False})

@@ -47,7 +47,8 @@ def kind_of(command):
 def manager(root, folder):
     """What runs a package's scripts, and how it runs one of its programs."""
     name = next((tool for at in dict.fromkeys((folder, "")) for file, tool in LOCKS if there(os.path.join(root, at), file)), "npm")
-    return name, {"npm": "npx", "bun": "bunx"}.get(name, f"{name} exec")
+    # Without this, a tool that isn't installed here would be fetched under its name: and the packages called `tsc` and `biome` are something else.
+    return name, {"npm": "npx --no-install", "bun": "bunx --no-install"}.get(name, f"{name} exec")
 
 
 def manifest(at):
@@ -99,8 +100,6 @@ def beside(root, folder):
     at, out = os.path.join(root, folder), []
     scripts, tools = manifest(at)
     npm, execute = manager(root, folder)
-    # Without this, a tool that isn't installed here would be fetched under its name: and the packages called `tsc` and `biome` are something else.
-    execute += " --no-install" if execute in ("npx", "bunx") else ""
     script = next((n for n in ("typecheck", "type-check", "check-types", "check:types", "types") if n in scripts and only_looks(at, scripts[n])), None)
     if script:
         out.append(f"{npm} run {script}")

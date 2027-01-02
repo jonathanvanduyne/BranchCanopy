@@ -6,10 +6,10 @@ every one of these programs has by default, so that no project needs to change i
 import re
 
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\r(?!\n)")
-LINE = r"[^\s()'\":]+\.\w+:\d+"
+LINE = r"(?<![^\s()'\":])[^\s()'\":]+\.\w+:\d+"  # from the beginning of a word, and not tried at each of its letters
 CODES = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 MOST, LONG = 50, 1200
-WIDE, MANY = 2000, 300  # characters of a line, and failures of one kind, that are looked at: output can be anything, and the patterns below must come to an end
+WIDE, MANY = 2000, MOST  # characters of a line, and failures, that are looked at: output can be anything, and the patterns below must come to an end
 
 
 def plain(text):
@@ -217,7 +217,7 @@ def read(text, ends=None, kind="tests"):
     text = plain(text)
     if kind in ("types", "lint"):  # all of them: who asks leaves out those in other files first
         found = list({(f["name"], f["at"]): f for f in problems(text)}.values())
-        return {"failures": found[:1000], "passed": None, "failed": len(found)}
+        return {"failures": found, "passed": None, "failed": len(found)}
     readers = [r for end, all_ in READERS.items() if ends is None or end in ends for r in all_]
     failures = next((found for found in (r(text) for r in readers) if found), [])
     seen, out = set(), []

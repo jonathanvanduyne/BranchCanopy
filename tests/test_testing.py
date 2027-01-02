@@ -43,7 +43,7 @@ class Suggests(unittest.TestCase):
 
     def test_a_root_that_only_passes_on(self):
         got = self.detect({"package.json": {"scripts": {"test": "turbo test"}}, "a/package.json": {"scripts": {"test": "jest --watch"}}, "b/go.mod": "module b"})
-        self.assertEqual(got, {"a": "npx jest ${CHANGED:+--findRelatedTests $CHANGED} --passWithNoTests", "b": "go test ${FOLDERS:-./...}"})
+        self.assertEqual(got, {"a": "npx --no-install jest ${CHANGED:+--findRelatedTests $CHANGED} --passWithNoTests", "b": "go test ${FOLDERS:-./...}"})
 
     def test_node_and_others_with_their_own_script(self):
         self.assertEqual(self.detect({"package.json": {"scripts": {"test": "node --test tests/*.mjs"}}}), {"": "node --test ${FILES:-tests/*.mjs}"})
@@ -64,7 +64,7 @@ class Kinds(unittest.TestCase):
 
     def test_types_and_lint_come_first(self):
         got = self.suggest({"package.json": {"scripts": {"test": "vitest"}, "devDependencies": {"typescript": "5", "vue-tsc": "2", "eslint": "9"}}, "tsconfig.json": "{}", "eslint.config.js": ""})
-        self.assertEqual(got, [("types", "npx --no-install vue-tsc --noEmit"), ("lint", "npx --no-install eslint ${CHANGED:-.}"), ("tests", "npx vitest ${CHANGED:+related $CHANGED} --run --passWithNoTests")])
+        self.assertEqual(got, [("types", "npx --no-install vue-tsc --noEmit"), ("lint", "npx --no-install eslint ${CHANGED:-.}"), ("tests", "npx --no-install vitest ${CHANGED:+related $CHANGED} --run --passWithNoTests")])
 
     def test_the_projects_own_script_and_none_that_would_change_files(self):
         got = self.suggest({"package.json": {"scripts": {"type-check": "vue-tsc --build", "lint": "eslint . --fix"}, "devDependencies": {"typescript": "5", "eslint": "9"}}, "tsconfig.json": "{}", "tsconfig.app.json": '{"compilerOptions": {"noEmit": true}}', ".eslintrc.cjs": "", "yarn.lock": ""})
@@ -282,6 +282,42 @@ class Runs(unittest.TestCase):
             got = self.checks(types=before + "other.py:7: error: You changed what this calls\n")
             self.assertEqual((got["state"], got["elsewhere"], [f["name"] for f in got["failures"]]), ("failed", 1, ["You changed what this calls"]))
 
+    def test_it_is_still_of_this_branch_after_main_came_in(self):
+        Path(self.repo, "calc.py").write_text("def add(a, b):\n    return b + a\n", encoding="utf-8")
+        self.checks(types="")
+        late = "other.py:7: error: You changed what this calls\n"
+        self.assertEqual(self.checks(types=late)["state"], "failed")
+        self.git("checkout", "-q", "main")
+        files(self.repo, {"more.py": ""})
+        self.git("add", "more.py")
+        self.git("commit", "-qm", "on main")
+        self.git("checkout", "-q", "work")
+        self.git("merge", "-q", "main")
+        got = self.checks(types=late)
+        self.assertEqual((got["state"], [f["name"] for f in got["failures"]], got["fixed"]), ("failed", ["You changed what this calls"], []))
+
+    def test_what_was_wrong_in_a_changed_file_before_is_not_new_when_it_is_put_back(self):
+        files(self.repo, {"calc.py": "def add(a, b):\n    return b + a\n", "other.py": "1\n"})
+        self.checks(types="other.py:1: error: Was there before\n")
+        files(self.repo, {"other.py": ""})
+        got = self.checks(types="other.py:1: error: Was there before\n")
+        self.assertEqual((got["state"], got["elsewhere"]), ("passed", 1))
+
+    def test_many_old_problems_do_not_hide_the_one_of_this_branch(self):
+        files(self.repo, {"calc.py": "def add(a, b):\n    return b + a\n"})
+        old = "".join(f"other.py:{i}: error: Old {i}\n" for i in range(1, 6000))
+        for _ in range(2):
+            got = self.checks(types=old + "calc.py:1: error: Mine\n")
+            self.assertEqual(([f["name"] for f in got["failures"]], got["elsewhere"]), (["Mine"], 5999))
+
+    def test_a_test_that_was_not_run_again_is_not_fixed(self):
+        files(self.repo, {"calc.py": "def add(a, b):\n    return a - b\n"})
+        cfg = self.use(self.python("-B -m unittest $MODULES"))
+        self.assertEqual(len(testing.run(cfg, self.data, self.repo)["failures"]), 1)
+        files(self.repo, {"other.py": "1\n", "calc.py": "def add(a, b):\n    return a + b\n"})  # only other.py is changed now
+        got = testing.run(cfg, self.data, self.repo)
+        self.assertEqual((got["fixed"], [f["name"] for f in got["failures"]]), ([], ["test_o"]))
+
     def suite(self, code, *more):
         """A run with a command of your own that is this line of Python."""
         show = Path(self.dir.name, "own.py")
@@ -305,15 +341,14 @@ class Runs(unittest.TestCase):
         self.assertEqual((got["state"], got["fixed"]), ("failed", []), "it crashed, which fixes nothing")
 
     def test_what_all_of_it_found_is_not_fixed_by_a_look_at_less(self):
-        files(self.repo, {"README.md": "x"})
-        said = "import os, sys; bad = not os.path.exists('fine')\nif bad: print('other.py:1: no'); sys.exit(1)"
-        self.assertEqual(len(self.suite(said, "all")["failures"]), 1)
-        files(self.repo, {"fine": ""})
-        self.assertEqual(self.suite(said)["fixed"], [], "this one isn't about other.py")
-        os.remove(os.path.join(self.repo, "fine"))
-        self.suite(said, "all")
-        files(self.repo, {"fine": ""})
-        self.assertEqual(len(self.suite(said, "all")["fixed"]), 1)
+        files(self.repo, {"calc.py": "def add(a, b):\n    return b + a\n"})
+        cfg = self.use(self.python("-B -m unittest ${MODULES:-discover -s tests -t .}"))
+        self.assertEqual([f["name"] for f in testing.run(cfg, self.data, self.repo, "all")["failures"]], ["test_o"])
+        got = testing.run(cfg, self.data, self.repo)
+        self.assertEqual((got["state"], got["fixed"]), ("passed", []), "this one isn't about test_o")
+        testing.run(cfg, self.data, self.repo, "all")
+        files(self.repo, {"tests/test_other.py": ""})
+        self.assertEqual([f["name"] for f in testing.run(cfg, self.data, self.repo, "all")["fixed"]], ["test_o"])
 
     def test_the_same_from_two_suites_counts_once(self):
         files(self.repo, {"README.md": "x"})
