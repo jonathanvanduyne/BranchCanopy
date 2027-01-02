@@ -438,11 +438,26 @@ export class Checks {
   /** Before anything ran: what would. */
   plan(w, have, t) {
     const list = have.now.length ? have.now : have.options,
-      host = this.state.pr?.checks;
+      host = this.state.pr?.checks && !this.state.pr.checks.failed?.length, // else it is in the list above already
+      says = [
+        have.now.length ? "This is how you check this project." : "Found in this project's files.",
+        host && `${hostName(w.repo)} checks it when you push.`,
+      ];
     return v_flex()
       .flex_none()
       .px(SPACE.roomy)
-      .gap(SPACE.roomy)
+      .gap(SPACE.close)
+      .children(
+        list.length
+          ? [
+              h_flex()
+                .gap(SPACE.normal)
+                .items_center()
+                .child(words(says.filter(Boolean).join(" "), TEXT.small, legible(t.muted, t)).flex_1())
+                .child(button("checks-change", "Change", "quiet", t, () => openTests(w, { show: "commands" }), { size: "inset" })),
+            ]
+          : [],
+      )
       .children(
         list.map(s =>
           h_flex()
@@ -463,26 +478,6 @@ export class Checks {
                 .child(words(s.folder ? `${s.folder}: ${readable(s.command)}` : readable(s.command), TEXT.small, t.muted).font_family(mono())),
             ),
         ),
-      )
-      .children(
-        list.length
-          ? [
-              h_flex()
-                .pt(SPACE.tight)
-                .gap(SPACE.normal)
-                .items_center()
-                .child(
-                  words(
-                    [have.now.length ? "How you check this project." : "Found in this project's files.", host && `${hostName(w.repo)} checks it when you push.`]
-                      .filter(Boolean)
-                      .join(" "),
-                    TEXT.small,
-                    legible(t.dim, t),
-                  ).flex_1(),
-                )
-                .child(button("checks-change", "Change", "quiet", t, () => openTests(w, { show: "commands" }), { size: "inset" })),
-            ]
-          : [],
       );
   }
   /** The app: does it run, and what starts, shows and stops it. */

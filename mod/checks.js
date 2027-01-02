@@ -173,7 +173,7 @@ export function headOf({ rows, r = null, pr = null, commands = null, fixing = nu
       "spinner",
     );
   }
-  if (n && fixing) return say(things, `${fixing} is on it. Then it is checked again`, "negative", "x");
+  if (n && fixing) return say(things, `${fixing} is on it. Then it is checked again`, "accent", "spinner");
   if (!r?.state) {
     if (n)
       return say(

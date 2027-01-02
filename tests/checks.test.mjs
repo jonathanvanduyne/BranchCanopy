@@ -92,6 +92,7 @@ test("the title is the answer", () => {
   assert.deepEqual(say(failed, { pr }), ["3 things to fix", "Checked 2 minutes ago, for what you changed", "fix"]);
   assert.deepEqual(say({ ...failed, old: true }), ["2 things to fix", "You changed files since it was checked", "check"]);
   assert.deepEqual(say({ ...failed, old: true }, { fixing: "Claude" }), ["2 things to fix", "Claude is on it. Then it is checked again", null]);
+  assert.equal(headOf({ rows: rowsOf({ r: failed }), r: failed, fixing: "Claude" }).mark, "spinner", "something goes on, and you see it");
   assert.deepEqual(say({ ...failed, more: 30 })[0], "32 things to fix");
   const passed = { ...failed, state: "passed", failures: [] };
   assert.deepEqual(say(passed), ["Everything passes", "Checked 2 minutes ago, for what you changed", null]);
@@ -256,7 +257,7 @@ test("before anything ran it shows what would run, and nothing does until you sa
   const o = await island({ stack: { set: false } });
   assert.match(
     o.html(),
-    /Not checked yet[^]*Check now[^]*npx tsc[^]*web: npx vitest related ‹changed files›[^]*GitHub checks it when you push[^]*Your app isn't set up yet/,
+    /Not checked yet[^]*Check now[^]*GitHub checks it when you push[^]*npx tsc[^]*web: npx vitest related ‹changed files›[^]*Your app isn't set up yet/,
   );
   assert.deepEqual(o.called.map(c => c[0]), ["testing.py suggest"]); // prettier-ignore
   o.press("checks-run");
