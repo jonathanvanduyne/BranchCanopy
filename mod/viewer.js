@@ -1,6 +1,6 @@
 // The code island's right half: the picked file, open for editing, its diff against the last commit, or its history.
 import { div } from "gpui-kit";
-import { Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
+import { Scrollbar, TextView, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { checking, notify, readTextFile, window, writeTextFile } from "herdr";
 import { button, closeX } from "./button.js";
 import { chip } from "./chip.js";
@@ -15,6 +15,7 @@ import {
   icon,
   isHome,
   keepDraft,
+  modeFor,
   mono,
   newWorktree,
   onMac,
@@ -39,21 +40,35 @@ import { git } from "./git.js";
 import { indentOf, stepOf } from "./indent.js";
 import { kept } from "./kept.js";
 import { takesBack } from "./keys.js";
+import { forReading, isMarkdown, linkOf, tooDeep } from "./markdown.js";
 import { legible } from "./palette.js";
 import { anythingNext, nextPage } from "./next.js";
 import { LOG, compare, diffRows, parseBlame, parseLog } from "./parse.js";
-import { ROUND, SPACE, TEXT, circle } from "./sizes.js";
+import { isRead, nextUnread, readIn, setRead } from "./review.js";
+import { ICON, ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { progress, ready, steps } from "./start.js";
 import { colors, firstLineOf, highlightJob, highlightStep, langOf, renderLine } from "./syntax.js";
 import { theme } from "./theme.js";
 
 const MAX_CHARS = 400000,
   MAX_ROWS = 4000,
-  MAX_COMMITS = 300;
+  MAX_COMMITS = 300,
+  MAX_PAGE = 60000; // characters of a page to read
 /** "3d ago", and the date of what is older than a month. */
 const when = at =>
   Date.now() - at > 30 * 86400000 ? new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : since(at);
 
+const textOf = full =>
+  readTextFile(full).catch(() => {
+    throw new Error("No preview: this is a folder, or a file that is binary, too large or can't be read");
+  });
+/** Why there is nothing to show of a file. */
+const gone = (repo, path) =>
+  new Error(
+    [...(repo.files ?? []), ...(repo.all ?? [])].some(f => f.path === path && f.status === "D")
+      ? "This file was deleted. Switch to Diff to see what it held."
+      : "There is no file with this name here",
+  );
 /** Can you work, with what is set up and what you skipped? */
 const able = now => ready(now, kept.skipped.get() === true);
 
@@ -124,7 +139,7 @@ export class Viewer {
     this.at = open?.at;
     this.stamp = repo?.stamp;
     if (moved) {
-      this.rows = this.spans = this.text = this.past = this.commit = null;
+      this.rows = this.spans = this.text = this.past = this.commit = this.page = null;
       this.list.scroll_to_item(0);
       this.note = open ? "Loading…" : null;
     }
@@ -136,12 +151,14 @@ export class Viewer {
       try {
         if (open.mode === "diff") await this.diff(repo, open, key, cx);
         else if (open.mode === "branch") await this.whole(repo, open, key, cx);
+        else if (open.mode === "request") await this.request(repo, open, key, cx);
+        else if (open.mode === "preview") await this.preview(repo, open, key);
         else if (open.mode === "history") await this.history(repo, open, key, cx);
         else await this.file(repo, open, key, jump ? open.line : null, cx);
       } catch (e) {
         if (this.key === key) {
           this.leave();
-          this.rows = null;
+          this.rows = this.page = null;
           this.note = String(e.message ?? e);
         }
       }
@@ -172,18 +189,13 @@ export class Viewer {
 
   async file(repo, open, key, line, cx) {
     const full = `${repo.root}/${open.path}`;
-    let disk;
-    try {
-      disk = await readTextFile(full);
-    } catch {
-      throw new Error("No preview: this file is binary, too large, or can't be read");
-    }
+    const disk = await textOf(full);
     if (this.key !== key || (this.saving && this.full === full)) return;
     if (this.full === full && this.locked && disk !== this.base) this.leave(); // only its start is shown: open it again
     if (this.full !== full) {
       const draft = drafts()[full],
         mine = draft && draft.text !== disk ? draft : null;
-      if (disk === null && !mine) throw new Error("This file was deleted. Switch to Diff to see what it held.");
+      if (disk === null && !mine) throw gone(repo, open.path);
       if (disk?.includes("\0")) throw new Error("Binary file, no preview");
       const text = mine?.text ?? disk;
       this.locked = text.length > MAX_CHARS;
@@ -207,6 +219,53 @@ export class Viewer {
     else if (this.outside) this.outside = this.comparing = null; // it was put back
     this.note = null;
     if (line) this.editor.go(line);
+  }
+
+  /** A Markdown file as a page to read, with what you typed and didn't save. */
+  async preview(repo, open, key) {
+    const full = `${repo.root}/${open.path}`;
+    const disk = await textOf(full);
+    if (this.key !== key) return;
+    const text = drafts()[full]?.text ?? disk;
+    if (text === null) throw gone(repo, open.path);
+    if (text.includes("\0")) throw new Error("Binary file, no preview");
+    if (text === this.text && this.page !== null) return;
+    this.text = text;
+    this.cut = text.length > MAX_PAGE;
+    const page = forReading(text.slice(0, MAX_PAGE));
+    if (tooDeep(page)) throw new Error("No preview: too much in this file is inside of something else. Switch to File to read it");
+    this.page = page;
+    this.note = null;
+  }
+  /** That page. */
+  reads(open, root, t) {
+    if (!this.page.trim()) return this.empty(t, "This file is empty", open.path);
+    return v_flex()
+      .id(`viewer-page-${root}/${open.path}`)
+      .flex_1()
+      .min_h(0)
+      .overflow_y_scrollbar()
+      .child(
+        div()
+          .w_full()
+          .max_w(760)
+          .px(22)
+          .pt(14)
+          .pb(28)
+          .child(
+            TextView.markdown(`viewer-markdown-${root}/${open.path}`, this.page)
+              .raw_html(false)
+              .selectable(true)
+              .on_link_click((href, cx) => {
+                const to = linkOf(href, open.path);
+                if (to?.url) openUrl(cx, to.url);
+                else if (to) openFile(root, to.file, modeFor(root, to.file, to.line), to.line);
+              })
+              .text_size(TEXT.lead)
+              .line_height("20px")
+              .text_color(t.foreground),
+          ),
+      );
   }
 
   /** The file changed on disk, by Claude or git: shown at once, unless that would throw away what was typed here. */
@@ -328,15 +387,21 @@ export class Viewer {
     const { root } = kept.git.get() ?? {},
       open = this.open;
     if (!this.full && open && drafts()[`${root}/${open.path}`])
-      return line(t.warning, `You have edits in this file that aren't saved, so they aren't in ${open.mode === "diff" ? "this diff" : "its history"}`, [
-        "unsaved-save",
-        "Save",
-        (_e, cx) =>
-          cx.spawn(async cx => {
-            await saveUnsaved(root, [open.path]).catch(e => report("Couldn't save", e, current()));
-            cx.notify();
-          }),
-      ]);
+      return line(
+        t.warning,
+        open.mode === "preview"
+          ? "This has your edits, and they aren't saved yet"
+          : `You have edits in this file that aren't saved, so they aren't in ${open.mode === "history" ? "its history" : "this diff"}`,
+        [
+          "unsaved-save",
+          "Save",
+          (_e, cx) =>
+            cx.spawn(async cx => {
+              await saveUnsaved(root, [open.path]).catch(e => report("Couldn't save", e, current()));
+              cx.notify();
+            }),
+        ],
+      );
     return this.locked ? line(t.dim, "Too long to edit here: only the start is shown") : null;
   }
 
@@ -369,13 +434,37 @@ export class Viewer {
     const r = await git(repo.root, ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", repo.fork, "HEAD", "--", open.path]);
     if (this.key !== key) return;
     if (r.code !== 0) throw new Error(r.stderr.trim() || "git diff failed");
-    const all = r.stdout.split("\n"),
+    this.patch(r.stdout, open.path, "The branch's commits don't change this file", cx);
+  }
+  /** Shows a diff as git printed it, or says why there is none. */
+  patch(text, path, none, cx) {
+    const all = text.split("\n"),
       at = all.findIndex(l => l.startsWith("@@"));
-    if (at < 0)
-      throw new Error(
-        /^Binary files /m.test(r.stdout) ? "Binary file changed" : r.stdout.trim() ? "Nothing to show as text" : "The branch's commits don't change this file",
-      );
-    this.lay(all.slice(at), open.path, cx);
+    if (at < 0) throw new Error(/^Binary files /m.test(text) ? "Binary file changed" : text.trim() ? "Nothing to show as text" : none);
+    this.lay(all.slice(at), path, cx);
+  }
+  /** What the last request to the AI tool changed in it, and nothing else. Asked for once while nothing new can have come, and never twice at a time. */
+  async request(repo, open, key, cx) {
+    const was = this.did ?? {},
+      goes = Boolean(kept.asked.get()?.[repo.root]),
+      now = [key, kept.undone.get(), goes ? repo.stamp : ""].join("\0");
+    if (was.now === now && (this.rows || this.note !== "Loading…")) return;
+    if (was.busy || (was.key === key && Date.now() < was.due)) {
+      this.stamp = null; // then it is looked at again
+      return;
+    }
+    const did = (this.did = { key, busy: true, due: 0 }),
+      began = Date.now();
+    try {
+      const { text } = await tool("undo.py", ["lines", repo.root, open.path], 60000, { data: true });
+      if (this.key !== key) return;
+      did.now = now;
+      if (text === null) throw new Error("There is no last request to show anymore");
+      this.patch(text, open.path, "The last request didn't change this file", cx);
+    } finally {
+      did.busy = false;
+      did.due = Date.now() + Math.max(2000, 4 * (Date.now() - began));
+    }
   }
   /** Puts what git printed on screen, unless it is there already. */
   lay(lines, path, cx) {
@@ -502,6 +591,61 @@ export class Viewer {
           .child(`${a.who}, ${when(a.at)}`),
       )
       .child(div().min_w(0).truncate().child(`·  ${a.text}`));
+  }
+
+  /** Under what a branch changed in a file: how far you are with its files, and the way to the next one. */
+  reading(open, repo, t) {
+    const all = repo.all ?? [],
+      f = all.find(f => f.path === open.path);
+    if (!f?.blob || all.length < 2) return [];
+    const done = isRead(repo.root, f),
+      n = readIn(repo.root, all),
+      total = repo.more ? `the first ${all.length}` : all.length, // git.js lists no more
+      over = n === all.length && !repo.more,
+      next = all.length - n > (done ? 0 : 1); // which one is only worked out at the click: that takes too long for a drawing
+    return [
+      h_flex()
+        .id("viewer-reading")
+        .flex_none()
+        .h(40)
+        .pl(14)
+        .pr(SPACE.normal)
+        .gap(SPACE.normal)
+        .items_center()
+        .border_t(1)
+        .border_color(t.input)
+        .text_size(TEXT.body)
+        .text_color(over ? t.positive : t.muted)
+        .when(over, el => el.child(icon("circle-check", ICON.normal, t.positive)))
+        .child(
+          div()
+            .flex_1()
+            .min_w(0)
+            .truncate()
+            .child(over ? `All ${total} files read` : n ? `${n} of ${total} files read` : `${all.length} files to read`),
+        )
+        .when(done, el => el.child(button("viewer-unread", "Not read yet", "quiet", t, () => setRead(repo.root, f, false), { size: "compact" })))
+        .when(!done || next, el =>
+          el.child(
+            button(
+              "viewer-read",
+              done ? "Next file" : next ? "Read, next file" : "Read",
+              "main",
+              t,
+              () => {
+                if (!done) setRead(repo.root, f, true);
+                const to = nextUnread(repo.root, all, f.path);
+                if (to) openFile(repo.root, to.path, "branch");
+              },
+              {
+                size: "compact",
+                tip: next ? `${done ? "Opens" : "Ticks this one off, and opens"} the next one in the list` : "Ticks the last one off",
+                mark: done ? null : "check",
+              },
+            ),
+          ),
+        ),
+    ];
   }
 
   /** The list of commits, or the one that was opened. */
@@ -946,7 +1090,9 @@ export class Viewer {
     const at = open.path.lastIndexOf("/"),
       bar = this.bar(t),
       whole = repo.all?.find(f => f.path === open.path),
-      counts = open.mode === "branch" ? whole : f;
+      asked = kept.request.get(),
+      last = asked?.path === repo.root && asked.files.find(f => f.path === open.path),
+      counts = open.mode === "branch" ? whole : open.mode === "request" ? last : f;
     const mode = (id, label) =>
       press(
         h_flex()
@@ -964,18 +1110,24 @@ export class Viewer {
       );
     // What gives way when there is less room, in this order: words that a tooltip has too, the counts, and then the three ways to look get a line of their own.
     const wide = this.width ?? 900,
-      low = wide < 400,
+      page = isMarkdown(open.path),
+      low = wide < 400 + (page ? 45 : 0) + (last ? 45 : 0),
       key = onMac() ? "⌘S" : "Ctrl+S",
       modes = h_flex()
-        .flex_none()
+        .when(!low, el => el.flex_none())
+        .when(low, el => el.flex_wrap())
         .p(2)
         .gap(2)
         .rounded(ROUND.control)
         .bg(t.canvas)
+        .when(page, el => el.child(mode("preview", "Preview")))
         .child(mode("file", "File"))
         .when(Boolean(f) || open.mode === "diff", el => el.child(mode("diff", "Diff")))
         .when(Boolean(whole) || open.mode === "branch", el =>
           el.child(mode("branch", "Branch").tooltip(`All that this branch changed in it, compared to ${repo.base ?? "where it began"}`)),
+        )
+        .when(Boolean(last) || open.mode === "request", el =>
+          el.child(mode("request", "Request").tooltip("What your last request changed in it, and nothing else")),
         )
         .child(mode("history", "History"));
     return root
@@ -1061,14 +1213,20 @@ export class Viewer {
             ? this.lines(t)
             : this.full
               ? this.editor.render(t)
-              : this.past
-                ? this.commits(t)
-                : this.rows
-                  ? this.lines(t)
-                  : div(),
+              : this.page !== null && this.page !== undefined
+                ? this.reads(open, repo.root, t)
+                : this.past
+                  ? this.commits(t)
+                  : this.rows
+                    ? this.lines(t)
+                    : div(),
       )
       .when(Boolean(this.full) && !this.locked, el => el.child(this.byline(open, repo.root, t)))
-      .when(["diff", "branch"].includes(open.mode) && this.cut && !this.note, el =>
+      .children(open.mode === "branch" ? this.reading(open, repo, t) : [])
+      .when(open.mode === "preview" && this.cut && !this.note, el =>
+        el.child(div().flex_none().px(14).py(5).text_size(TEXT.small).text_color(t.dim).child("Only the beginning is shown. Switch to File for all of it")),
+      )
+      .when(["diff", "branch", "request"].includes(open.mode) && this.cut && !this.note, el =>
         el.child(div().flex_none().px(14).py(5).text_size(TEXT.small).text_color(t.dim).child(`Only the first ${MAX_ROWS} lines are shown`)),
       );
   }

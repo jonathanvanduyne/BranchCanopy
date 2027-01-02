@@ -45,14 +45,14 @@ async function standing(root) {
   return { branch, base, home, ahead, theirs, behind, own, merging: Boolean(merge), stash };
 }
 
-/** What all commits of a branch change together, seen from where it left `base`: {fork, all: [{path, status, add, del, binary}], more}. `fork` is null when
+/** What all commits of a branch change together, seen from where it left `base`: {fork, all: [{path, status, blob, add, del, binary}], more}. `fork` is null when
  * there is nothing to compare with. */
 async function wholeBranch(root, base) {
   const fork = await git(root, ["merge-base", "HEAD", `refs/remotes/origin/${base}`]);
   if (fork.code !== 0) return { fork: null, all: [], more: false };
   const from = fork.stdout.trim(),
-    diff = kind => git(root, ["diff", kind, "-z", "--no-renames", "--no-ext-diff", from, "HEAD"]),
-    [names, counts] = await Promise.all([diff("--name-status"), diff("--numstat")]);
+    diff = (...kind) => git(root, ["diff", ...kind, "-z", "--no-renames", "--no-ext-diff", from, "HEAD"]),
+    [names, counts] = await Promise.all([diff("--raw", "--no-abbrev"), diff("--numstat")]);
   if (names.code !== 0) return { fork: null, all: [], more: false };
   const all = parseChanges(names.stdout, counts.stdout);
   return { fork: from, all: all.slice(0, MAX), more: all.length > MAX };

@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { Input, InputState, Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { checking } from "herdr";
 import { listen, shortcut } from "./commands.js";
-import { MARK, current, drafts, frameColor, icon, nothingYet, onWindows, openFile, opened, ownerOf, press, script, zoomed } from "./data.js";
+import { MARK, current, drafts, frameColor, icon, modeFor, nothingYet, onWindows, openFile, opened, ownerOf, press, script, zoomed } from "./data.js";
 import { Repo, git } from "./git.js";
 import { grip } from "./grip.js";
 import { bring } from "./islands.js";
@@ -102,7 +102,10 @@ export class Explorer {
     );
     takesBack(cx);
     cx.timer.every(300, cx => {
-      if (this.tab === "changes") this.source.look(cx);
+      if (this.tab === "changes") {
+        this.source.look(cx);
+        this.source.recent(cx);
+      }
       this.source.keep();
     });
     listen(cx, {
@@ -205,7 +208,7 @@ export class Explorer {
     });
   }
 
-  open(path, mode = "file", line = null, asked = true) {
+  open(path, mode = modeFor(this.root, path), line = null, asked = true) {
     if (this.root) openFile(this.root, path, mode, line, asked);
   }
 

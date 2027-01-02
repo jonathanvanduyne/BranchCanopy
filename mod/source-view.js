@@ -23,11 +23,12 @@ import {
   rowOf,
 } from "./data.js";
 import { kept } from "./kept.js";
-import { aboutFile, drawMap, viewSwitch } from "./map-view.js";
+import { aboutFile, drawMap, onlyLine, viewSwitch } from "./map-view.js";
 import { viewNow } from "./maps.js";
 import { legible } from "./palette.js";
 import { treeRows } from "./parse.js";
-import { ROUND, TEXT, circle } from "./sizes.js";
+import { isRead, readIn, readTick } from "./review.js";
+import { ICON, ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { many } from "./words.js";
 import { openPr } from "./work.js";
 
@@ -36,6 +37,23 @@ const SHOWN = 300;
 
 /** One file fits together with nothing. */
 const hasMap = d => new Set([...(d.all ?? []), ...d.files].map(f => f.path)).size > 1;
+
+/** What the last request to the AI tool changed, as a line to click. */
+function lately(self, r, on, t) {
+  const n = many(r.files.length + r.more, "file");
+  return onlyLine(
+    "source-lately",
+    on,
+    r.open ? `${agentName()} changed ${n} so far` : `Your last request changed ${n}`,
+    t.muted,
+    t,
+    () => (self.alone = on ? null : viewNow()),
+    {
+      mark: [r.open ? icon("spinner", ICON.small, t.accent).spin(900) : icon("clock", ICON.small, t.dim)],
+      tip: r.label ? `"${r.label}"` : `What you asked ${agentName()} for last`,
+    },
+  ).my(SPACE.tight);
+}
 
 /** A file row by path: the name first, so a long folder is what gets cut. */
 export function pathRow(path, t, shown, color = t.foreground, id = `row-${path}`, folder = true) {
@@ -823,30 +841,34 @@ function fileRow(self, f, group, t, shown, depth) {
     color = t[MARK[f.status]],
     tree = depth !== null,
     whole = group === "branch",
-    mine = self.mine && !whole;
+    asked = group === "request",
+    mine = self.mine && !whole && !asked,
+    done = whole && isRead(self.data.root, f);
   const act = staged
     ? ["minus", "Unstage", cx => self.unstage([f.path], cx)]
     : [f.conflict ? "check" : "plus", f.conflict ? "Mark as resolved" : "Stage", cx => self.stage([f.path], cx)];
   return press(
-    pathRow(f.path, t, shown, color, id, !tree)
+    pathRow(f.path, t, shown, done ? t.dim : color, id, !tree)
       .pl(tree ? 14 + depth * 14 : 22)
       .pr(6)
       .gap(5)
-      .tooltip(`${f.path}\n${CHANGE[f.status]}. Click to see what ${whole ? "the branch " : ""}changed${whole ? " in it" : ""}`)
+      .tooltip(
+        `${f.path}\n${CHANGE[f.status]}. Click to see what ${whole ? "the branch " : asked ? "the request " : ""}changed${whole || asked ? " in it" : ""}`,
+      )
       .on_hover((on, cx) => {
         if (on) self.over = id;
         else if (self.over === id) self.over = null;
         else return;
         cx.notify();
       }),
-    () => self.explorer.open(f.path, whole ? "branch" : "diff"),
+    () => self.explorer.open(f.path, whole ? "branch" : asked ? "request" : "diff"),
   )
     .when(!over, el =>
       el
         .when(f.add > 0, el => el.child(div().flex_none().text_size(TEXT.note).text_color(t.positive).child(`+${f.add}`)))
         .when(f.del > 0, el => el.child(div().flex_none().text_size(TEXT.note).text_color(t.negative).child(`−${f.del}`))),
     )
-    .when(over && f.status !== "D", el => el.child(small(`open-${id}`, "file-text", "Open the file", t, () => self.explorer.open(f.path, "file"))))
+    .when(over && f.status !== "D", el => el.child(small(`open-${id}`, "file-text", "Open the file", t, () => self.explorer.open(f.path))))
     .when(over && mine && !staged && !f.conflict, el =>
       el.child(small(`discard-${id}`, "mods/canopy/back.svg", "Discard…", t, cx => self.discard([f.path], cx))),
     )
@@ -857,9 +879,10 @@ function fileRow(self, f, group, t, shown, depth) {
         .justify_center()
         .text_size(TEXT.note)
         .font_semibold()
-        .text_color(color)
+        .text_color(done ? t.dim : color)
         .child(f.conflict ? "!" : f.status),
     )
+    .when(whole, el => el.child(readTick(id, self.data.root, f, over, t)))
     .when(mine, el => el.child(small(`act-${id}`, act[0], act[1], t, act[2])));
 }
 
@@ -890,7 +913,7 @@ function dirRow(self, r, group, t) {
     .child(div().min_w(0).truncate().child(r.name))
     .when(!open, el => el.child(div().flex_none().text_size(TEXT.note).text_color(t.dim).child(String(paths.length))))
     .child(div().flex_1())
-    .when(self.mine && !["conflict", "branch"].includes(group), el =>
+    .when(self.mine && !["conflict", "branch", "request"].includes(group), el =>
       el.child(
         small(`act-${id}`, staged ? "minus" : "plus", `${staged ? "Unstage" : "Stage"} this folder`, t, cx =>
           staged ? self.unstage(paths, cx) : self.stage(paths, cx),
@@ -899,34 +922,19 @@ function dirRow(self, r, group, t) {
     );
 }
 
+/** The rows of files. `more`: how many there are that aren't in the list. */
+function list(self, id, some, t, shown, more = 0) {
+  const rows = kept.tree.get() === true ? treeRows(some, dir => self.open.has(`${id}/${dir}`)) : some.map(file => ({ file, depth: null })),
+    left = Math.max(0, rows.length - SHOWN) + more;
+  return [
+    ...rows.slice(0, SHOWN).map(r => (r.dir ? dirRow(self, r, id, t) : fileRow(self, r.file, id, t, shown, r.depth))),
+    ...(left ? [div().flex_none().px(22).py(5).text_size(TEXT.small).text_color(t.dim).child(`And ${left} more`)] : []),
+  ];
+}
 function files(self, id, words, some, color, t, shown, acts = [], closed = false) {
   if (!some.length) return [];
-  return section(
-    self,
-    id,
-    words,
-    some.length,
-    color,
-    t,
-    () => {
-      const rows = kept.tree.get() === true ? treeRows(some, dir => self.open.has(`${id}/${dir}`)) : some.map(file => ({ file, depth: null }));
-      return [
-        ...rows.slice(0, SHOWN).map(r => (r.dir ? dirRow(self, r, id, t) : fileRow(self, r.file, id, t, shown, r.depth))),
-        ...(rows.length > SHOWN
-          ? [
-              div()
-                .flex_none()
-                .px(22)
-                .py(5)
-                .text_size(TEXT.small)
-                .text_color(t.dim)
-                .child(`And ${rows.length - SHOWN} more`),
-            ]
-          : []),
-      ];
-    },
-    { acts, closed },
-  );
+  const done = id === "branch" ? readIn(self.data.root, some) : 0;
+  return section(self, id, words, done ? `${done} of ${some.length} read` : some.length, color, t, () => list(self, id, some, t, shown), { acts, closed });
 }
 
 /** A stash or a commit: its words, and beneath them where and when. */
@@ -1063,8 +1071,30 @@ export function drawSource(self, t, shown) {
     .children(unsaved(self, t));
   if (self.picking) return top.child(branches(self, d, t));
   // To commit is one thing and to read is another: what is for the first isn't there in the map, and the switch stays where it is.
+  top.children(several ? [viewSwitch(t)] : []);
+  const r = self.request,
+    alone = Boolean(r) && self.alone === viewNow(); // another view shows everything again
+  if (r) top.child(lately(self, r, alone, t));
+  if (alone)
+    return top.child(
+      v_flex()
+        .id("source-request")
+        .flex_1()
+        .min_h(0)
+        .overflow_y_scrollbar()
+        .pb(6)
+        .children(
+          list(
+            self,
+            "request",
+            r.files.map(f => ({ ...f, status: { A: "A", D: "D" }[f.change] ?? "M" })),
+            t,
+            shown,
+            r.more,
+          ),
+        ),
+    );
   return top
-    .children(several ? [viewSwitch(t)] : [])
     .children(
       mapped
         ? []

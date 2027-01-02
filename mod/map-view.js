@@ -5,11 +5,12 @@ import { h_flex, v_flex } from "gpui-base";
 import { chip } from "./chip.js";
 import { TINT } from "./colors.js";
 import { CHANGE, MARK, current, icon, openFile, press, rowOf } from "./data.js";
-import { kept } from "./kept.js";
+import { kept, once } from "./kept.js";
 import { looking, wrong } from "./notice.js";
 import { legible } from "./palette.js";
 import { planOf } from "./plans.js";
 import { isMissed, isShared, mapOf, rowsOf, showView, viewNow, wanting, workedOut } from "./maps.js";
+import { isRead, readTick } from "./review.js";
 import { HEIGHT, ROUND, SPACE, TEXT } from "./sizes.js";
 import { many } from "./words.js";
 
@@ -71,10 +72,15 @@ export const mark = (f, map, t) =>
       ? [div().flex_none().text_size(TEXT.small).text_color(legible(t.warning, t)).child(`also in ${f.others}`)]
       : [];
 
+/** The files that the branch's commits change, by path. */
+const committed = root =>
+  once(`committed ${root}`, () => {
+    const git = kept.git.get();
+    return new Map((git?.root === root ? (git.all ?? []) : []).map(f => [f.path, f]));
+  });
 /** Opens what a file changed, or the file itself when it didn't. */
 export function openIn(root, f) {
-  const committed = (kept.git.get()?.all ?? []).some(x => x.path === f.path);
-  openFile(root, f.path, !f.status ? "file" : committed ? "branch" : "diff");
+  openFile(root, f.path, !f.status ? "file" : committed(root).has(f.path) ? "branch" : "diff");
 }
 const tipOf = (f, map) => {
   const by = [...(map.used.get(f.path) ?? []), ...(f.some ?? [])],
@@ -92,12 +98,21 @@ const tipOf = (f, map) => {
 /** One row: of the tree, or of a list, then without a `depth`, and in the reading order with its `n`. */
 function row(self, r, map, root, shown, t, { n = null, shut = false } = {}) {
   const f = r.file,
+    id = `map/${r.under ? `${r.under}>` : ""}${f.path}`, // one file uses another only once
     tree = r.depth !== undefined,
     color = f.between ? t.dim : t[MARK[f.status]],
-    deep = tree ? Math.min(r.depth, DEEP) : 0;
+    deep = tree ? Math.min(r.depth, DEEP) : 0,
+    whole = r.again ? null : committed(root).get(f.path),
+    done = Boolean(whole) && isRead(root, whole);
   return press(
     h_flex()
-      .id(`map/${r.under ? `${r.under}>` : ""}${f.path}`) // one file uses another only once
+      .id(id)
+      .on_hover((on, cx) => {
+        if (on) self.over = id;
+        else if (self.over === id) self.over = null;
+        else return;
+        cx.notify();
+      })
       .relative()
       .flex_none()
       .w_full()
@@ -139,7 +154,7 @@ function row(self, r, map, root, shown, t, { n = null, shut = false } = {}) {
         .flex_shrink_1()
         .min_w(0)
         .truncate()
-        .text_color(color)
+        .text_color(done ? t.dim : color)
         .when(f.status === "D", el => el.line_through())
         .child(nameOf(f.path)),
     )
@@ -153,42 +168,57 @@ function row(self, r, map, root, shown, t, { n = null, shut = false } = {}) {
         .child(!tree ? folderOf(f.path) : r.again ? "see above" : shut ? `${r.kids} inside` : ""),
     )
     .children(mark(f, map, t))
-    .children(f.between ? [] : [h_flex().flex_none().w(12).justify_center().text_size(TEXT.note).font_semibold().text_color(color).child(f.status)]);
+    .children(
+      f.between
+        ? []
+        : [
+            h_flex()
+              .flex_none()
+              .w(12)
+              .justify_center()
+              .text_size(TEXT.note)
+              .font_semibold()
+              .text_color(done ? t.dim : color)
+              .child(f.status),
+          ],
+    )
+    .children(whole ? [readTick(`map-${f.path}`, root, whole, self.over === id, t)] : f.between || !committed(root).size ? [] : [div().flex_none().w(22)]);
 }
 
-/** What to look at closely, as a line to click: then only those files show, the one that reaches most first. */
+/** A line to click above the list: then only what it is about shows (`on`), and with another click all of it again. */
+export const onlyLine = (id, on, words, color, t, fn, { mark = [], tip = null } = {}) =>
+  press(
+    h_flex()
+      .id(id)
+      .flex_none()
+      .mx(SPACE.normal)
+      .px(SPACE.close)
+      .h(HEIGHT.small)
+      .gap(SPACE.close)
+      .items_center()
+      .rounded(ROUND.item)
+      .text_size(TEXT.small)
+      .text_color(legible(color, t))
+      .bg(on ? t.selected : t.background)
+      .hover(s => s.bg(t.hover))
+      .when(Boolean(tip), el => el.tooltip(tip)),
+    (_e, cx) => {
+      fn();
+      cx.notify();
+    },
+  )
+    .children(mark)
+    .child(div().flex_1().min_w(0).truncate().child(words))
+    .child(
+      div()
+        .flex_none()
+        .text_color(t.dim)
+        .child(on ? "Show all" : "Show"),
+    );
+/** What to look at closely: the one that reaches most first. */
 function closely(self, { missed, shared }, t) {
   const line = (id, n, words, color) =>
-    n
-      ? [
-          press(
-            h_flex()
-              .id(`map-only-${id}`)
-              .flex_none()
-              .mx(SPACE.normal)
-              .px(SPACE.close)
-              .h(HEIGHT.small)
-              .gap(SPACE.close)
-              .items_center()
-              .rounded(ROUND.item)
-              .text_size(TEXT.small)
-              .text_color(legible(color, t))
-              .bg(self.only === id ? t.selected : t.background)
-              .hover(s => s.bg(t.hover)),
-            (_e, cx) => {
-              self.only = self.only === id ? null : id;
-              cx.notify();
-            },
-          )
-            .child(div().flex_1().min_w(0).truncate().child(words))
-            .child(
-              div()
-                .flex_none()
-                .text_color(t.dim)
-                .child(self.only === id ? "Show all" : "Show"),
-            ),
-        ]
-      : [];
+    n ? [onlyLine(`map-only-${id}`, self.only === id, words, color, t, () => (self.only = self.only === id ? null : id))] : [];
   return [
     ...line("missed", missed.length, `${many(missed.length, "deleted file")} still used`, t.negative),
     ...line("shared", shared.length, `${many(shared.length, "change")} ${shared.length === 1 ? "reaches" : "reach"} beyond this branch`, t.warning),

@@ -1,8 +1,10 @@
-"""What each request to the AI tool changed, and the way back. Usage: undo.py begin|end|keep|list|changes|back <data folder> <worktree> [id]
+"""What each request to the AI tool changed, and the way back. Usage: undo.py begin|end|keep|list|last|lines|changes|back <data folder> <worktree> [id or file]
 
 begin, end    a request starts, or is finished: the files are remembered before and after it
 keep          the files as they are now, for tools whose requests can't be seen
 list          prints [{id, at, label, files, open, back}], the newest first
+last          prints {label, open, files: [{path, change, add, del}], more}: what the last request changed, or has changed so far. null: there is none
+lines FILE    prints {text}: what it changed in this file, as git's diff
 changes ID    prints {files: [{path, change}], now: [...]}: what the request changed, and what going back would change now
 back ID       the files as they were before it. The state until then is kept first, so that this can be undone too
 
@@ -20,6 +22,7 @@ from base import load, save
 from stack import name_of
 
 DAYS, MOST, LARGE = 14, 60, 10 * 1024 * 1024
+LISTED, LONG = 1000, 2 * 1024 * 1024  # files that `last` lists, and characters that `lines` prints
 
 
 class Store:
@@ -29,14 +32,16 @@ class Store:
         self.file = os.path.join(self.root, "requests.json")
         self.objects, self.index = (os.path.join(path, p) for p in self.git("rev-parse", "--git-path", "objects", "--git-path", "index").splitlines())
         self.entries = load(self.file, [])
+        self.aside = None  # a folder for new objects that nobody needs later
 
     def git(self, *args, index=None, text=None):
         """git in the worktree. With an index of its own it works beside the real one, and new objects go into today's store."""
         env = dict(os.environ)
         if index:
-            today = os.path.join(self.root, "objects", f"{datetime.now():%Y-%m-%d}")
+            kept = os.path.join(self.root, "objects")
+            today = self.aside or os.path.join(kept, f"{datetime.now():%Y-%m-%d}")
             os.makedirs(today, exist_ok=True, mode=0o700)
-            days = [os.path.join(self.root, "objects", d) for d in os.listdir(os.path.join(self.root, "objects"))]
+            days = [os.path.join(kept, d) for d in os.listdir(kept)] if os.path.isdir(kept) else []
             others = [self.objects, *(d for d in days if d != today)] if args[0] in ("diff-tree", "read-tree", "checkout-index") else [self.objects]
             env.update(GIT_INDEX_FILE=index, GIT_OBJECT_DIRECTORY=today, GIT_ALTERNATE_OBJECT_DIRECTORIES=os.pathsep.join(json.dumps(system.tidy(p), ensure_ascii=False) for p in others))
         more = {} if text is None else {"input": text}
@@ -113,6 +118,47 @@ class Store:
         return entry
 
 
+def last(store, folder):
+    """(the last request that changed something, the files as it left them), or None: there is none, or you went back since. One that goes on is looked at as it is now, in
+    `folder`: that is asked again and again, and would fill the store."""
+    for entry in reversed(store.entries):
+        if entry.get("back"):
+            break
+        if entry.get("kept"):
+            continue
+        after = entry.get("after")
+        if not after:
+            store.aside = folder
+            after = store.tree()
+        if after != entry["before"]:
+            return entry, after
+    return None
+
+
+def listed(store, folder):
+    found = last(store, folder)
+    if not found:
+        return None
+    entry, after = found
+    label = entry.get("label")
+    if label is None:
+        from sessions import last as said
+        label = said(store.path, entry["at"] / 1000)
+    files = store.between(entry["before"], after)
+    counts = store.git("diff-tree", "-r", "-z", "--numstat", "--no-renames", entry["before"], after, index=os.path.join(folder, "index")).split("\0") if files else []
+    lines = {f: (int(add), int(gone)) for add, gone, f in (row.split("\t", 2) for row in counts if row) if add != "-"}
+    return {"label": (label or "")[:300], "open": "after" not in entry, "more": max(0, len(files) - LISTED),
+            "files": [{**f, "add": lines.get(name, (0, 0))[0], "del": lines.get(name, (0, 0))[1]} for f, (_, name) in zip(shown(files), files[:LISTED])]}
+
+
+def lines(store, folder, file):
+    found = last(store, folder)
+    if not found:
+        return {"text": None}
+    return {"text": store.git("diff-tree", "-p", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color", found[0]["before"], found[1], "--", file,
+                              index=os.path.join(folder, "index"))[:LONG].encode("utf-8", "replace").decode()}
+
+
 def back(store, id):
     """Only files that differ are touched. One that git doesn't show (ignored, or too large to be remembered) stays, even if an older file had its name."""
     entry = store.find(id)
@@ -160,8 +206,14 @@ def main():
     if lock is None:
         raise RuntimeError("Still busy with this worktree's files. Try again in a moment.")
     store = Store(data, path)
+    for name in os.listdir(store.root) if os.path.isdir(store.root) else []:
+        if name.startswith("tmp"):  # from one that was ended in the middle: nobody else is here now
+            system.delete_rest(os.path.join(store.root, name))
     if mode == "list":
         out = [{k: e.get(k) for k in ("id", "at", "label", "files", "back", "kept")} | {"open": "after" not in e} for e in reversed(store.entries)]
+    elif mode in ("last", "lines"):
+        with store.scratch() as folder:
+            out = listed(store, folder) if mode == "last" else lines(store, folder, rest[0])
     elif mode == "changes":
         entry = store.find(int(rest[0]))
         out = {"files": shown(store.between(entry["before"], entry.get("after") or entry["before"])), "now": shown(store.between(store.tree(), entry["before"]))}

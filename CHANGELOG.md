@@ -2,6 +2,15 @@
 
 For whoever uses BranchCanopy: what you can do now, in a sentence or two. The newest is at the top. BranchCanopy shows this file in the settings under `Releases`. How to add to it is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## 2 January 2027
+
+### New
+
+- **Read a branch file by file.** Under what a branch changed in a file, `Read, next file` ticks it off and opens the next one. Source Control says how many you have read, and a tick goes away when the file changes again.
+- **What did the last request do?** One line in Source Control says how many files Claude changed, also while it works. Click it to see only those, with exactly what that request changed.
+- **Markdown as a page.** A `.md` file opens formatted, with its tables and lists, so that you can read a spec beside the chat. `File` is one click away to edit it.
+- **Conflicts before they happen.** The Summary says when another worktree changes the same lines as this one. A click goes there.
+
 ## 1 January 2027
 
 ### New

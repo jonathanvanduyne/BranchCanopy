@@ -5,6 +5,7 @@ import { INK, themeOf } from "./colors.js";
 import { DEFAULTS, DENSITY, NOTE_FONTS } from "./defaults.js";
 import { bring } from "./islands.js";
 import { kept, once } from "./kept.js";
+import { isMarkdown } from "./markdown.js";
 import { trouble, withError } from "./mistakes.js";
 import { ordered } from "./order.js";
 import { themeWith, worktreeColors } from "./palette.js";
@@ -544,6 +545,9 @@ export function openFile(root, path, mode = "file", line = null, asked = true) {
   kept.open.set({ ...(kept.open.get() ?? {}), [root]: { path, mode, line, at: Date.now() } });
   if (asked) bring("files"); // you want to see it
 }
+
+/** How a file opens that you want to read: a Markdown file as a page, unless a line in it is asked for or you are writing in it. */
+export const modeFor = (root, path, line = null) => (isMarkdown(path) && !line && !drafts()[`${root}/${path}`] ? "preview" : "file");
 
 /** Closes it: the viewer shows none for this worktree. Edits that aren't saved stay in `drafts`. */
 export function closeFile(root) {

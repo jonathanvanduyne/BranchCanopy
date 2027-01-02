@@ -231,6 +231,7 @@ state.base = {
   Textarea: { new: written },
   Editor: { new: () => element() },
   Popover: { new: () => element() },
+  TextView: { markdown: (id, words) => element().id(id).child(words) },
   Scrollbar: { new: () => element(), vertical: () => element() },
   InputState: { new: input },
   TextareaState: { new: input },

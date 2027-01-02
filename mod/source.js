@@ -3,6 +3,7 @@ import { TextareaState } from "gpui-base";
 import { exec } from "herdr";
 import { agentName, current, keepUnsent, lookAgain, ownerOf, report, saveUnsaved, script, tool, unsavedIn, unsent } from "./data.js";
 import { git } from "./git.js";
+import { kept } from "./kept.js";
 import { writes } from "./keys.js";
 import { parts } from "./pulls.js";
 import { drawSource } from "./source-view.js";
@@ -39,7 +40,7 @@ export class Source {
     this.clear();
   }
   clear() {
-    this.doing = this.note = this.asking = this.menu = this.over = this.seen = null;
+    this.doing = this.note = this.asking = this.menu = this.over = this.seen = this.alone = null; // `alone`: the view in which only the last request shows
     this.past = { commits: [], stashes: [], branches: [] };
     this.picking = false;
   }
@@ -70,6 +71,38 @@ export class Source {
   get mine() {
     const w = current();
     return !(w && ownerOf(w));
+  }
+
+  /** Finds out what the last request changed: once one begins or ends, and while it goes on, whenever something changes here. */
+  recent(cx) {
+    const w = current(),
+      git = kept.git.get();
+    if (!w || git?.root !== w.path || !git.repo || this.reading) return;
+    const goes = Boolean(kept.asked.get()?.[w.path]),
+      key = [w.path, kept.undone.get(), goes, goes ? git.stamp : ""].join("\n");
+    if (key === this.asked || ((goes || this.failed) && Date.now() < this.due)) return;
+    this.asked = key;
+    this.reading = true;
+    const began = Date.now();
+    cx.spawn(async cx => {
+      try {
+        const now = { files: [], ...(await tool("undo.py", ["last", w.path], 60000, { data: true })), path: w.path };
+        if (JSON.stringify(now) !== JSON.stringify(kept.request.get())) kept.request.set(now);
+        this.failed = false;
+      } catch (e) {
+        console.warn(`the last request: ${e.message ?? e}`); // what was known stays, and it is asked again
+        this.failed = true;
+        this.asked = null;
+      }
+      this.reading = false;
+      this.due = Date.now() + Math.max(this.failed ? 10000 : 2000, 4 * (Date.now() - began));
+      cx.notify();
+    });
+  }
+  /** What the last request in the shown worktree changed, or null if it changed nothing. */
+  get request() {
+    const r = kept.request.get();
+    return r?.files.length && r.path === this.data?.root ? r : null;
   }
 
   /** Reads the commits, stashes and branches again once the branch or the stashes have moved. */
