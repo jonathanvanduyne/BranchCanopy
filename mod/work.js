@@ -18,7 +18,9 @@ export function chatsOf(w) {
 
 /** Sends `text` to the worktree's chat and shows it, or starts one with it. A chat that waits for an answer is left alone:
  *  what is typed there would be the answer. In a teammate's worktree it asks before it starts one. Returns whether it was sent. */
-export async function askAgent(w, text) {
+export async function askAgent(w, said) {
+  // Some of it can come from a tool or a page. A code in it could end the message early, or press a key in the terminal.
+  const text = said.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
   const chat = chatsOf(w)[0],
     space = spaceOf(w);
   try {

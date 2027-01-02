@@ -24,6 +24,7 @@ import {
   ticketOf,
   tidyAside,
   tool,
+  waitsForYou,
   worktrees,
 } from "./data.js";
 import { leaveHome } from "./home.js";
@@ -33,7 +34,7 @@ import { mergeLook } from "./look.js";
 import { Requests } from "./past.js";
 import { forgetStops, readStacks, stopAndTell, stopOf } from "./stack.js";
 import { ticketMinutes } from "./start.js";
-import { ask, askAfter, testTool } from "./tests.js";
+import { againAll, ask, askAfter, testTool } from "./tests.js";
 import { testState } from "./todo.js";
 import { chatsOf } from "./work.js";
 
@@ -48,6 +49,7 @@ export class Background {
     this.maps = new Maps();
     this.versions = new Versions();
     this.testing = new Set(); // paths whose tests run right now
+    this.fixes = new Map(); // path -> { at, worked, rests }: how far its chat is with what it was asked to fix
   }
 
   start(cx) {
@@ -290,8 +292,8 @@ export class Background {
     if (this.testing.size && Date.now() - (this.testSaid ?? 0) > 1200) {
       // how far the one is that you look at
       this.testSaid = Date.now();
-      const w = [...this.testing].find(path => path === current()?.path);
-      if (w)
+      const w = current()?.path;
+      if (this.testing.has(w))
         testTool("state", w).then(
           now => this.testing.has(w) && now[w]?.running && put(w, { ...now[w], auto: testsOf({ path: w })?.auto }),
           () => {},
@@ -318,26 +320,30 @@ export class Background {
     });
   }
 
-  /** Checks what the AI tool changed, once it has finished what it was asked to fix. */
+  /** Checks what the AI tool changed, once it has finished what it was asked to fix. Each worktree has its own turn. */
   recheck() {
-    const due = kept.recheck.get(),
-      w = worktrees().find(w => w.path === due?.path);
-    if (!due) return;
-    if (this.recheckOf !== due.at) {
-      this.recheckOf = due.at;
-      this.worked = this.rests = null;
+    for (const [path, due] of Object.entries(kept.recheck.get() ?? {})) {
+      const w = worktrees().find(w => w.path === path),
+        stop = () => askAfter({ path }, false);
+      let on = this.fixes.get(path);
+      if (on?.at !== due.at) this.fixes.set(path, (on = { at: due.at, worked: false, rests: null }));
+      // Another branch may be there by now, or somebody else's work: that was never asked for.
+      if (!w || w.branch !== due.branch || waitsForYou(w) || Date.now() - due.at > 3 * 3600 * 1000) {
+        stop();
+        continue;
+      }
+      if (chatsOf(w).some(a => a.status === "working" || a.status === "blocked")) {
+        on.worked = true;
+        on.rests = null;
+      } else if (on.worked) {
+        on.rests ??= Date.now();
+        // Between two steps it may look finished. And a run that goes on already saw only a part of it.
+        if (Date.now() - on.rests < 3000 || this.testing.has(path) || testsOf(w)?.running) continue;
+        stop();
+        ask(w, againAll(w), true);
+        return; // one at a time: the next one is asked for in a second
+      } else if (Date.now() - due.at > 60000) stop(); // it never began
     }
-    const busy = w && chatsOf(w).some(a => a.status === "working" || a.status === "blocked");
-    if (!w || Date.now() - due.at > 3 * 3600 * 1000) return askAfter(null);
-    if (busy) {
-      this.worked = true;
-      this.rests = null;
-    } else if (this.worked) {
-      this.rests ??= Date.now();
-      if (Date.now() - this.rests < 3000) return; // between two steps it may look finished
-      askAfter(null);
-      ask(w, false, true);
-    } else if (Date.now() - due.at > 60000) askAfter(null); // it never began
   }
 
   /** Stops the app that somebody asked to stop. What goes wrong shows in its dialog, and is told where that may be closed. */

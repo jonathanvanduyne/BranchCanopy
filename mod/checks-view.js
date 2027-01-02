@@ -2,11 +2,10 @@
 // checks.js, what runs is in testing.py.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { layout, run } from "herdr";
-import { foldsOf } from "./arrange.js";
+import { run } from "herdr";
 import { button, iconButton, otherOptions } from "./button.js";
 import { checksOpen, known } from "./checking.js";
-import { askAbout, headOf, partsOf, readable, rowsOf } from "./checks.js";
+import { NAMES, askAbout, gist, headOf, partsOf, readable, rowsOf } from "./checks.js";
 import { dot } from "./chip.js";
 import {
   agentName,
@@ -23,27 +22,31 @@ import {
   openUrl,
   ownerOf,
   press,
+  prs,
   readSettings,
   spaceOf,
   stackOf,
   tool,
+  unsure,
+  waitsForYou,
+  worktrees,
   zoomed,
 } from "./data.js";
 import { grip } from "./grip.js";
-import { bring } from "./islands.js";
 import { kept } from "./kept.js";
 import { isQuiet } from "./keys.js";
-import { nothing } from "./notice.js";
+import { nothing, wrong } from "./notice.js";
 import { legible } from "./palette.js";
 import { tile } from "./row.js";
 import { HEIGHT, ICON, ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { askStop, stackState, stackTab, startStack, stopOf } from "./stack.js";
-import { ask, askAfter, testTool } from "./tests.js";
+import { againAll, ask, askAfter, testTool } from "./tests.js";
 import { theme } from "./theme.js";
 import { askAgent } from "./work.js";
 
 const FLASK = "mods/canopy/flask.svg",
-  LOGS = 3; // so many failed checks have their log read by themselves
+  LOGS = 3, // so many failed checks have their log read by themselves
+  AGAIN = 60000; // when to look again at what may have changed, or didn't work
 /** A tooltip has one line for each of the text, however long. */
 const wrapped = text => text.replace(/(.{60,90}?)\s/g, "$1\n");
 const words = (text, size, color) => div().min_w(0).truncate().text_size(size).text_color(color).child(text);
@@ -52,9 +55,10 @@ export class Checks {
   init(_props, cx) {
     this.width = 700;
     const had = kept.checked.get();
-    this.found = new Map(Object.entries(had?.found ?? {})); // worktree -> { key, now, options } of what can be run there, or { key, error }
-    this.logs = { ...had?.logs }; // a failed check's page -> { text, why, error, busy }
-    this.failed = new Map(); // worktree -> { names: Map of the code host's checks that failed, stamp }, to show when one doesn't anymore
+    this.found = new Map(Object.entries(had?.found ?? {})); // worktree -> { key, at, now, options } of what can be run there
+    this.logs = { ...had?.logs }; // a failed check's page -> { text, error, busy, at }. `short`: only the lines that say why, from before the window loaded this again
+    this.trouble = new Map(); // worktree -> what went wrong here, for the one it is about
+    this.failed = new Map(); // worktree, branch and pull request -> { names: Map of the code host's checks that failed, stamp }, to show when one doesn't anymore
     this.asked = new Map(); // what was handed to the chat -> "busy" or "sent"
     let n = 0;
     cx?.timer?.every(500, cx => {
@@ -69,111 +73,125 @@ export class Checks {
     return at && !isHome(at) ? at : null;
   }
 
-  /** Finds out what this worktree can be checked with, and reads why the code host's checks failed. Nothing of the project runs for that. */
+  /** What there is to check it with. In somebody else's work the commands come from your own checkout of the project: what their branch says is not for you to run. */
+  suggest = w => testTool("suggest", waitsForYou(w) ? w.repo : w.path);
+  /** Finds that out, now and then again, and reads why the code host's checks failed. Nothing of the project runs for that. */
   look(w, cx) {
     const { r, pr } = known(w),
       key = JSON.stringify(kept.config.get()?.tests ?? null), // somebody may have changed the commands
-      have = this.found.get(w.path);
-    if (have?.key !== key && !this.looking) {
+      have = this.found.get(w.path),
+      failed = pr?.checks?.failed ?? [];
+    if ((have?.key !== key || Date.now() - have.at > AGAIN) && !this.looking && Date.now() > (this.lookDue ?? 0)) {
       this.looking = true;
       cx.spawn(async cx => {
         try {
-          this.found.set(w.path, { key, ...(await testTool("suggest", w.path)) });
+          this.found.set(w.path, { key, at: Date.now(), ...(await this.suggest(w)) });
+          if (this.trouble.get(w.path)?.of === "look") this.trouble.delete(w.path);
         } catch (e) {
-          this.found.set(w.path, { key, now: [], options: [], error: String(e.message ?? e) });
+          this.fail(w, e, "look");
+          this.lookDue = Date.now() + 10000;
         }
         this.looking = false;
         this.share();
         cx.notify();
       });
     }
-    for (const c of (pr?.checks?.failed ?? []).slice(0, LOGS))
-      if (c.url && !this.logs[c.url]) {
-        this.logs[c.url] = { busy: true };
-        cx.spawn(async cx => {
-          try {
-            this.logs[c.url] = await tool("checklog.py", ["show", w.path, c.url], 90000);
-          } catch (e) {
-            this.logs[c.url] = { error: String(e.message ?? e) };
-          }
-          this.share();
-          cx.notify();
-        });
-      }
-    if (r?.at !== this.askedAt) {
-      this.askedAt = r?.at; // another result: what was asked about the last one doesn't count
+    for (const c of failed.slice(0, LOGS)) {
+      const log = this.logs[c.url];
+      if (!c.url || (log && !log.short && !(log.error && Date.now() - log.at > AGAIN))) continue;
+      this.logs[c.url] = log?.short ? { ...log, short: false } : { busy: true };
+      cx.spawn(async cx => {
+        try {
+          this.logs[c.url] = await tool("checklog.py", ["show", w.path, c.url], 90000);
+        } catch (e) {
+          this.logs[c.url] = { error: String(e.message ?? e), at: Date.now() };
+        }
+        this.share();
+        cx.notify();
+      });
+    }
+    const result = `${w.path} ${r?.at} ${failed.map(c => c.url ?? c.name)}`;
+    if (result !== this.askedAt) {
+      this.askedAt = result; // another result: what was asked about the last one doesn't count
       for (const id of this.asked.keys()) if (this.asked.get(id) === "sent") this.asked.delete(id);
     }
   }
-  /** For a copy of it, which doesn't look by itself, and for when the window loads its parts again. */
+  /** For a copy of it, which doesn't look by itself, and for when the window loads its parts again. Of a log only what shows: this is written to a file. */
   share() {
-    const logs = Object.fromEntries(Object.entries(this.logs).filter(([, log]) => log.text));
-    kept.checked.set({ found: Object.fromEntries(this.found), logs });
+    const there = new Set(worktrees().map(w => w.path)),
+      fails = new Set(prs().flatMap(pr => (pr.checks?.failed ?? []).map(c => c.url)));
+    for (const path of this.found.keys()) if (!there.has(path)) this.found.delete(path);
+    for (const url of Object.keys(this.logs)) if (!fails.has(url)) delete this.logs[url];
+    const logs = Object.entries(this.logs).filter(([, log]) => log.text);
+    kept.checked.set({
+      found: Object.fromEntries(this.found),
+      logs: Object.fromEntries(logs.map(([url, log]) => [url, { text: gist(log.text), short: true }])),
+    });
+  }
+  fail(w, e, of = null) {
+    this.trouble.set(w.path, { words: String(e.message ?? e), of });
   }
   /** The code host's checks that failed before and don't anymore. They are told until you change something. */
   gone(w, pr) {
-    const failed = pr?.checks?.failed ?? [],
-      was = this.failed.get(w.path);
+    const key = `${w.path}\n${w.branch}\n${pr?.number}`,
+      failed = pr?.checks?.failed ?? [],
+      was = this.failed.get(key),
+      again = pr?.checks?.running > 0; // one that runs again isn't fixed yet
     if (failed.length) {
-      this.failed.set(w.path, { names: new Map([...(was?.names ?? []), ...failed.map(c => [c.name, c])]), stamp: null });
-      return [...(was?.names.values() ?? [])];
+      this.failed.set(key, { names: new Map([...(was?.names ?? []), ...failed.map(c => [c.name, c])]), stamp: null });
+      return again ? [] : [...(was?.names.values() ?? [])];
     }
-    if (!was || pr?.ci !== "SUCCESS") return [];
+    if (!was || again || pr?.ci !== "SUCCESS") return [];
     was.stamp ??= w.stamp ?? "";
     if (was.stamp !== (w.stamp ?? "")) {
-      this.failed.delete(w.path);
+      this.failed.delete(key);
       return [];
     }
     return [...was.names.values()];
   }
 
   /** Runs them. What was only found in the project's files is saved first: from now on it is what this project is checked with. */
-  check(w, cx, { all = false, more = [] } = {}) {
+  check(w, cx, { all = againAll(w), more = [] } = {}) {
     const have = this.found.get(w.path);
     if (this.busy || !have) return;
-    const own = have.now.length ? have.now : have.options;
+    this.trouble.delete(w.path);
     if (have.now.length && !more.length) return ask(w, all);
     this.busy = true;
-    this.error = null;
     cx.spawn(async cx => {
       try {
-        await testTool("set", w.path, JSON.stringify([...own, ...more].map(({ folder, command }) => ({ folder, command }))));
+        const { now } = await this.suggest(w), // they may have been saved somewhere else in the meantime
+          list = [...(now.length ? now : have.options), ...more];
+        if (list.length > now.length) await testTool("set", w.path, JSON.stringify(list.map(({ folder, command }) => ({ folder, command }))));
         await readSettings();
         ask(w, all);
       } catch (e) {
-        this.error = String(e.message ?? e);
+        this.fail(w, e);
       }
       this.busy = false;
       cx.notify();
     });
+  }
+  /** Is there anything to check again by itself once the chat is done? In a teammate's worktree nothing runs by itself: it is their code. */
+  follows(w) {
+    return Boolean(this.found.get(w.path)?.now.length && known(w).r && !waitsForYou(w));
   }
   /** Hands some of the rows to the chat. Once it is done with them, they are checked again. */
   hand(w, rows, id, pr, cx) {
     const key = `${w.path} ${id}`;
     if (this.asked.get(key) || !rows.length) return;
     this.asked.set(key, "busy");
-    const now = this.found.get(w.path)?.now ?? [];
+    const all = rows.length + (id === "all" ? (known(w).r?.more ?? 0) : 0);
     cx.spawn(async cx => {
-      const sent = await askAgent(
-        w,
-        askAbout(
-          rows,
-          pr,
-          now.map(s => (s.folder ? `cd ${s.folder} && ${s.command}` : s.command)),
-        ),
-      );
+      const sent = await askAgent(w, askAbout(rows, pr, this.found.get(w.path)?.now, { all, theirs: waitsForYou(w) }));
       if (sent) this.asked.set(key, "sent");
       else this.asked.delete(key);
-      // In a teammate's worktree nothing runs by itself: it is their code.
-      if (sent && now.length && known(w).r && !ownerOf(w) && rows.some(x => x.kind !== "note")) askAfter(w);
+      if (sent && this.follows(w) && rows.some(x => x.kind !== "note")) askAfter(w);
       cx.notify();
     });
   }
   open(w, x, cx) {
-    if (x.file) {
-      openFile(w.path, x.file, "file", x.line);
-      if (foldsOf(layout()).files) bring("files");
-    } else if (x.url) openUrl(cx, x.url);
+    if (x.file) openFile(w.path, x.file, "file", x.line);
+    else if (x.url) openUrl(cx, x.url);
   }
 
   // --- drawing ---------------------------------------------------------------------------------
@@ -214,7 +232,11 @@ export class Checks {
           slim ? `Ask ${agentName()}` : broken.length === 1 ? `Ask ${agentName()} to fix it` : `Ask ${agentName()} to fix them`,
           t,
           (_e, cx) => this.hand(w, broken, "all", pr, cx),
-          { tip: ownerOf(w) ? null : `${agentName()} changes the code here, and posts or pushes nothing. When it is done, all of it is checked again.` },
+          {
+            tip: waitsForYou(w)
+              ? null
+              : `${agentName()} changes the code here, and posts or pushes nothing.${this.follows(w) ? " When it is done, all of it is checked again." : ""}`,
+          },
         ),
       check: () => button("checks-run", this.state.r ? "Check again" : "Check now", "main", t, (_e, cx) => this.check(w, cx), { busy: this.busy }),
       everything: () => button("checks-all", "Check everything", "quiet", t, (_e, cx) => this.check(w, cx, { all: true })),
@@ -263,7 +285,9 @@ export class Checks {
           ? []
           : [
               { id: "checks-output", text: "Show the full output", fn: () => openTests(w, { show: "output" }) },
-              { id: "checks-everything", text: "Check everything, not only your changes", fn: (_e, cx) => this.check(w, cx, { all: true }) },
+              againAll(w)
+                ? { id: "checks-changed", text: "Check only your changes", fn: (_e, cx) => this.check(w, cx, { all: false }) }
+                : { id: "checks-everything", text: "Check everything, not only your changes", fn: (_e, cx) => this.check(w, cx, { all: true }) },
             ]),
         { id: "checks-commands", text: "Change the commands", fn: () => openTests(w, { show: "commands" }) },
       ],
@@ -278,12 +302,7 @@ export class Checks {
   }
   /** What was looked at, side by side. */
   parts(list, offers, w, t) {
-    const all = [
-      ...list,
-      ...(offers.length
-        ? [{ id: "offer", name: offers.map(s => ({ types: "Types", lint: "Lint" })[s.kind]).join(" and "), says: "Add", bits: [["input", 1]] }]
-        : []),
-    ];
+    const all = [...list, ...(offers.length ? [{ id: "offer", name: offers.map(s => NAMES[s.kind]).join(" and "), says: "Add", bits: [["input", 1]] }] : [])];
     return h_flex()
       .flex_none()
       .px(SPACE.page)
@@ -317,24 +336,26 @@ export class Checks {
       );
   }
   row(x, i, w, pr, t) {
-    const quiet = x.now === "note" || x.now === "fixed",
+    const quiet = ["note", "fixed", "other"].includes(x.now),
       mark = {
         broken: () => icon("x", ICON.small, t.negative),
         checking: () => icon("spinner", ICON.small, t.accent).spin(900),
         waits: () => div().size(9).rounded(circle(9)).border_1().border_color(t.dim),
         fixed: () => icon("circle-check", ICON.small, t.positive),
+        other: () => icon("x", ICON.small, t.dim),
         note: () => div().w(7).h(2).rounded(ROUND.hair).bg(t.dim),
       }[x.now](),
       [says, tone] = { checking: ["Checking again", t.accent], waits: ["Waits", t.muted], fixed: ["Fixed", t.positive] }[x.now] ?? [x.from, t.dim],
-      place = x.file ? `${x.file.split("/").pop()}${x.line ? `:${x.line}` : ""}` : x.url ? "Open it" : null,
-      can = x.now === "broken" || x.id === "alone",
+      place = x.file ? `${x.file.split("/").pop()}${x.line ? `:${x.line}` : ""}` : x.url ? "Open it" : (x.shows ?? null),
+      can = x.now === "broken" || x.now === "other" || x.id === "alone",
       over = can && (this.over === x.id || this.asked.get(`${w.path} ${x.id}`));
+    // As high as the words that it takes the place of, or the rows below would jump.
     const side = over
-      ? this.toAgent(`checks-ask-${i}`,
+      ? h_flex().flex_none().h(HEIGHT.chip).items_center().child(this.toAgent(`checks-ask-${i}`,
           `${w.path} ${x.id}`, x.id === "alone" ? "Ask for one" : this.width < 520 ? "Ask" : `Ask ${agentName()}`, t, (_e, cx) => {
           cx.stop_propagation?.();
           this.hand(w, [x], x.id, pr, cx);
-        }, { size: "inset" }) // prettier-ignore
+        }, { size: "inset" })) // prettier-ignore
       : says
         ? words(says, TEXT.small, legible(tone, t)).flex_none().line_height(`${HEIGHT.chip}px`)
         : null;
@@ -381,7 +402,7 @@ export class Checks {
               .children(
                 place
                   ? [
-                      words(place, TEXT.small, quiet ? legible(t.dim, t) : legible(t.accent, t))
+                      words(place, TEXT.small, quiet && !x.shows ? legible(t.dim, t) : legible(t.accent, t))
                         .flex_none()
                         .line_height(`${HEIGHT.chip}px`),
                     ]
@@ -414,13 +435,17 @@ export class Checks {
               : [],
           ),
       );
-    const tip = [wrapped(x.title), x.rule, x.file && `${x.file}${x.line ? `:${x.line}` : ""}`, x.files?.join("\n")].filter(Boolean).join("\n");
-    return x.file || x.url ? press(el.tooltip(tip), (_e, cx) => this.open(w, x, cx)) : el.tooltip(tip);
+    const tip = [x.title.length > 60 && wrapped(x.title), x.rule, x.file && `${x.file}${x.line ? `:${x.line}` : ""}`, x.files?.join("\n")]
+      .filter(Boolean)
+      .join("\n");
+    if (x.shows) return press(el, () => (this.others = x.shows === "Show" ? w.path : null));
+    const told = tip ? el.tooltip(tip) : el;
+    return x.file || x.url ? press(told, (_e, cx) => this.open(w, x, cx)) : told;
   }
   /** Before anything ran: what would. */
   plan(w, have, t) {
     const list = have.now.length ? have.now : have.options,
-      host = known(w).pr?.checks;
+      host = this.state.pr?.checks;
     return v_flex()
       .flex_none()
       .px(SPACE.roomy)
@@ -430,14 +455,7 @@ export class Checks {
           h_flex()
             .gap(SPACE.wide)
             .items_center()
-            .child(
-              div()
-                .flex_none()
-                .w(40)
-                .text_size(TEXT.body)
-                .text_color(t.foreground)
-                .child({ types: "Types", lint: "Lint", tests: "Tests", own: "Yours" }[s.kind]),
-            )
+            .child(div().flex_none().w(40).text_size(TEXT.body).text_color(t.foreground).child(NAMES[s.kind]))
             .child(
               h_flex()
                 .id(`checks-command-${s.folder}-${s.kind}`)
@@ -512,7 +530,7 @@ export class Checks {
       .flex_none()
       .border_t(1)
       .border_color(t.input)
-      .children(stopped ? [div().px(SPACE.page).pt(SPACE.normal).text_size(TEXT.small).text_color(legible(t.negative, t)).child(stopped)] : [])
+      .children(stopped ? [div().px(SPACE.page).pt(SPACE.normal).child(wrong(stopped, t))] : [])
       .child(
         h_flex()
           .h(44)
@@ -544,11 +562,12 @@ export class Checks {
   start(w, cx) {
     if (this.starting) return;
     this.starting = true;
+    this.trouble.delete(w.path);
     cx.spawn(async cx => {
       try {
         await startStack(w, cx, false);
       } catch (e) {
-        this.error = String(e.message ?? e);
+        this.fail(w, e);
       }
       this.starting = false;
       cx.notify();
@@ -587,19 +606,27 @@ export class Checks {
     const now = known(w),
       have = this.found.get(w.path) ?? null,
       commands = have && (have.now.length || have.options.length),
-      rows = rowsOf({ ...now, logs: this.logs, gone: this.gone(w, now.pr) }),
+      rows = rowsOf({ ...now, logs: this.logs, gone: this.gone(w, now.pr), others: this.others === w.path }),
       waits = rows.some(x => x.now === "waits");
     this.state = now;
     const ran = Boolean(now.r?.state || now.r?.running),
-      h = headOf({ rows, r: now.r, pr: now.pr, commands, fixing: now.fixing ? agentName() : null, host: hostName(w.repo), owner: ownerOf(w) }),
+      h = headOf({
+        rows,
+        r: now.r,
+        pr: now.pr,
+        commands,
+        fixing: now.fixing ? agentName() : null,
+        host: hostName(w.repo),
+        owner: ownerOf(w) ?? (unsure(w) ? "somebody" : null),
+      }),
       kinds = (have?.now ?? []).map(s => s.kind),
       offers = ran && !now.r.running && have?.now.length ? have.options.filter(s => ["types", "lint"].includes(s.kind) && !kinds.includes(s.kind)) : [];
     const foot = this.app(w, t),
-      error = this.error ?? have?.error;
+      error = this.trouble.get(w.path)?.words;
     return root
       .child(this.head(w, h, rows, now.pr, t))
       .children(ran || rows.length ? [this.parts(partsOf({ ...now, kinds, waits }), offers, w, t)] : [])
-      .children(error ? [div().flex_none().px(SPACE.page).pb(SPACE.normal).text_size(TEXT.small).text_color(legible(t.negative, t)).child(error)] : [])
+      .children(error ? [div().flex_none().px(SPACE.page).pb(SPACE.normal).child(wrong(error, t))] : [])
       .child(
         v_flex()
           .id("checks-rows")

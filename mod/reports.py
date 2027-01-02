@@ -7,11 +7,14 @@ import re
 
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\r(?!\n)")
 LINE = r"[^\s()'\":]+\.\w+:\d+"
+CODES = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 MOST, LONG = 50, 1200
+WIDE, MANY = 2000, 300  # characters of a line, and failures of one kind, that are looked at: output can be anything, and the patterns below must come to an end
 
 
 def plain(text):
-    return ANSI.sub("", text).replace("\r\n", "\n")
+    """Without colors and any other code: some of this is handed to a terminal later."""
+    return "\n".join(line[:WIDE] for line in CODES.sub("", ANSI.sub("", text.replace("\r\n", "\n"))).split("\n"))
 
 
 def fail(name, message="", at=None):
@@ -45,7 +48,7 @@ def find(pattern, text):
 
 def pytest(text):
     out = []
-    for kind, where, said in re.findall(r"^(FAILED|ERROR) ([^\s\[]+(?:\[.*?\])?)(?: - (.*))?$", text, re.M):
+    for kind, where, said in re.findall(r"^(FAILED|ERROR) ([^\s\[]+(?:\[.*?\])?)(?: - (.*))?$", text, re.M)[:MANY]:
         file, _, name = where.partition("::")
         if "." not in file:
             continue
@@ -102,7 +105,7 @@ def node(text):
 
 
 def go(text):
-    out, all_ = [], blocks(text, r"^\s*--- FAIL: (\S+)", r"^(?:\s*--- (?:PASS|SKIP)|FAIL\b|ok\s|=== )")
+    out, all_ = [], blocks(text, r"^\s*--- FAIL: (\S+)", r"^(?:\s*--- (?:PASS|SKIP)|FAIL\b|ok\s|=== )")[:MANY]
     for m, lines in all_:
         if any(other[1].startswith(m[1] + "/") for other, _ in all_):
             continue  # its parts say why
@@ -114,7 +117,7 @@ def go(text):
 
 def cargo(text):
     out = []
-    for name in dict.fromkeys(re.findall(r"^test (\S+)(?: - .*)? \.\.\. FAILED$", text, re.M)):
+    for name in dict.fromkeys(re.findall(r"^test (\S+)(?: - .*)? \.\.\. FAILED$", text, re.M)[:MANY]):
         m = re.search(rf"thread '{re.escape(name)}'(?: \(\d+\))? panicked at (?:'(.*?)', )?(\S+?:\d+):\d+:?\n?(.*?)(?=^note: |^$|^---- |\Z)", text, re.M | re.S)
         out.append(fail(name.replace("::", " › "), (m[1] or m[3]) if m else "", m and m[2]))
     out += [fail("It doesn't compile", said, at) for said, at in re.findall(r"^error(?:\[\w+\])?: (.+)\n\s*--> (\S+:\d+):\d+", text, re.M)]
@@ -153,7 +156,7 @@ def mix(text):
 
 def jvm(text):
     out = [fail(name, said, f"{name.split('.')[0]}.java:{line}") for name, line, said in re.findall(r"^\[ERROR\]\s+(\w+\.\w+)(?:\(.*?\))?:(\d+)(?:->\S+)? (.*)$", text, re.M)]
-    for m, lines in blocks(text, r"^(\S+(?: > .+)+) FAILED$", r"^\d+ tests completed"):
+    for m, lines in blocks(text, r"^(\S+ > .+) FAILED$", r"^\d+ tests completed"):
         body = "\n".join(lines)
         out.append(fail(m[1].replace(" > ", " › "), lines[0].strip() if lines else "", find(r"at (?:.*\()?(\w+\.(?:java|kt|groovy|scala):\d+)\)?", body)))
     return out
@@ -228,25 +231,32 @@ def read(text, ends=None, kind="tests"):
     return {"failures": out[:MOST], "passed": passed, "failed": max(failed or 0, len(out)) if out or failed is not None else None}
 
 
-FILE = r"(?:[A-Za-z]:[\\/])?[^\s:()'\"][^:()\n'\"]*\.\w+"
+# A folder may be called (auth), or Ann's. A bracket that doesn't close belongs to the text around the path.
+INSIDE = r"\([^:()\n'\"]*\)"
+FILE = rf"(?:[A-Za-z]:[\\/])?(?:{INSIDE}|[^\s:()'\"])(?:[^:()\n'\"]|{INSIDE}|(?<=\w)'(?=\w))*\.\w+"
 SAYS = (  # one line for each problem. What only warns is no problem
     re.compile(rf"^(?P<file>{FILE})\((?P<line>\d+),\d+\): (?P<level>error|warning) (?P<rule>\w+): (?P<said>.+)$"),  # tsc
-    re.compile(rf"^\s*(?P<file>{FILE}):(?P<line>\d+)(?::\d+)?:?(?: -)? (?:(?P<level>error|warning|note|info|hint)\b:? ?)?(?P<rule>TS\d+(?=: )|[A-Z]+\d+(?= ))?:? ?(?:\[\*\] )?(?P<said>\S.*)$"),
+    re.compile(rf"^\s*(?P<file>{FILE}):(?P<line>\d+)(?::\d+)?:?(?: -)? (?:(?P<level>error|warning|note|information|info|hint)\b:? ?)?(?P<rule>TS\d+(?=: )|[A-Z]+\d+(?= ))?:? ?(?:\[\*\] )?(?P<said>\S.*)$"),
 )
 
 
 def problems(text):
     """[{name, message, at, rule}]: what type checks and linters found, in their own words."""
     out, file, head = [], None, None
-    for line in plain(text).split("\n"):
-        row = re.match(r"^\s+(\d+):\d+\s+(error|warning)\s+(.+?)(?:\s{2,}(\S+))?\s*$", line) if file else None
-        if row:  # eslint: the file has a line of its own, above its problems
+    for line in text.split("\n"):
+        line = re.sub(r"^vet: ", "", line).rstrip()  # go vet, about what doesn't compile
+        row = re.match(r"^\s+(\d+):\d+\s+(error|warning)\s+(\S.*)$", line) if file else None
+        if row:  # eslint: the file has a line of its own, above its problems, and the rule is at the end, apart
+            said, _, rule = row[3].rpartition("  ")
+            said, rule = (said, rule) if said and " " not in rule else (row[3], None)
             if row[2] == "error":
-                out.append({**fail(row[3], "", f"{file}:{row[1]}"), "rule": row[4]})
+                out.append({**fail(said, "", f"{file}:{row[1]}"), "rule": rule})
             continue
         if re.match(rf"^{FILE}$", line):
             file = line.strip()
             continue
+        if line and line[0] not in " \t":
+            file = None  # what follows isn't about that file anymore
         biome = re.match(rf"^({FILE}):(\d+):\d+ ((?:lint|parse|suppressions)\S*)", line)
         if biome:
             head = biome
@@ -257,16 +267,26 @@ def problems(text):
                 out.append({**fail(said[1], "", f"{head[1]}:{head[2]}"), "rule": head[3]})
                 head = None
             continue
+        nowhere = re.match(r"^error (TS\d+): (.+)$", line)
+        if nowhere:  # about the project as a whole
+            out.append({**fail(nowhere[2]), "rule": nowhere[1]})
+            continue
         m = next((m for m in (r.match(line) for r in SAYS) if m), None)
-        if m and m["level"] in (None, "error"):
-            rule = m["rule"] or (re.search(r"\s+[\[(]([\w/-]+)[\])]$", m["said"]) or [None, None])[1]
-            out.append({**fail(re.sub(r"\s+[\[(][\w/-]+[\])]$", "", m["said"]), "", f"{m['file']}:{m['line']}"), "rule": rule})
-    return out
+        if not m:
+            continue
+        said, level, rule = m["said"], m["level"], m["rule"]
+        end = re.search(r"\[(Error|Warning)/([^\[\]]+)\]$", said) or re.search(r"[\[(]()([\w/-]+)[\])]$", said)
+        if end and said[:end.start()].endswith(" "):
+            said, level, rule = said[:end.start()].rstrip(), end[1].lower() or level, rule or end[2]
+        if level in (None, "error"):
+            out.append({**fail(said, "", f"{m['file']}:{m['line']}"), "rule": rule})
+    # rustc, and so clippy
+    return out + [{**fail(said, "", at), "rule": rule or None} for rule, said, at in re.findall(r"^error(?:\[(\w+)\])?: (.+)\n\s*--> (\S+:\d+):\d+", text, re.M)]
 
 
 HINTS = (
     ("stack", r"ECONNREFUSED|[Cc]onnection refused|[Cc]ould not (?:connect|translate host)|Cannot connect to the Docker daemon|docker daemon|getaddrinfo (?:ENOTFOUND|EAI_AGAIN)|Name or service not known|service \"\S+\" is not running|dial tcp .*connect:"),
-    ("missing", r"command not found|not recognized as an internal|No such file or directory: |No module named (?:pytest|django|'(?:pytest|django)')|Cannot find (?:module|package) '[^./]|ERR_PNPM_RECURSIVE_EXEC|Could not find gem|bundler: command|cannot find package|: No such file or directory$"),
+    ("missing", r"command not found|not recognized as an internal|No such file or directory: |No module named (?:pytest|django|'(?:pytest|django)')|Cannot find (?:module|package) '[^./]|ERR_PNPM_RECURSIVE_EXEC|Could not find gem|canceled due to missing packages|bundler: command|cannot find package|: No such file or directory$"),
 )
 
 

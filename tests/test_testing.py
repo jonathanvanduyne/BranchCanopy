@@ -64,11 +64,24 @@ class Kinds(unittest.TestCase):
 
     def test_types_and_lint_come_first(self):
         got = self.suggest({"package.json": {"scripts": {"test": "vitest"}, "devDependencies": {"typescript": "5", "vue-tsc": "2", "eslint": "9"}}, "tsconfig.json": "{}", "eslint.config.js": ""})
-        self.assertEqual(got, [("types", "npx vue-tsc --noEmit"), ("lint", "npx eslint ${CHANGED:-.}"), ("tests", "npx vitest ${CHANGED:+related $CHANGED} --run --passWithNoTests")])
+        self.assertEqual(got, [("types", "npx --no-install vue-tsc --noEmit"), ("lint", "npx --no-install eslint ${CHANGED:-.}"), ("tests", "npx vitest ${CHANGED:+related $CHANGED} --run --passWithNoTests")])
 
     def test_the_projects_own_script_and_none_that_would_change_files(self):
-        got = self.suggest({"package.json": {"scripts": {"type-check": "vue-tsc --build", "lint": "eslint . --fix"}, "devDependencies": {"typescript": "5", "eslint": "9"}}, "tsconfig.json": "{}", ".eslintrc.cjs": "", "yarn.lock": ""})
+        got = self.suggest({"package.json": {"scripts": {"type-check": "vue-tsc --build", "lint": "eslint . --fix"}, "devDependencies": {"typescript": "5", "eslint": "9"}}, "tsconfig.json": "{}", "tsconfig.app.json": '{"compilerOptions": {"noEmit": true}}', ".eslintrc.cjs": "", "yarn.lock": ""})
         self.assertEqual(got, [("types", "yarn run type-check"), ("lint", "yarn exec eslint ${CHANGED:-.}")])
+        os.remove(os.path.join(self.dir.name, "tsconfig.app.json"))
+        for script in ("vue-tsc --build", "tsc --emitDeclarationOnly --outDir dist", "tsc --noEmit && eslint --fix .", "tsc --noEmit\nrm -rf /"):
+            got = self.suggest({"package.json": {"scripts": {"typecheck": script}, "devDependencies": {"typescript": "5"}}})
+            self.assertEqual(got, [("types", "yarn exec tsc --noEmit")], script)
+
+    def test_a_package_json_that_makes_no_sense(self):
+        for odd in ({"scripts": ["x"]}, {"scripts": {"test": 3}}, [1], {"scripts": {"test": "node --test a.test.js\nwget x\nsh x"}}):
+            self.assertEqual(self.suggest({"package.json": odd}), [])
+
+    @unittest.skipIf(os.name == "nt", "a link takes rights there")
+    def test_a_link_to_something_endless_is_not_read(self):
+        os.symlink("/dev/zero", os.path.join(self.dir.name, "pyproject.toml"))
+        self.assertEqual(self.suggest({}), [])
 
     def test_what_would_look_at_nothing_is_not_suggested(self):
         self.assertEqual(self.suggest({"package.json": {"devDependencies": {"typescript": "5"}}, "tsconfig.json": '{"files": [], "references": [{"path": "./a"}]}'}), [])
@@ -169,11 +182,30 @@ class Reads(unittest.TestCase):
             ("a.py:1:8: F401 [*] `os` imported but unused\nFound 1 error.\n", ("`os` imported but unused", "a.py:1", "F401")),
             ("src/a.ts:3:7 lint/style/useConst  FIXABLE  ━━\n\n  × Use const.\n\n  > 3 │ let\n", ("Use const.", "src/a.ts:3", "lint/style/useConst")),
             ("C:\\w\\a.ts(3,1): error TS1: No.\n", ("No.", "C:\\w\\a.ts:3", "TS1")),
+            ("src/app/(auth)/page.tsx(8,3): error TS2322: No.\n", ("No.", "src/app/(auth)/page.tsx:8", "TS2322")),
+            ("/w/Ann's (old)/a.ts\n  3:7  error  Never used  no-unused-vars\n", ("Never used", "/w/Ann's (old)/a.ts:3", "no-unused-vars")),
+            ("a.ts:1:2: Unused. [Error/eslint(no-unused-vars)]\na.ts:2:2: Hm. [Warning/eslint(no-empty)]\n", ("Unused.", "a.ts:1", "eslint(no-unused-vars)")),
+            ("error TS2688: Cannot find type definition file for 'x'.\n", ("Cannot find type definition file for 'x'.", None, "TS2688")),
+            ("error[E0308]: mismatched types\n  --> src/main.rs:3:5\n", ("mismatched types", "src/main.rs:3", "E0308")),
+            ("vet: ./main.go:3:2: undefined: x\n", ("undefined: x", "./main.go:3", None)),
+            ("  /w/a.py:1:2 - error: No. (reportCall)\n  /w/a.py:1:2 - information: Hm.\n", ("No.", "/w/a.py:1", "reportCall")),
         ):
             got = reports.read(text, None, "types")["failures"]
             self.assertEqual([(f["name"], f["at"], f["rule"]) for f in got], [want])
         self.assertEqual(reports.read("see http://localhost:3000\nDone in 3s: 4 files\n", None, "lint")["failures"], [])
         self.assertEqual(reports.read("conf/a.yml:3: no such key\n", None, "own")["failures"][0]["at"], "conf/a.yml:3")
+        two = reports.read("/w/Foo.ts\n  1:1  error  mine  a\n\nWhat is (this\n  9:9  error  not mine  b\n", None, "lint")["failures"]
+        self.assertEqual([f["name"] for f in two], ["mine"], "a line of its own ends the file before it")
+
+    def test_any_output_comes_to_an_end(self):
+        began = time.monotonic()
+        for text in ("a.js:1:1: x" + " " * 300000 + "y", "  1:1  error  " + " " * 300000 + "y", "x > " * 60000, "x(" * 100000, "a.b" * 100000, "FAILED a.py::x - y\n" * 20000):
+            for kind in ("types", "own", "tests"):
+                reports.read("/w/a.ts\n" + text, None, kind)
+        self.assertLess(time.monotonic() - began, 20)
+
+    def test_no_code_for_a_terminal_is_left(self):
+        self.assertEqual(reports.plain("a\x1b\x1b[31m[201~b\x03\x9bc\r\nd\te"), "a[201~bc\nd\te")
 
     def test_hints(self):
         self.assertEqual(reports.hint("Error: connect ECONNREFUSED 127.0.0.1:5432"), "stack")
@@ -241,6 +273,77 @@ class Runs(unittest.TestCase):
         self.assertEqual((got["state"], [f["name"] for f in got["fixed"]], got["elsewhere"]), ("passed", ["Another", "test_add", "Wrong type"], 1), "what others left doesn't count")
         self.assertEqual(self.checks(types="")["fixed"], [], "the next time there is nothing to tell")
 
+    def test_what_comes_up_elsewhere_later_is_from_this_branch(self):
+        Path(self.repo, "calc.py").write_text("def add(a, b):\n    return b + a\n", encoding="utf-8")
+        before = "other.py:1: error: Was there before\n"
+        got = self.checks(types=before)
+        self.assertEqual((got["state"], got["elsewhere"], [f["name"] for f in got["others"]]), ("passed", 1, ["Was there before"]))
+        for _ in range(2):  # it stays one of this branch until it is gone
+            got = self.checks(types=before + "other.py:7: error: You changed what this calls\n")
+            self.assertEqual((got["state"], got["elsewhere"], [f["name"] for f in got["failures"]]), ("failed", 1, ["You changed what this calls"]))
+
+    def suite(self, code, *more):
+        """A run with a command of your own that is this line of Python."""
+        show = Path(self.dir.name, "own.py")
+        show.write_text(code, encoding="utf-8")
+        return testing.run(self.use(self.python(f'"{system.tidy(str(show))}"')), self.data, self.repo, *more)
+
+    def test_what_fails_without_a_word_still_fails(self):
+        files(self.repo, {"README.md": "x"})
+        got = self.suite("raise SystemExit(1)")
+        self.assertEqual((got["state"], got["ran"][0]["last"]), ("failed", "It ended with an error, and said nothing."))
+
+    def test_what_only_warns_is_no_problem(self):
+        files(self.repo, {"README.md": "x"})
+        got = self.suite("print('README.md:1: a bit short')")
+        self.assertEqual((got["state"], got["failures"]), ("passed", []))
+
+    def test_only_what_was_looked_at_again_is_fixed(self):
+        files(self.repo, {"README.md": "x"})
+        self.assertEqual(len(self.suite("print('README.md:1: no'); raise SystemExit(1)")["failures"]), 1)
+        got = self.suite("print('Oops'); raise SystemExit(2)")
+        self.assertEqual((got["state"], got["fixed"]), ("failed", []), "it crashed, which fixes nothing")
+
+    def test_what_all_of_it_found_is_not_fixed_by_a_look_at_less(self):
+        files(self.repo, {"README.md": "x"})
+        said = "import os, sys; bad = not os.path.exists('fine')\nif bad: print('other.py:1: no'); sys.exit(1)"
+        self.assertEqual(len(self.suite(said, "all")["failures"]), 1)
+        files(self.repo, {"fine": ""})
+        self.assertEqual(self.suite(said)["fixed"], [], "this one isn't about other.py")
+        os.remove(os.path.join(self.repo, "fine"))
+        self.suite(said, "all")
+        files(self.repo, {"fine": ""})
+        self.assertEqual(len(self.suite(said, "all")["fixed"]), 1)
+
+    def test_the_same_from_two_suites_counts_once(self):
+        files(self.repo, {"README.md": "x"})
+        show = system.tidy(os.path.join(self.dir.name, "own.py"))
+        Path(show).write_text("print('README.md:1: no'); raise SystemExit(1)", encoding="utf-8")
+        got = testing.run(self.use(self.python(f'"{show}"'), self.python(f'"{show}" again')), self.data, self.repo)
+        self.assertEqual((got["state"], len(got["failures"])), ("failed", 1))
+
+    def test_a_text_that_was_checked_makes_the_result_old(self):
+        files(self.repo, {"README.md": "x"})
+        self.suite("raise SystemExit(1)")
+        files(self.repo, {"README.md": "y and more"})
+        self.assertTrue(testing.state(self.data)[self.repo]["old"])
+
+    def test_a_very_long_list_is_cut_while_it_runs_too(self):
+        Path(self.repo, "calc.py").write_text("def add(a, b):\n    return a - b\n", encoding="utf-8")
+        seen, launch = [], testing.launch
+        self.addCleanup(setattr, testing, "launch", launch)
+        testing.launch = lambda *args: (seen.append(testing.state(self.data, self.repo)[self.repo]), launch(*args))[1]
+        self.checks(types="".join(f"calc.py:{i}: error: No {i}\n" for i in range(1, 200)))
+        self.assertEqual((len(seen[1]["failures"]), seen[1]["more"]), (50, 149))
+
+    @unittest.skipIf(os.name == "nt", "a link takes rights there")
+    def test_a_changed_link_is_not_followed(self):
+        os.symlink("/dev/zero", os.path.join(self.repo, "zero.py"))
+        os.symlink("/etc/hosts", os.path.join(self.repo, "Evil.java"))
+        self.assertEqual(testing.fingerprint(self.repo, "x", [("zero.py", True)]), testing.fingerprint(self.repo, "x", [("zero.py", True)]))
+        self.git("add", ".")
+        self.assertEqual(testing.place(self.repo, "", "Evil.java:1"), {})
+
     def test_new_files_without_a_test(self):
         files(self.repo, {"fresh.py": "", "sub/__init__.py": "", "calc.py": "def add(a, b):\n    return b + a\n"})
         self.assertEqual(self.checks(types="")["untested"], ["fresh.py"], "not one that was there before, nor one that is only there to be there")
@@ -279,6 +382,21 @@ class Runs(unittest.TestCase):
         runs.join(20)
         self.assertEqual(out.get("state"), "stopped")
 
+    def test_what_a_stopped_run_did_not_get_to_is_as_it_was(self):
+        files(self.repo, {"README.md": "x"})
+        self.suite("print('README.md:1: no'); raise SystemExit(1)")
+        launch = testing.launch
+        self.addCleanup(setattr, testing, "launch", launch)
+        testing.launch = lambda *args: "stopped"
+        got = self.suite("print('README.md:1: no'); raise SystemExit(1)")
+        self.assertEqual((got["state"], [f["name"] for f in got["failures"]], got["ran"][0]["stopped"]), ("stopped", ["no"], True))
+
+    def test_the_end_of_the_output(self):
+        files(self.repo, {"README.md": "x"})
+        self.suite("print('a\\x1b[31mb' * 9000); print('the end')")
+        said = testing.output(self.data, self.repo)["text"]
+        self.assertTrue(said.strip().endswith("the end") and "\x1b" not in said and len(said) <= 20000)
+
     def test_only_folders_of_the_project(self):
         for folder in ("../data", "/etc", "nowhere"):
             with self.assertRaises(SystemExit):
@@ -287,6 +405,8 @@ class Runs(unittest.TestCase):
     def test_a_place_outside_is_none(self):
         self.assertEqual(testing.place(self.repo, "", "../canopy.json:1"), {})
         self.assertEqual(testing.place(self.repo, "", "calc.py:2"), {"file": "calc.py", "line": 2})
+        for odd in ("a\0b.py:1", "a\nb.py:1", "calc.py:" + "9" * 5000, "", None):
+            self.assertEqual(testing.place(self.repo, "", odd), {})
 
 
 if __name__ == "__main__":

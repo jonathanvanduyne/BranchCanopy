@@ -108,7 +108,7 @@ function promptFor(n, pr) {
   if (n.review)
     return `Help me review pull request #${pr?.number} by ${pr?.author}, which is checked out here:\n${pr?.url}\n\nRead its description and discussion ${through(pr)}, then the diff against ${pr?.base ?? "the base branch"}. Tell me what it changes and what I should look at closely, and list real problems with file and line, the most important first. This is a teammate's branch: change no code here. ${HOLD}`;
   if (n.check || n.id === "checks")
-    return `${n.check ? `The check "${n.check}" fails` : "Checks fail"} on pull request #${pr?.number}:\n${n.url}\n\nRead its log ${through(pr)}, find out why, and fix the cause here. If it isn't caused by this branch, or only fails now and then, tell me that instead. Run what the check runs, if it runs locally. ${HOLD}`;
+    return `${n.check ? `The check ${JSON.stringify(n.check)} fails` : "Checks fail"} on pull request #${pr?.number}:\n${n.url}\n\nRead its log ${through(pr)}, find out why, and fix the cause here. If it isn't caused by this branch, or only fails now and then, tell me that instead. Run what the check runs, if it runs locally. ${HOLD}`;
   if (n.key)
     return `${n.title}.\n${n.url}\n\nRead the ticket and its latest comments to see what has to change, compare that with what this branch does, and propose a plan. Wait for my go-ahead before you change anything.`;
   if (n.reviewer && n.group === "fix")

@@ -93,9 +93,9 @@ export const kept = {
   tests: part("tests", ["background.js"]),
   /** { path, all, at, auto }: the checks that somebody asked for. `auto`: they look at what the AI tool changed */
   testAsk: part("testAsk", ["tests.js"]),
-  /** { path, at }: a worktree that is to be checked once its chat has finished what it was just asked to fix */
+  /** { worktree's path: { at, branch } }: the ones to check once their chat has finished what it was just asked to fix */
   recheck: part("recheck", ["tests.js"]),
-  /** { found: { worktree's path: what it can be checked with }, logs: { a failed check's page: why } }: so that a copy of the island shows the same */
+  /** { found: { worktree's path: what it can be checked with }, logs: { a failed check's page: the lines of its log that say why } }: so that a copy of the island shows the same */
   checked: part("checked", ["checks-view.js"]),
   /** { worktree's path: when the request that its chat works on began } */
   asked: part("asked", ["past.js"]),

@@ -207,14 +207,14 @@ What you write isn't lost either: the text of a pull request, a commit message a
 
 Does it work? **Checks** is an island for that, and it is put away at first: the flask above the chat opens it. Its title is the answer, like `3 things to fix` or `Everything passes`. Below it is one list, whatever found it: types and lint, the tests, and the checks of GitHub and the others.
 
-- **It starts with what this project has.** It finds the type check, the linter and the tests in the project's own files, for JavaScript and TypeScript, Python, Go, Rust, Ruby, PHP, Java, .NET, Elixir, Swift or Dart, and shows you the commands. **Nothing runs before you say so**, and never one that changes your files. Only what belongs to your changes is checked; the dots have the rest: check everything, the full output, other commands.
+- **It starts with what this project has.** It finds the type check, the linter and the tests in the project's own files, for JavaScript and TypeScript, Python, Go, Rust, Ruby, PHP, Java, .NET, Elixir, Swift or Dart, and shows you the commands. **Nothing runs before you say so**, and it suggests none that fixes or writes files. Only what belongs to your changes is checked; the dots have the rest: check everything, the full output, other commands.
 - **Each row is in the tool's own words**, with its file and line. A click opens it there. Under it can be a hint, when git explains it: `You have lights.ts here, but it isn't committed yet`.
 - **`Ask Claude to fix them`** hands over all of them, or one of them. When it is done, everything is checked once more by itself, and you see what is fixed.
+- **A type check looks at all files.** What was already wrong in those that you didn't change is counted apart: `What you changed passes`. What comes up there later is from your branch, like a place that calls what you changed, and it is in the list.
 - **After you change a file** it says so, because the result is an old one then.
 - **Your app** is at the bottom: open it, read its log, start or stop it.
 
 While Checks is open, it has all of this to itself: Summary doesn't list the failed checks anymore, the menu on a card leads there, and no notice comes for what you see anyway. Put it away, and they do it again.
-
 
 The commands are saved for every worktree of the repository. Any command counts that ends with an error when something is wrong. They can be written by hand:
 

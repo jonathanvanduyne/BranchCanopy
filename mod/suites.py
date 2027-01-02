@@ -30,8 +30,8 @@ SLOT = re.compile(r"\$\{(FILES|MODULES|CHANGED|FOLDERS)(?::([-+])((?:[^{}]|\$\{\
 
 KINDS = ("types", "lint", "tests", "own")  # in the order they run: what is quick and explains the others comes first
 KNOWN = (  # words in a command -> what it checks
-    ("types", r"(?:vue-)?tsc|type-?check|check-types|svelte-check|mypy|pyright"),
-    ("lint", r"eslint|biome|oxlint|stylelint|ruff|flake8|pylint|rubocop|golangci-lint|clippy|lint"),
+    ("types", r"(?:vue-)?tsc|type-?check|check[:-]types|run types|svelte-check|mypy|pyright"),
+    ("lint", r"eslint|biome|oxlint|stylelint|ruff|flake8|pylint|rubocop|golangci-lint|clippy|go vet|lint"),
     ("tests", r"vitest|jest|mocha|ava|playwright|cypress|karma|pytest|unittest|tox|nox|rspec|phpunit|pest|nextest|tests?|--test"),
 )
 
@@ -50,14 +50,20 @@ def manager(root, folder):
     return name, {"npm": "npx", "bun": "bunx"}.get(name, f"{name} exec")
 
 
+def manifest(at):
+    """(the scripts, the packages it needs) of a package.json. A script of several lines isn't taken: it would be more commands than one sees."""
+    try:
+        data = json.loads(text(at, "package.json"))
+        scripts = {k: v.strip() for k, v in (data.get("scripts") or {}).items() if isinstance(v, str)}
+        return {k: v for k, v in scripts.items() if not re.search(r"[\x00-\x1f\x7f]", v)}, {**(data.get("devDependencies") or {}), **(data.get("dependencies") or {})}
+    except (ValueError, AttributeError, TypeError):
+        return {}, {}
+
+
 def package(root, folder):
     """(its suite, whether its script only starts those of other packages)."""
-    try:
-        data = json.loads(text(root, folder, "package.json"))
-        script = str((data.get("scripts") or {}).get("test") or "").strip()
-        tools = {**(data.get("devDependencies") or {}), **(data.get("dependencies") or {})}
-    except (ValueError, AttributeError, TypeError):
-        return None, False
+    scripts, tools = manifest(os.path.join(root, folder))
+    script = scripts.get("test") or ""
     npm, execute = manager(root, folder)
     if not script or "no test specified" in script:
         script = next((t for t in ("vitest", "jest") if t in tools), "")
@@ -79,16 +85,23 @@ def package(root, folder):
     return f"{npm} test", False
 
 
+def only_looks(at, script):
+    """Whether a script that checks types leaves the files as they are. The compiler writes what it made, unless the script or the project's settings say not to."""
+    if not re.search(r"\btsc\b|\btypecheck\b|svelte-check|astro check", script) or re.search(r"--(?:fix|write|outDir|emitDeclarationOnly|declaration)\b|>", script):
+        return False
+    if not re.search(r"\btsc\b", script) or "--noEmit" in script:
+        return True
+    return any(re.search(r'"noEmit"\s*:\s*true', text(at, n)) for n in sorted(os.listdir(at)) if re.match(r"tsconfig.*\.json$", n))
+
+
 def beside(root, folder):
-    """The type check and the linter of a folder, as commands. Only those that the project has set up, and none that could change a file."""
+    """The type check and the linter of a folder, as commands. Only those that the project has set up, and none that fixes or writes files."""
     at, out = os.path.join(root, folder), []
-    try:
-        data = json.loads(text(at, "package.json"))
-        scripts, tools = data.get("scripts") or {}, {**(data.get("devDependencies") or {}), **(data.get("dependencies") or {})}
-    except (ValueError, AttributeError, TypeError):
-        scripts, tools = {}, {}
+    scripts, tools = manifest(at)
     npm, execute = manager(root, folder)
-    script = next((n for n in ("typecheck", "type-check", "check-types", "check:types", "types") if re.search(r"\btsc\b|\btypecheck\b|svelte-check|astro check", str(scripts.get(n) or ""))), None)
+    # Without this, a tool that isn't installed here would be fetched under its name: and the packages called `tsc` and `biome` are something else.
+    execute += " --no-install" if execute in ("npx", "bunx") else ""
+    script = next((n for n in ("typecheck", "type-check", "check-types", "check:types", "types") if n in scripts and only_looks(at, scripts[n])), None)
     if script:
         out.append(f"{npm} run {script}")
     elif "typescript" in tools and there(at, "tsconfig.json") and '"references"' not in text(at, "tsconfig.json"):  # with those, this would look at nothing, and find nothing wrong
@@ -97,12 +110,10 @@ def beside(root, folder):
                               or there(root, *(f"eslint.config.{e}" for e in ("js", "mjs", "cjs", "ts", "mts")))):
         out.append(f"{execute} eslint ${{CHANGED:-.}}")
     elif "@biomejs/biome" in tools and there(at, "biome.json", "biome.jsonc"):
-        out.append(f"{execute} biome lint ${{CHANGED:-.}}")
+        out.append(f"{execute} biome lint --no-errors-on-unmatched ${{CHANGED:-.}}")
     elif "oxlint" in tools:
         out.append(f"{execute} oxlint --format=unix ${{CHANGED:-.}}")
-    said = text(at, "pyproject.toml") + text(at, "setup.cfg")
-    lock = lambda name: there(at, name) or there(root, name)
-    start = "uv run " if lock("uv.lock") else "poetry run " if lock("poetry.lock") else "pipenv run " if lock("Pipfile.lock") else ""
+    said, start = text(at, "pyproject.toml") + text(at, "setup.cfg"), python_start(root, at)
     if there(at, "mypy.ini") or "[tool.mypy" in said or "[mypy]" in said:
         out.append(f"{start}mypy ${{CHANGED:-.}}")
     elif there(at, "pyrightconfig.json") or "[tool.pyright" in said:
@@ -110,6 +121,11 @@ def beside(root, folder):
     if there(at, "ruff.toml", ".ruff.toml") or "[tool.ruff" in said:
         out.append(f"{start}ruff check --output-format=concise ${{CHANGED:-.}}")
     return out
+
+
+def python_start(root, at):
+    """What a Python program is started with where the project manages its packages with one of these."""
+    return next((f"{tool} run " for tool, lock in (("uv", "uv.lock"), ("poetry", "poetry.lock"), ("pipenv", "Pipfile.lock")) if there(at, lock) or there(root, lock)), "")
 
 
 def has_unittests(at):
@@ -125,8 +141,7 @@ def python(root, folder):
     django = there(at, "manage.py")
     if not pytest and not django and not has_unittests(at):
         return None
-    lock = lambda name: there(at, name) or there(root, name)
-    start = "uv run " if lock("uv.lock") else "poetry run " if lock("poetry.lock") else "pipenv run " if lock("Pipfile.lock") else ""
+    start = python_start(root, at)
     runs = f"{start}python" if start else f"{system.VENV}/python" if there(at, "requirements.txt") or os.path.isdir(os.path.join(at, ".venv")) else system.PROJECT_PYTHON
     return f"{runs} -m pytest $FILES" if pytest else f"{runs} manage.py test $MODULES" if django else f"{runs} -m unittest {'$MODULES' if there(at, 'tests/__init__.py') else '${MODULES:-discover -s tests}'}"
 
@@ -265,8 +280,8 @@ def tests_for(file, tests):
 def plan(suite, changed, files):
     """What a suite has to run for these changes: {files, changed, alone: [changed files no test is named after]}, or None when they aren't its business.
     `changed`: [(path, is it still there)], `files`: all of the project's."""
-    folder, ends = suite["folder"], endings(suite["command"])
-    own = kind_of(suite["command"]) == "own"  # it may be about the text itself, like one that looks for typos
+    own = kind_of(suite["command"]) == "own"  # it may be about anything, like one that looks for typos, whatever it is written in
+    folder, ends = suite["folder"], None if own else endings(suite["command"])
     mine = [(p, there_) for p, there_ in ((below(folder, f), t) for f, t in changed) if p and (own or not PROSE.search(p)) and (ends is None or p.rsplit(".", 1)[-1] in ends)]
     if not mine:
         return None

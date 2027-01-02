@@ -1,16 +1,15 @@
 // The plan board, beside the chat: what is going to be built, and how far it is. Your AI tool writes the plan (plan.py), git says what has changed.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { layout, settings } from "herdr";
+import { layout } from "herdr";
 import { boardOf } from "./arrange.js";
 import { button, iconButton } from "./button.js";
 import { chip } from "./chip.js";
 import { TINT } from "./colors.js";
 import { CHANGE, agentName, current, frameColor, icon, isHome, mono, openFile, ownerOf, press } from "./data.js";
 import { grip } from "./grip.js";
-import { bring, putAway } from "./islands.js";
+import { show } from "./islands.js";
 import { isQuiet } from "./keys.js";
-import { kept } from "./kept.js";
 import { inset, mark } from "./map-view.js";
 import { nothing } from "./notice.js";
 import { legible } from "./palette.js";
@@ -23,14 +22,8 @@ import { many } from "./words.js";
 import { askAgent } from "./work.js";
 
 const MOST = 300; // rows of a tree
-const NARROW = 1300; // a window that has no room for the files, the chat and the board
-/** Shows the board, or closes it. In a narrow window the files make room for it. */
-export function showBoard(on = !boardOf(layout())) {
-  if (on === boardOf(layout())) return;
-  if (!on) return putAway(["plan"]);
-  const wide = (kept.wide.get() ?? 0) / (settings().zoom || 1);
-  bring("plan", wide && wide < NARROW ? "files" : null);
-}
+/** Shows the board, or closes it. */
+export const showBoard = on => show("plan", on);
 
 const ROLE = { add: "positive", edit: "warning", rename: "accent", remove: "negative" },
   WORD = { add: "New", edit: "Changes", rename: "Renamed", remove: "Goes" };
