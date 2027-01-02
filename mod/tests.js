@@ -15,6 +15,7 @@ import {
   openFile,
   openStack,
   openWorktree,
+  ownerOf,
   prOf,
   press,
   readSettings,
@@ -37,6 +38,10 @@ import { askAgent } from "./work.js";
 export const testTool = (mode, ...args) => tool("testing.py", [mode, ...args], mode === "run" ? 3 * 3600 * 1000 : 60000, { config: true });
 /** Asks the top row, which is always there, to run them: a run outlives this dialog. */
 export const ask = (w, all = false, auto = false) => kept.testAsk.set({ path: w.path, all, auto, at: Date.now() });
+/** The same while the island Checks is open. When nothing was saved for this project, or it is a teammate's code, the island shows what would run and waits. */
+export const askHere = w => {
+  if (kept.config.get()?.tests?.[w.repo]?.length && !ownerOf(w)) ask(w);
+};
 /** Checks a worktree once by itself, when its chat is done with what it was asked to fix. Null: not anymore. */
 export const askAfter = w => kept.recheck.set(w && { path: w.path, at: Date.now() });
 
@@ -49,9 +54,11 @@ export class Tests {
     this.error = null;
     this.menu = false;
     this.output = null;
-    this.editing = Boolean(props()?.edit);
+    this.show = props()?.show ?? null; // from the island, for only this: "commands" or "output"
+    this.editing = this.show === "commands";
     if (checking()) return;
     this.look(cx);
+    if (this.show === "output") this.call(cx, () => this.read());
     cx.timer.every(500, cx => cx.notify());
   }
   close() {
@@ -105,7 +112,7 @@ export class Tests {
         this.now = given;
         this.editing = false;
         if (run && given.length) ask(w);
-        if (props().edit) this.close(); // the island goes on with it
+        if (this.show) this.close(); // the island goes on with it
       } catch (e) {
         this.error = String(e.message ?? e);
       } finally {
@@ -113,6 +120,9 @@ export class Tests {
         cx.notify();
       }
     });
+  }
+  async read() {
+    this.output = (await readTextFile((await testTool("output", props().path)).file)).slice(-20000);
   }
   /** Runs one of the tool's modes, and shows here what went wrong. */
   call(cx, what) {
@@ -345,12 +355,7 @@ export class Tests {
       done && {
         id: "tests-output",
         text: this.output === null ? "Show the full output" : "Hide the output",
-        fn: (_e, cx) =>
-          this.output === null
-            ? this.call(cx, async () => {
-                this.output = (await readTextFile((await testTool("output", w.path)).file)).slice(-20000);
-              })
-            : (this.output = null),
+        fn: (_e, cx) => (this.output === null ? this.call(cx, () => this.read()) : (this.output = null)),
       },
       !r?.running && {
         id: "tests-edit",
@@ -373,7 +378,7 @@ export class Tests {
           rows: v_flex()
             .gap(12)
             .when(form || loading, el => el.child(this.form(t)))
-            .when(!form && !loading, el =>
+            .when(!form && !loading && this.show !== "output", el =>
               el.child(
                 h_flex()
                   .gap(8)
@@ -383,8 +388,8 @@ export class Tests {
                   .when(Boolean(done && r.seconds), el => el.child(div().flex_none().text_size(TEXT.body).text_color(t.dim).child(`${r.seconds} s`))),
               ),
             )
-            .when(!form && !loading && !done, el => el.child(this.plan(r?.running && r.all, t)))
-            .when(!form && !loading && Boolean(done) && this.output === null, el => el.child(this.result(w, r, t)))
+            .when(!form && !loading && !done && !this.show, el => el.child(this.plan(r?.running && r.all, t)))
+            .when(!form && !loading && Boolean(done) && this.output === null && !this.show, el => el.child(this.result(w, r, t)))
             .when(!form && this.output !== null, el =>
               el.child(
                 div()
@@ -399,65 +404,71 @@ export class Tests {
               ),
             )
             .when(Boolean(error), el => el.child(wrong(error, t))),
-          foot: h_flex()
-            .when(!form && !loading && !r?.running, el =>
-              el.child(
-                otherOptions(
-                  "tests-options",
-                  lesser,
-                  this.menu,
-                  (open, cx) => {
-                    this.menu = open;
-                    cx.notify();
-                  },
-                  t,
-                ),
-              ),
-            )
-            .child(div().flex_1())
-            .when(form && this.now.length > 0, el =>
-              el.child(
-                quiet("tests-back", "Cancel", (_e, cx) => {
-                  this.editing = false;
-                  this.error = null;
-                  this.look(cx);
-                }),
-              ),
-            )
-            .when(form, el => el.child(main("tests-save", this.now.length ? "Save" : "Save and run", (_e, cx) => this.save(w, cx, !this.now.length))))
-            .when(Boolean(failed) && !form, el =>
-              el.child(
-                button(
-                  "tests-ask",
-                  `Ask ${agentName()} to fix`,
-                  "soft",
-                  t,
-                  () => {
-                    if (closed) openWorktree(w);
-                    else
-                      askAgent(
-                        w,
-                        askAbout(
-                          rowsOf({ r }).filter(x => x.now === "broken"),
-                          prOf(w),
-                          r.ran.filter(s => !s.ok).map(s => (s.folder ? `cd ${s.folder} && ${s.command}` : s.command)),
-                        ),
-                      );
-                    this.close();
-                  },
-                  { color: agentOf().color },
-                ),
-              ),
-            )
-            .when(!form && !loading && !r?.running, el =>
-              el.child(
-                main("tests-run", none ? "Check everything" : r ? "Check again" : "Check now", () => {
-                  this.output = null;
-                  ask(w, none);
-                }),
-              ),
-            )
-            .when(Boolean(r?.running), el => el.child(button("tests-stop", "Stop", "danger", t, (_e, cx) => this.call(cx, () => testTool("stop", w.path))))),
+          foot:
+            this.show === "output"
+              ? null
+              : h_flex()
+                  .when(!form && !loading && !r?.running, el =>
+                    el.child(
+                      otherOptions(
+                        "tests-options",
+                        lesser,
+                        this.menu,
+                        (open, cx) => {
+                          this.menu = open;
+                          cx.notify();
+                        },
+                        t,
+                      ),
+                    ),
+                  )
+                  .child(div().flex_1())
+                  .when(form && this.now.length > 0, el =>
+                    el.child(
+                      quiet("tests-back", "Cancel", (_e, cx) => {
+                        if (this.show) return this.close();
+                        this.editing = false;
+                        this.error = null;
+                        this.look(cx);
+                      }),
+                    ),
+                  )
+                  .when(form, el => el.child(main("tests-save", this.now.length ? "Save" : "Save and run", (_e, cx) => this.save(w, cx, !this.now.length))))
+                  .when(Boolean(failed) && !form, el =>
+                    el.child(
+                      button(
+                        "tests-ask",
+                        `Ask ${agentName()} to fix`,
+                        "soft",
+                        t,
+                        () => {
+                          if (closed) openWorktree(w);
+                          else
+                            askAgent(
+                              w,
+                              askAbout(
+                                rowsOf({ r }).filter(x => x.now === "broken"),
+                                prOf(w),
+                                r.ran.filter(s => !s.ok).map(s => (s.folder ? `cd ${s.folder} && ${s.command}` : s.command)),
+                              ),
+                            );
+                          this.close();
+                        },
+                        { color: agentOf().color },
+                      ),
+                    ),
+                  )
+                  .when(!form && !loading && !r?.running, el =>
+                    el.child(
+                      main("tests-run", none ? "Check everything" : r ? "Check again" : "Check now", () => {
+                        this.output = null;
+                        ask(w, none);
+                      }),
+                    ),
+                  )
+                  .when(Boolean(r?.running), el =>
+                    el.child(button("tests-stop", "Stop", "danger", t, (_e, cx) => this.call(cx, () => testTool("stop", w.path)))),
+                  ),
         },
         t,
       ),

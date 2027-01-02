@@ -126,11 +126,12 @@ export const closeX = (id, size, tip, t, fn, always = false) =>
     always,
   );
 
-/** A dialog's lesser actions, left of its main one: a single one is a button, more go into a menu. Each is { id, text, fn, danger? }. */
-export function otherOptions(id, actions, open, onOpen, t) {
+/** A dialog's lesser actions, left of its main one: a single one is a button, more go into a menu. Each is { id, text, fn, danger? }. `dots`: what the three dots
+ * say that open it instead, at the right end of a row. */
+export function otherOptions(id, actions, open, onOpen, t, { dots = null } = {}) {
   if (actions.length < 2) return h_flex().children(actions.map(a => button(a.id, a.text, a.danger ? "danger" : "quiet", t, a.fn)));
   return Popover.new(id)
-    .anchor("bottom_left")
+    .anchor(dots ? "top_right" : "bottom_left")
     .open(open)
     .on_open_change(onOpen)
     .trigger(
@@ -138,17 +139,17 @@ export function otherOptions(id, actions, open, onOpen, t) {
         .id(`${id}-open`)
         .flex_none()
         .h(HEIGHT.control)
-        .px(SPACE.roomy)
+        .px(dots ? SPACE.normal : SPACE.roomy)
         .gap(SPACE.close)
         .items_center()
         .rounded(ROUND.control)
         .text_size(TEXT.control)
         .text_color(open ? t.foreground : t.muted)
-        .bg(open ? t.selected : t.chrome)
+        .when(open || !dots, el => el.bg(open ? t.selected : t.chrome))
         .cursor_pointer()
         .hover(s => s.bg(t.selected).text_color(t.foreground))
-        .child("Other options")
-        .child(icon("chevron-down", ICON.mini, t.dim)),
+        .when(Boolean(dots), el => el.tooltip(dots))
+        .children(dots ? [icon("mods/canopy/more.svg", ICON.small, t.muted)] : ["Other options", icon("chevron-down", ICON.mini, t.dim)]),
     )
     .content(
       v_flex()

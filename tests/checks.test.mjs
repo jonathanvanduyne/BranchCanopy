@@ -51,6 +51,21 @@ test("while it runs, each keeps its place and goes from broken to looked at agai
   assert.deepEqual(short(rowsOf({ r: done, pr: { ...pr, checks: { ok: 5 } }, gone: [BUILD] })), ["types fixed", "tests fixed", "host fixed"]);
   assert.deepEqual(short(rowsOf({ r: { ...done, old: true } })), [], "after the next change they have been told");
 });
+test("what is still broken comes first, by file and line, and a lot of what is fixed folds", () => {
+  const at = (line, name = `no ${line}`) => ({ ...TYPE, name, line }),
+    rows = rowsOf({ r: { ...failed, failures: [WORM, at(10), at(2)], fixed: Array.from({ length: 20 }, (_, i) => at(i, `was ${i}`)) } });
+  assert.deepEqual(
+    rows.map(x => x.title),
+    ["no 2", "no 10", WORM.name, "was 0", "was 1", "was 2", "was 3", "was 4", "15 more are fixed"],
+  );
+  const run = { ...failed, running: true, failures: [], ran: ran("types"), before: [...Array.from({ length: 20 }, (_, i) => at(i)), WORM] };
+  assert.equal(headOf({ rows: rowsOf({ r: run }), r: run }).about, "20 of 21 fixed so far");
+  const many = { ...failed, failures: [TYPE], more: 69, ran: [{ ...ran("types")[0], found: 70 }] };
+  assert.match(partsOf({ r: many })[0].says, /70 problems/);
+  assert.deepEqual(partsOf({ r: many })[0].bits, [["negative", 1]], "the only command failed, so nothing is green");
+  many.ran.push({ ...ran("lint")[0], ok: true, found: 0 });
+  assert.deepEqual(partsOf({ r: many })[0].bits, [["positive", 1], ["negative", 1]]); // prettier-ignore
+});
 test("a check elsewhere only waits if something new could help it", () => {
   const passed = { ...failed, state: "passed", failures: [] };
   assert.deepEqual(short(rowsOf({ r: passed, pr, unpushed: false })), ["host broken"]);
@@ -60,11 +75,12 @@ test("a check elsewhere only waits if something new could help it", () => {
   assert.match(rowsOf({ pr: { ...pr, checks: { bad: 3, failed: [BUILD] } } })[1].title, /^2 more checks$/);
 });
 test("the title is the answer", () => {
-  const say = (r, { commands = 2, pr = null, fixing, ...more } = {}) => {
-    const h = headOf({ rows: rowsOf({ r, pr, ...more }), r, pr, commands, fixing, now: 126000 });
+  const say = (r, { commands = 2, pr = null, fixing, owner, ...more } = {}) => {
+    const h = headOf({ rows: rowsOf({ r, pr, ...more }), r, pr, commands, fixing, owner, now: 126000 });
     return [h.title, h.about, h.act];
   };
   assert.deepEqual(say(null, { commands: null })[0], "Looking at this project");
+  assert.equal(say(null, { commands: 2, owner: "pia" })[1], "This runs pia's code on your computer");
   assert.deepEqual(say(null), ["Not checked yet", "Nothing runs before you say so", "check"]);
   assert.deepEqual(say(null, { commands: 0 })[2], "set-up");
   assert.deepEqual(say(null, { pr }), ["1 thing to fix", "Nothing was checked here yet", "check"]);
@@ -223,7 +239,29 @@ test("a project that says nothing about its checks can be given a command", asyn
   const o = await island({ options: [] });
   assert.match(o.html(), /Nothing to run yet/);
   o.press("checks-set-up");
-  assert.deepEqual([state.overlays.at(-1).props.part, state.overlays.at(-1).props.edit], ["tests", true]);
+  assert.deepEqual([state.overlays.at(-1).props.part, state.overlays.at(-1).props.show], ["tests", "commands"]);
+});
+test("a copy of it says the same without looking by itself", async () => {
+  await island({ r: DONE, now: SUITES, checks: { ok: 4, bad: 1, failed: [BUILD] } });
+  const copy = new Checks();
+  copy.init(null, null);
+  assert.match(copy.render(cx).html(), /3 things to fix[^]*Cannot find module/);
+  kept.tests.set({});
+  assert.match(copy.render(cx).html(), /npx tsc/);
+});
+test("its dots lead to what the island doesn't have, and the dialog then shows only that", async () => {
+  const o = await island({ r: DONE, now: SUITES });
+  for (const [button, show] of [
+    ["checks-output", "output"],
+    ["checks-commands", "commands"],
+  ]) {
+    o.press(button);
+    assert.equal(state.overlays.at(-1).props.show, show);
+  }
+  o.press("checks-everything");
+  assert.equal(kept.testAsk.get().all, true);
+  const going = await island({ r: { ...DONE, running: true }, now: SUITES });
+  assert.doesNotMatch(going.html(), /checks-output|checks-everything/);
 });
 test("a click opens the line, and a failed check says why with what git knows", async () => {
   const o = await island({ r: DONE, now: SUITES, checks: { ok: 4, bad: 1, failed: [BUILD] } });

@@ -247,7 +247,7 @@ def run(cfg, state_dir, path, all_=None):
             found = [f for f in found if f not in other]
             out["elsewhere"] += len(other)
             out["failures"] += found
-            ran = {"folder": suite["folder"], "kind": kind, "command": command[:400], "ok": code == 0 or bool(other and not found and isinstance(code, int)), "seconds": round(time.time() - since, 1)}
+            ran = {"folder": suite["folder"], "kind": kind, "command": command[:400], "found": len(found), "ok": code == 0 or bool(other and not found and isinstance(code, int)), "seconds": round(time.time() - since, 1)}
             if code not in (0, "stopped"):
                 ran["hint"] = hint(text)
                 if not got["failures"]:

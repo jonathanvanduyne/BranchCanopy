@@ -1,27 +1,12 @@
 // What Herdr's command palette (Ctrl+Shift+P, on a Mac Cmd+Shift+P) offers of BranchCanopy, so that everything the header does also works without a mouse. The names
 // are in mod.json, and can have a key of their own in Herdr's keys.json. Herdr hands a command to every part of the window: each does its own.
 import { nextCommand, run } from "herdr";
-import {
-  asideOf,
-  busy,
-  current,
-  goTo,
-  isHome,
-  needsYou,
-  newWorktree,
-  openReviews,
-  openSetup,
-  openStack,
-  openStuck,
-  openTests,
-  testsOf,
-  worktrees,
-} from "./data.js";
+import { asideOf, busy, current, goTo, isHome, needsYou, newWorktree, openReviews, openSetup, openStack, openStuck, openTests, worktrees } from "./data.js";
 import { showBoard } from "./board.js";
 import { checksOpen, showChecks } from "./checking.js";
 import { focus } from "./focus.js";
 import { nextLayout, openArranger, undo } from "./islands.js";
-import { ask } from "./tests.js";
+import { askHere } from "./tests.js";
 
 /** Does something in the worktree you are in. */
 const here = fn => {
@@ -40,7 +25,7 @@ export const COMMANDS = {
   reviews: () => openReviews(),
   hold: () => openStuck(),
   app: () => here(w => openStack(w, true)),
-  tests: () => here(w => (checksOpen() && testsOf(w) ? ask(w) : openTests(w, true))),
+  tests: () => here(w => (checksOpen() ? askHere(w) : openTests(w, { go: true }))),
   checks: () => showChecks(),
   settings: () => openSetup(),
   focus: () => focus(),

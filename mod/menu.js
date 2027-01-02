@@ -46,7 +46,7 @@ import { legible } from "./palette.js";
 import { tile } from "./row.js";
 import { ROUND, TEXT } from "./sizes.js";
 import { askStop, stackState, stackTab } from "./stack.js";
-import { ask } from "./tests.js";
+import { askHere } from "./tests.js";
 import { theme } from "./theme.js";
 import { openPr } from "./work.js";
 
@@ -153,9 +153,9 @@ export class Menu {
     if (row.id === "remove") return this.close(cx, () => removeWorktree(w));
     if (row.id === "tests")
       return this.close(cx, () => {
-        if (!checksOpen()) return openTests(w, row.go);
+        if (!checksOpen()) return openTests(w, { go: row.go });
         goTo(w);
-        if (row.go && !ownerOf(w) && kept.config.get()?.tests?.[w.repo]?.length) ask(w);
+        if (row.go) askHere(w);
       });
     if (row.url) openUrl(cx, row.url);
     if (row.id === "hold") {

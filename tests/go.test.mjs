@@ -22,7 +22,7 @@ async function opened(t, { now = command, result = null, reviews = [], go = true
       ["canopy.tests", result ? { "/shop/a": result } : {}],
     ]),
   });
-  openTests(worktrees()[0], go);
+  openTests(worktrees()[0], { go });
   state.props = { ...state.overlays[0].props, overlay: "1" };
   new Tests().init(null, cx);
   await Promise.all(works);

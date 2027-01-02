@@ -96,6 +96,7 @@ class Picks(unittest.TestCase):
         self.assertIsNone(suites.plan({"folder": "api", "command": "pytest $FILES"}, [("web/Card.tsx", True), ("api/README.md", True)], self.ALL))
 
     def test_a_deleted_test_is_not_run(self):
+        self.assertEqual(suites.plan({"folder": "", "command": "typos $CHANGED"}, [("api/README.md", True)], self.ALL)["changed"], ["api/README.md"])
         got = suites.plan({"folder": "", "command": "pytest $FILES"}, [("api/tests/test_pay.py", False)], self.ALL)
         self.assertEqual((got["files"], got["changed"]), ([], []))
 

@@ -6,6 +6,7 @@ import { many } from "./words.js";
 /** In the order of the list: what is quick, and often why the rest fails, comes first. */
 const KINDS = ["types", "lint", "tests", "own", "host"];
 const FROM = { types: "Types", lint: "Lint", tests: "Test", own: "Yours" };
+const FEW = 5; // rows of what is fixed, before the rest folds
 const same = f => `${f.kind ?? "tests"}\n${f.name}\n${f.file ?? ""}`;
 const ERROR = /error|fail|cannot|can't|couldn't|not found|no such|unable|unexpected|missing|undefined|denied|panic|exception/i;
 
@@ -92,11 +93,21 @@ export function rowsOf({ r = null, pr = null, logs = {}, files = [], unpushed = 
     check({ name: many(bad - failed.length, failed.length ? "more check" : "check"), url: pr.url, several: true }, waits ? "waits" : "broken");
   for (const c of gone) if (!failed.some(f => f.name === c.name)) check(c, "fixed");
 
-  const order = (a, b) =>
-    KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || (a.file ?? "").localeCompare(b.file ?? "") || (a.kind === "host" ? 0 : a.title.localeCompare(b.title));
-  out.sort(order); // the same place in every state, so that a row stays where it is when it gets fixed
+  // While it runs each keeps its place, and you see it get fixed there. After that, what is still broken is at the top.
+  const last = x => (r?.running ? 0 : Number(x.now === "fixed")),
+    order = (a, b) =>
+      last(a) - last(b) ||
+      KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) ||
+      (a.file ?? "").localeCompare(b.file ?? "") ||
+      (a.line ?? 0) - (b.line ?? 0) ||
+      (a.kind === "host" ? 0 : a.title.localeCompare(b.title));
+  out.sort(order);
+  const fixed = out.filter(x => x.now === "fixed"),
+    fold = new Set(fixed.length > FEW + 1 ? fixed.slice(FEW) : []);
+  if (fold.size) out.splice(0, out.length, ...out.filter(x => !fold.has(x)));
   const note = (id, title, more = {}) => out.push({ id, kind: "note", now: "note", title, why: null, ...more });
-  if (r?.more) note("more", `And ${r.more} more`);
+  if (fold.size) note("fixed", `${fold.size} more are fixed`, { fixed: fold.size });
+  if (r?.more) note("more", `And ${many(r.more, "more problem")}`);
   if (r?.elsewhere) note("elsewhere", `${many(r.elsewhere, "problem")} in files that you didn't change`);
   const alone = r?.running ? [] : (r?.untested ?? []);
   if (alone.length)
@@ -127,7 +138,7 @@ function ago(at, now) {
 
 /** The answer to "does it work?": { title, about, tone, mark, act }. `act`: "fix", "check", "everything", "set-up" or null, the one thing to do next. `commands`: how
  * many there are to run, or null while that isn't known. `fixing`: the name of the AI tool, while it works on what is broken. */
-export function headOf({ rows, r = null, pr = null, commands = null, fixing = null, now = Date.now() }) {
+export function headOf({ rows, r = null, pr = null, commands = null, fixing = null, host = "the remote", owner = null, now = Date.now() }) {
   const count = state => rows.filter(x => x.now === state).length,
     n = count("broken") + (r?.more ?? 0),
     say = (title, about, tone, mark, act = null) => ({ title, about, tone, mark, act });
@@ -137,17 +148,24 @@ export function headOf({ rows, r = null, pr = null, commands = null, fixing = nu
     const was = (r.before ?? []).length;
     return say(
       r.auto ? "Checking what was changed" : was ? "Checking again" : "Checking",
-      was ? `${count("fixed")} of ${was} fixed so far` : n ? `${things} so far` : r.all ? "All of the project" : "What belongs to your changes",
+      was
+        ? `${count("fixed") + (rows.find(x => x.fixed)?.fixed ?? 0)} of ${was} fixed so far`
+        : n
+          ? `${things} so far`
+          : r.all
+            ? "All of the project"
+            : "What belongs to your changes",
       "accent",
       "spinner",
     );
   }
   if (n && fixing) return say(things, `${fixing} is on it. Then it is checked again`, "negative", "x");
   if (!r?.state) {
-    if (n) return say(things, commands ? "Nothing was checked here yet" : "Found by the code host", "negative", "x", commands ? "check" : "fix");
+    if (n)
+      return say(things, commands ? "Nothing was checked here yet" : `${host} found ${n === 1 ? "it" : "them"}`, "negative", "x", commands ? "check" : "fix");
     if (commands === null) return say("Looking at this project", "How it is checked", "accent", "spinner");
     return commands
-      ? say("Not checked yet", "Nothing runs before you say so", "neutral", "flask", "check")
+      ? say("Not checked yet", owner ? `This runs ${owner}'s code on your computer` : "Nothing runs before you say so", "neutral", "flask", "check")
       : say("Nothing to run yet", "This project's files don't say how it is checked", "neutral", "flask", "set-up");
   }
   if (n) return say(things, r.old ? "You changed files since it was checked" : when, "negative", "x", r.old ? "check" : "fix");
@@ -172,7 +190,7 @@ export function partsOf({ r = null, pr = null, kinds = [], waits = false, now = 
     const here = of.filter(k => all.has(k));
     if (!here.length) return;
     const mine = ran.filter(s => here.includes(s.kind ?? "tests")),
-      n = (r?.failures ?? []).filter(f => here.includes(f.kind ?? "tests")).length,
+      n = mine.reduce((sum, s) => sum + (s.found ?? (r?.failures ?? []).filter(f => (f.kind ?? "tests") === (s.kind ?? "tests")).length), 0),
       over = mine.some(s => s.last && !s.ok),
       on = r?.running && here.includes(r.now?.kind),
       put = (says, ...bits) => out.push({ id, name: typeof name === "string" ? name : name(here), says, bits });
@@ -187,7 +205,13 @@ export function partsOf({ r = null, pr = null, kinds = [], waits = false, now = 
     const { passed, failed } = id === "tests" ? r : {};
     if (passed !== null && passed !== undefined && failed)
       return put(`${passed} of ${passed + failed} pass`, ...(passed ? [[tone("positive"), passed]] : []), [tone("negative"), failed]);
-    if (n) return put(id === "code" ? many(n, "problem") : `${many(n, "fails", "fail")}`, [tone("positive"), 6], [tone("negative"), Math.min(6, n)]);
+    // Nobody says how many things a type check looked at, so the bar tells how many of the commands got through.
+    const good = mine.filter(s => s.ok).length;
+    if (n)
+      return put(id === "code" ? many(n, "problem") : many(n, "fails", "fail"), ...(good ? [[tone("positive"), good]] : []), [
+        tone("negative"),
+        Math.max(1, mine.length - good),
+      ]);
     put(id === "code" ? "No problems" : passed > 1 ? `All ${passed} pass` : "Passes", [tone("positive"), 1]);
   };
   group("code", ["types", "lint"], here => (here.length > 1 ? "Types and lint" : here[0] === "types" ? "Types" : "Lint"));

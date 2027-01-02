@@ -418,8 +418,8 @@ export const openStack = (w, go = false) =>
 
 /** What the last run of a worktree's tests came to, or null: see testing.py. */
 export const testsOf = w => kept.tests.get()?.[w?.path] ?? null;
-export const openTests = (w, go = false, edit = false) =>
-  openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 620, height: 640, props: { part: "tests", path: w.path, edit, go: go && !ownerOf(w) } });
+export const openTests = (w, { go = false, show = null } = {}) =>
+  openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 620, height: 640, props: { part: "tests", path: w.path, show, go: go && !ownerOf(w) } });
 
 /** What came before in a worktree: undo a request, or go on with an earlier chat. */
 export const openPast = w => openOverlay({ mod: "canopy", kind: "dialog", frame: "none", width: 640, height: 600, props: { part: "past", path: w.path } });

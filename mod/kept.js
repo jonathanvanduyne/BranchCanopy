@@ -95,6 +95,8 @@ export const kept = {
   testAsk: part("testAsk", ["tests.js"]),
   /** { path, at }: a worktree that is to be checked once its chat has finished what it was just asked to fix */
   recheck: part("recheck", ["tests.js"]),
+  /** { found: { worktree's path: what it can be checked with }, logs: { a failed check's page: why } }: so that a copy of the island shows the same */
+  checked: part("checked", ["checks-view.js"]),
   /** { worktree's path: when the request that its chat works on began } */
   asked: part("asked", ["past.js"]),
   /** When undo.py last noted or changed something */

@@ -89,7 +89,7 @@ Then do it again with a second ticket. That is where it gets good.
 
 **09:40** A teammate comments on a pull request. You get a notification, and its card gets a badge. The comment is under `Unresolved comments`.
 
-**10:30** Before you push, you open the dots on the card and run the tests. It runs only the tests that belong to what changed. One fails: `Ask to fix`, or click it to go to the line.
+**10:30** Before you push, you open Checks with the flask above the chat. Types, lint and the tests that belong to what changed: `2 things to fix`. Click one to go to its line, or hand both to the AI tool. When it is done, they are checked again by themselves.
 
 **11:00** The last request took a wrong turn. The clock above the chat puts the files back as they were before it.
 
@@ -142,7 +142,7 @@ Each worktree has a card. Click one to go there.
 On a card are the ends of its sticky notes, if it has any, and three dots for everything else:
 
 - **Open its ticket** or **its pull request** in the browser
-- **Run the app** or stop it, and **run the tests**
+- **Run the app** or stop it, and **check it**: types, lint and tests
 - **Write a sticky note**, or see those that are there
 - **Move to On hold**: clears its card away until you need it again
 
@@ -157,7 +157,7 @@ The arrows and `Enter` work in that menu, and so do the numbers: the same one al
 | `Your turn` | the AI tool is finished. It stays until you reply in that chat, or click the mark |
 | `4 more` | four cards that don't fit. Those that need you are the last to go in there. A click lists them. It is red while one of them waits for you |
 | Green dots | this worktree's app is running |
-| Red dots | its last tests failed |
+| Red dots | its last check failed |
 | A dashed card | your open pull request without a worktree here. A click checks it out |
 
 **Reviews**, at the right, lists teammates' pull requests that wait for a review, those that ask you by name first. A click checks one out, and the GitHub button beside it opens it in the browser. Work that isn't yours is silver, with an eye and its author's name, and committing and pushing are off there, also when it is checked out at a commit instead of a branch. The files that it changes are listed in Source Control at once, with the first one open. When commits come after your review, the card and the list say how many, and a click shows only those. Your AI tool doesn't start there by itself: a branch can bring settings and instructions of its own for it. The first time you start it, a dialog lists the ones the branch changes, so that you can read them before.
@@ -203,17 +203,27 @@ What you write isn't lost either: the text of a pull request, a commit message a
 
 `Open in VS Code` opens the file in your own editor, at the line you are on. Cursor, Zed, Sublime Text, IntelliJ IDEA, PyCharm, WebStorm and Xcode work too, or any other editor by its command: choose yours in the settings, under **Look**. The list there has the editors found on your computer, and **Other** for a command of your own.
 
-### Tests
+### Checks
 
-`Run the tests` in the menu on a card runs those that belong to what changed in that worktree. The first time, it suggests commands from the project's own files, for JavaScript and TypeScript, Python, Go, Rust, Ruby, PHP, Java, .NET, Elixir, Swift or Dart. Check them and save: **nothing runs before you say so**. From then on, `Run the tests` starts them right away. `Other options` runs everything, shows the full output or changes the commands.
+Does it work? **Checks** is an island for that, and it is put away at first: the flask above the chat opens it. Its title is the answer, like `3 things to fix` or `Everything passes`. Below it is one list, whatever found it: types and lint, the tests, and the checks of GitHub and the others.
 
-They are saved for every worktree of the repository, and can be written by hand:
+- **It starts with what this project has.** It finds the type check, the linter and the tests in the project's own files, for JavaScript and TypeScript, Python, Go, Rust, Ruby, PHP, Java, .NET, Elixir, Swift or Dart, and shows you the commands. **Nothing runs before you say so**, and never one that changes your files. Only what belongs to your changes is checked; the dots have the rest: check everything, the full output, other commands.
+- **Each row is in the tool's own words**, with its file and line. A click opens it there. Under it can be a hint, when git explains it: `You have lights.ts here, but it isn't committed yet`.
+- **`Ask Claude to fix them`** hands over all of them, or one of them. When it is done, everything is checked once more by itself, and you see what is fixed.
+- **After you change a file** it says so, because the result is an old one then.
+- **Your app** is at the bottom: open it, read its log, start or stop it.
+
+While Checks is open, it has all of this to itself: Summary doesn't list the failed checks anymore, the menu on a card leads there, and no notice comes for what you see anyway. Put it away, and they do it again.
+
+
+The commands are saved for every worktree of the repository. Any command counts that ends with an error when something is wrong. They can be written by hand:
 
 ```json
 "tests": {
   "/path/to/webapp": [
-    { "folder": "api", "command": "python3 -m pytest $FILES" },
-    { "folder": "web", "command": "npx vitest run $FILES" }
+    { "folder": "web", "command": "npx tsc --noEmit" },
+    { "folder": "web", "command": "npx vitest run $FILES" },
+    { "folder": "api", "command": "python3 -m pytest $FILES" }
   ]
 }
 ```
@@ -326,7 +336,7 @@ To give one of BranchCanopy's commands a key of its own, add it to `keys.json` i
 }
 ```
 
-The commands are `canopy.new`, `next` (the next worktree that needs you), `reviews`, `hold`, `files`, `search`, `changes`, `app`, `tests`, `focus`, `plan`, `islands` (arrange them), `layout` (the next one of your layouts) and `settings`.
+The commands are `canopy.new`, `next` (the next worktree that needs you), `reviews`, `hold`, `files`, `search`, `changes`, `app`, `checks` (open them), `tests` (run them), `focus`, `plan`, `islands` (arrange them), `layout` (the next one of your layouts) and `settings`.
 
 ## Updating
 
@@ -426,7 +436,7 @@ BranchCanopy has no server and sends nothing anywhere else.
 | The app says its address is taken | Another worktree runs on it. Stop that one first, or use `$CANOPY_PORT` in the command. |
 | The AI tool doesn't know its worktree's app | Set the app up on the card first, then start a new chat: a tool looks for skills when it starts. |
 | Tests fail because a database isn't there | Start the worktree's app, then run them again. |
-| No tests are run | None belong to what changed. `Run all tests` runs the rest. |
+| No tests are run | None belong to what changed. `Check everything` runs the rest. |
 | No notifications | They only come while Herdr is open with this layout. Check the `Notifications` tab too. |
 | A worktree can't be removed on Windows | A program still uses it, such as an editor. Close it and try again. |
 

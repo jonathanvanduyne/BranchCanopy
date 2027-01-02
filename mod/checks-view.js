@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { layout, run } from "herdr";
 import { foldsOf } from "./arrange.js";
-import { button, iconButton } from "./button.js";
+import { button, iconButton, otherOptions } from "./button.js";
 import { checksOpen, known } from "./checking.js";
 import { askAbout, headOf, partsOf, readable, rowsOf } from "./checks.js";
 import { dot } from "./chip.js";
@@ -44,13 +44,16 @@ import { askAgent } from "./work.js";
 
 const FLASK = "mods/canopy/flask.svg",
   LOGS = 3; // so many failed checks have their log read by themselves
+/** A tooltip has one line for each of the text, however long. */
+const wrapped = text => text.replace(/(.{60,90}?)\s/g, "$1\n");
 const words = (text, size, color) => div().min_w(0).truncate().text_size(size).text_color(color).child(text);
 
 export class Checks {
   init(_props, cx) {
     this.width = 700;
-    this.found = new Map(); // worktree -> { key, now, options } of what can be run there, or { key, error }
-    this.logs = {}; // a failed check's page -> { text, why, error, busy }
+    const had = kept.checked.get();
+    this.found = new Map(Object.entries(had?.found ?? {})); // worktree -> { key, now, options } of what can be run there, or { key, error }
+    this.logs = { ...had?.logs }; // a failed check's page -> { text, why, error, busy }
     this.failed = new Map(); // worktree -> { names: Map of the code host's checks that failed, stamp }, to show when one doesn't anymore
     this.asked = new Map(); // what was handed to the chat -> "busy" or "sent"
     let n = 0;
@@ -80,6 +83,7 @@ export class Checks {
           this.found.set(w.path, { key, now: [], options: [], error: String(e.message ?? e) });
         }
         this.looking = false;
+        this.share();
         cx.notify();
       });
     }
@@ -92,6 +96,7 @@ export class Checks {
           } catch (e) {
             this.logs[c.url] = { error: String(e.message ?? e) };
           }
+          this.share();
           cx.notify();
         });
       }
@@ -99,6 +104,11 @@ export class Checks {
       this.askedAt = r?.at; // another result: what was asked about the last one doesn't count
       for (const id of this.asked.keys()) if (this.asked.get(id) === "sent") this.asked.delete(id);
     }
+  }
+  /** For a copy of it, which doesn't look by itself, and for when the window loads its parts again. */
+  share() {
+    const logs = Object.fromEntries(Object.entries(this.logs).filter(([, log]) => log.text));
+    kept.checked.set({ found: Object.fromEntries(this.found), logs });
   }
   /** The code host's checks that failed before and don't anymore. They are told until you change something. */
   gone(w, pr) {
@@ -182,7 +192,7 @@ export class Checks {
   }
   head(w, h, rows, pr, t) {
     const color = legible(t[h.tone] ?? t.muted, t),
-      slim = this.width < 460,
+      slim = this.width < 520,
       broken = rows.filter(x => x.now === "broken"),
       running = this.state.r?.running;
     const mark =
@@ -201,14 +211,14 @@ export class Checks {
         this.toAgent(
           "checks-fix",
           `${w.path} all`,
-          slim ? "Fix them" : broken.length === 1 ? `Ask ${agentName()} to fix it` : `Ask ${agentName()} to fix them`,
+          slim ? `Ask ${agentName()}` : broken.length === 1 ? `Ask ${agentName()} to fix it` : `Ask ${agentName()} to fix them`,
           t,
           (_e, cx) => this.hand(w, broken, "all", pr, cx),
           { tip: ownerOf(w) ? null : `${agentName()} changes the code here, and posts or pushes nothing. When it is done, all of it is checked again.` },
         ),
       check: () => button("checks-run", this.state.r ? "Check again" : "Check now", "main", t, (_e, cx) => this.check(w, cx), { busy: this.busy }),
       everything: () => button("checks-all", "Check everything", "quiet", t, (_e, cx) => this.check(w, cx, { all: true })),
-      "set-up": () => button("checks-set-up", "Add a command", "main", t, () => openTests(w, false, true)),
+      "set-up": () => button("checks-set-up", "Add a command", "main", t, () => openTests(w, { show: "commands" })),
     }[h.act];
     return h_flex()
       .flex_none()
@@ -245,11 +255,26 @@ export class Checks {
   }
   /** What is seldom needed: the whole output, all of the project, other commands. */
   more(w, t) {
-    return iconButton("checks-more", "mods/canopy/more.svg", "The whole output, check everything, or change the commands", t, () => openTests(w), {
-      size: HEIGHT.control,
-      color: t.muted,
-      over: t.hover,
-    });
+    const r = this.state.r;
+    return otherOptions(
+      "checks-more",
+      [
+        ...(r.running
+          ? []
+          : [
+              { id: "checks-output", text: "Show the full output", fn: () => openTests(w, { show: "output" }) },
+              { id: "checks-everything", text: "Check everything, not only your changes", fn: (_e, cx) => this.check(w, cx, { all: true }) },
+            ]),
+        { id: "checks-commands", text: "Change the commands", fn: () => openTests(w, { show: "commands" }) },
+      ],
+      Boolean(this.menu),
+      (open, cx) => {
+        this.menu = open;
+        cx.notify();
+      },
+      t,
+      { dots: "More" },
+    );
   }
   /** What was looked at, side by side. */
   parts(list, offers, w, t) {
@@ -278,7 +303,7 @@ export class Checks {
                 .children(bits.map(([tone, n]) => div().flex_basis(0).flex_grow(n).min_w(SPACE.close).h(4).rounded(circle(4)).bg(t[tone]))),
             )
             .child(
-              (this.width < 460 ? v_flex() : h_flex().gap(SPACE.close))
+              (this.width < 520 ? v_flex() : h_flex().gap(SPACE.close))
                 .text_size(TEXT.small)
                 .child(words(name, TEXT.small, t.foreground).flex_none())
                 .child(words(says, TEXT.small, legible(id === "offer" ? t.accent : t.dim, t))),
@@ -306,12 +331,12 @@ export class Checks {
       over = can && (this.over === x.id || this.asked.get(`${w.path} ${x.id}`));
     const side = over
       ? this.toAgent(`checks-ask-${i}`,
-          `${w.path} ${x.id}`, x.id === "alone" ? "Ask for one" : this.width < 460 ? "Ask" : `Ask ${agentName()}`, t, (_e, cx) => {
+          `${w.path} ${x.id}`, x.id === "alone" ? "Ask for one" : this.width < 520 ? "Ask" : `Ask ${agentName()}`, t, (_e, cx) => {
           cx.stop_propagation?.();
           this.hand(w, [x], x.id, pr, cx);
         }, { size: "inset" }) // prettier-ignore
       : says
-        ? words(says, TEXT.small, legible(tone, t)).flex_none()
+        ? words(says, TEXT.small, legible(tone, t)).flex_none().line_height(`${HEIGHT.chip}px`)
         : null;
     const el = h_flex()
       .id(`checks-row-${i}`)
@@ -334,16 +359,34 @@ export class Checks {
           .gap(3)
           .child(
             h_flex()
-              .h(HEIGHT.chip)
+              .min_h(HEIGHT.chip)
               .gap(SPACE.normal)
-              .items_center()
+              .items_start()
               .child(
-                words(x.title, TEXT.control, quiet ? t.muted : t.foreground)
-                  .flex_1()
-                  .when(!quiet, el => el.font_medium()),
+                // The end of a type error is often what matters, so there is room for two lines.
+                quiet
+                  ? words(x.title, TEXT.control, t.muted).flex_1().line_height(`${HEIGHT.chip}px`)
+                  : div()
+                      .flex_1()
+                      .min_w(0)
+                      .max_h(2 * HEIGHT.chip)
+                      .overflow_hidden()
+                      .text_size(TEXT.control)
+                      .line_height(`${HEIGHT.chip}px`)
+                      .font_medium()
+                      .text_color(t.foreground)
+                      .child(x.title),
               )
               .children(side ? [side] : [])
-              .children(place ? [words(place, TEXT.small, quiet ? legible(t.dim, t) : legible(t.accent, t)).flex_none()] : []),
+              .children(
+                place
+                  ? [
+                      words(place, TEXT.small, quiet ? legible(t.dim, t) : legible(t.accent, t))
+                        .flex_none()
+                        .line_height(`${HEIGHT.chip}px`),
+                    ]
+                  : [],
+              ),
           )
           .children(
             x.why && !quiet
@@ -371,7 +414,7 @@ export class Checks {
               : [],
           ),
       );
-    const tip = [x.title, x.rule, x.file && `${x.file}${x.line ? `:${x.line}` : ""}`, x.files?.join("\n")].filter(Boolean).join("\n");
+    const tip = [wrapped(x.title), x.rule, x.file && `${x.file}${x.line ? `:${x.line}` : ""}`, x.files?.join("\n")].filter(Boolean).join("\n");
     return x.file || x.url ? press(el.tooltip(tip), (_e, cx) => this.open(w, x, cx)) : el.tooltip(tip);
   }
   /** Before anything ran: what would. */
@@ -426,7 +469,7 @@ export class Checks {
                     legible(t.dim, t),
                   ).flex_1(),
                 )
-                .child(button("checks-change", "Change", "quiet", t, () => openTests(w, false, true), { size: "inset" })),
+                .child(button("checks-change", "Change", "quiet", t, () => openTests(w, { show: "commands" }), { size: "inset" })),
             ]
           : [],
       );
@@ -548,7 +591,7 @@ export class Checks {
       waits = rows.some(x => x.now === "waits");
     this.state = now;
     const ran = Boolean(now.r?.state || now.r?.running),
-      h = headOf({ rows, r: now.r, pr: now.pr, commands, fixing: now.fixing ? agentName() : null }),
+      h = headOf({ rows, r: now.r, pr: now.pr, commands, fixing: now.fixing ? agentName() : null, host: hostName(w.repo), owner: ownerOf(w) }),
       kinds = (have?.now ?? []).map(s => s.kind),
       offers = ran && !now.r.running && have?.now.length ? have.options.filter(s => ["types", "lint"].includes(s.kind) && !kinds.includes(s.kind)) : [];
     const foot = this.app(w, t),

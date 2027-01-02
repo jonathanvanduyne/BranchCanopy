@@ -266,7 +266,8 @@ def plan(suite, changed, files):
     """What a suite has to run for these changes: {files, changed, alone: [changed files no test is named after]}, or None when they aren't its business.
     `changed`: [(path, is it still there)], `files`: all of the project's."""
     folder, ends = suite["folder"], endings(suite["command"])
-    mine = [(p, there_) for p, there_ in ((below(folder, f), t) for f, t in changed) if p and not PROSE.search(p) and (ends is None or p.rsplit(".", 1)[-1] in ends)]
+    own = kind_of(suite["command"]) == "own"  # it may be about the text itself, like one that looks for typos
+    mine = [(p, there_) for p, there_ in ((below(folder, f), t) for f, t in changed) if p and (own or not PROSE.search(p)) and (ends is None or p.rsplit(".", 1)[-1] in ends)]
     if not mine:
         return None
     all_ = [p for p in (below(folder, f) for f in files) if p and (ends is None or p.rsplit(".", 1)[-1] in ends)]
