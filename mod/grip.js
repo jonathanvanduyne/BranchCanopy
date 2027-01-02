@@ -95,14 +95,7 @@ export function grip(self, id, t) {
       .items_center()
       .justify_center()
       .rounded_b(ROUND.item)
-      .when(over, el =>
-        el
-          .bg(t.popover ?? t.raised)
-          .border_1()
-          .border_t(0)
-          .border_color(t.outline)
-          .shadow_lg(),
-      )
+      .when(over, el => el.bg(t.popover).border_1().border_t(0).border_color(t.outline).shadow_lg())
       .on_hover((now, cx) => {
         g.near = now;
         if (!now) g.over = false;
@@ -114,6 +107,8 @@ export function grip(self, id, t) {
           });
         cx.notify();
       })
+      // It covers what is below it, so a click beside its buttons does nothing there.
+      .when(over, el => el.on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_mouse_down("right", (_e, cx) => cx.stop_propagation()))
       // Nobody says that the mouse has left when something opened over it.
       .when(over, el =>
         el.on_window_mouse_move(({ local_position: at, bounds }, cx) => {
@@ -188,17 +183,24 @@ export class Tabs {
                   .bg(on ? t.selected : t.background)
                   .hover(s => s.bg(t.hover))
                   .tooltip(`${ABOUT[id].words}\nDrag it out to give it a place of its own`),
-                () => run("layout.select", { stack, child: ISLANDS[id].node }),
+                () => {
+                  this.came = Date.now();
+                  run("layout.select", { stack, child: ISLANDS[id].node });
+                },
               ),
             )
               .child(icon(ABOUT[id].mark, ICON.small, on ? t.accent : t.muted))
               .child(ABOUT[id].name)
-              .children(n ? [number(n, color, t.chrome)] : [])
-              // Only what shows can be put away, as with an island that has its place for itself.
-              .children(
+              // Only what shows can be put away. Its button has the room that the number had, so nothing moves under the mouse, and the second of two clicks isn't for it.
+              .child(
                 on
-                  ? [iconButton(`tab-away-${id}`, "minus", `Put ${ABOUT[id].name} away`, t, () => putAway([id]), { size: HEIGHT.chip - 2, over: t.hover })]
-                  : [],
+                  ? iconButton(`tab-away-${id}`, "minus", `Put ${ABOUT[id].name} away`, t, () => Date.now() - (this.came ?? 0) > SOON / 2 && putAway([id]), {
+                      size: SPACE.page,
+                      over: t.hover,
+                    })
+                  : n
+                    ? number(n, color, t.chrome)
+                    : div().w(SPACE.page),
               )
           );
         }),

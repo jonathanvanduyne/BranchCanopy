@@ -75,6 +75,7 @@ Take one of these before you draw something. Clicks go through `press`, which ev
 | **`chip`**, `chip.js` | a word about a row | can't be pressed. Three on a row at most |
 | **`strongChip`** | the one that has to be seen first | one kind in a list |
 | **`badge`** | how much waits, on a corner | in the color of what waits |
+| **`number`** | how much there is, beside the words | in the same row. On a corner it is `badge` |
 | **`dot`** | a worktree, or a state | next to its words |
 | **`field`**, **`area`**, `field.js` | one line, several lines | the outline shows where you type. An empty one says what goes in |
 | **`labeled`** | a field with its name and a note | in every form |

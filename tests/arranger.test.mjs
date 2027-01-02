@@ -789,9 +789,19 @@ test("the names over a shared place: what waits in the other one is a number, an
   state.shared = new Map(Object.entries({ "canopy.config": { repos: ["/a"] }, "canopy.local": { repos: [{ path: "/a", name: "a", worktrees: [worktree] }] }, "canopy.remote": { prs: [pr], reviews: [] } })); // prettier-ignore
   state.spaces = [{ id: "s1", active: true, folder: "/w/a", tabs: [] }];
   state.props = { stack: arrangement().columns[0].places[0].id.replace("place", "stack") };
-  const html = new Tabs().render(cx).html();
+  const tabs = new Tabs(),
+    html = tabs.render(cx).html();
   assert.match(html, /Summary[^]*>1<[^]*Files/);
   assert.deepEqual(html.match(/title="Put \w+ away"/g), ['title="Put Files away"']);
+  tabs.came = Date.now(); // this one was only just clicked: the second click of two isn't meant for the button that came under the mouse
+  state.ran = [];
+  click(tabs, "tab-away-files");
+  await herdr();
+  assert.equal(shows(), "summary+files* / chat");
+  tabs.came = 1;
+  click(tabs, "tab-away-files");
+  await herdr();
+  assert.equal(shows(), "summary / chat");
   state.spaces = [];
 });
 test("the handle says what it is for, in place of what is below it", async () => {

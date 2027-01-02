@@ -460,7 +460,7 @@ export class Arranger {
                 .rounded(ROUND.item)
                 .border_1()
                 .border_color(t.outline)
-                .bg(t.popover ?? t.raised)
+                .bg(t.popover)
                 .child(
                   iconButton(`card-away-${id}`, "minus", `Put ${ABOUT[id].name} away`, t, () => this.change(withoutIsland(this.now, id)), {
                     size: HEIGHT.small,
@@ -483,7 +483,7 @@ export class Arranger {
       .rounded(ROUND.dialog)
       .border_1()
       .border_color(on ? t.accent : t.outline)
-      .bg(t.popover ?? t.raised)
+      .bg(t.popover)
       .shadow_lg()
       .child(icon(ABOUT[id].mark, ICON.large, on ? t.accent : t.muted))
       .child(div().text_size(TEXT.heading).font_semibold().text_color(t.foreground).child(ABOUT[id].name));
@@ -884,13 +884,7 @@ export class Arranger {
           .items_center()
           .rounded(ROUND.control)
           .text_size(TEXT.small)
-          .when(!edit, el =>
-            el
-              .bg(t.popover ?? t.raised)
-              .border_1()
-              .border_color(t.outline)
-              .shadow_lg(),
-          )
+          .when(!edit, el => el.bg(t.popover).border_1().border_color(t.outline).shadow_lg())
           .text_color(this.off ? legible(t.warning, t, null, { ground: t.chrome }) : legible(t.muted, t, null, { ground: t.chrome }))
           .child(this.words),
       );

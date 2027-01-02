@@ -484,8 +484,7 @@ export class Explorer {
                 },
               )
                 .child(icon(name, 14, tab === id ? t.accent : t.dim))
-                .when(tab === id || (this.width ?? 300) >= 290, el => el.child(label))
-                .when(tab !== id && (this.width ?? 300) < 290, el => el.tooltip(label))
+                .map(el => (tab === id || (this.width ?? 300) >= 290 ? el.child(label) : el.tooltip(label)))
                 .when(id === "changes" && count > 0, el => el.child(number(count, t.solid, t.solid_foreground))),
             ),
           ),
