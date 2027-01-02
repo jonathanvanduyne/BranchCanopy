@@ -1,6 +1,7 @@
 """The test runner: what it suggests, which tests it picks, what it reads from the output, and a whole run in a made-up repo."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -68,9 +69,10 @@ class Kinds(unittest.TestCase):
 
     def test_the_projects_own_script_and_none_that_would_change_files(self):
         got = self.suggest({"package.json": {"scripts": {"type-check": "vue-tsc --build", "lint": "eslint . --fix"}, "devDependencies": {"typescript": "5", "eslint": "9"}}, "tsconfig.json": "{}", "tsconfig.app.json": '{"compilerOptions": {"noEmit": true}}', ".eslintrc.cjs": "", "yarn.lock": ""})
-        self.assertEqual(got, [("types", "yarn run type-check"), ("lint", "yarn exec eslint ${CHANGED:-.}")])
+        self.assertEqual(got, [("types", "yarn exec vue-tsc --build"), ("lint", "yarn exec eslint ${CHANGED:-.}")])
         os.remove(os.path.join(self.dir.name, "tsconfig.app.json"))
-        for script in ("vue-tsc --build", "tsc --emitDeclarationOnly --outDir dist", "tsc --noEmit && eslint --fix .", "tsc --noEmit\nrm -rf /"):
+        for script in ("vue-tsc --build", "tsc --emitDeclarationOnly --outDir dist", "tsc --noEmit && eslint --fix .", "tsc --noEmit\nrm -rf /", "tsc", "tsc --noEmit false", "tsc --noEmit; x",
+                       "tsc --noEmit --generateTrace out", "astro check && astro build", "tsc --noEmit $(x)"):
             got = self.suggest({"package.json": {"scripts": {"typecheck": script}, "devDependencies": {"typescript": "5"}}})
             self.assertEqual(got, [("types", "yarn exec tsc --noEmit")], script)
 
@@ -114,12 +116,25 @@ class Picks(unittest.TestCase):
         self.assertEqual((got["files"], got["changed"]), ([], []))
 
     def test_filling_in(self):
-        self.assertEqual(suites.fill("pytest $FILES", ["a b.py", "-x.py", "$(id).py"], []), "pytest 'a b.py' ./-x.py '$(id).py'")
-        self.assertEqual(suites.fill("x $FILES", ["$CHANGED.py", "a\nb.py"], ["no.py"]), "x '$CHANGED.py'")
+        self.assertEqual(suites.fill("pytest $FILES", ["a b.py", "-x.py", "$(id).py"], []), "pytest 'a b.py' ./-x.py './$(id).py'")
+        self.assertEqual(suites.fill("x $FILES", ["$CHANGED.py", "a\nb.py"], ["no.py"]), "x './$CHANGED.py'")
         self.assertEqual(suites.fill("jest ${CHANGED:+--findRelatedTests $CHANGED} --ci", [], []), "jest --ci")
         self.assertEqual(suites.fill("jest ${CHANGED:+--findRelatedTests $CHANGED}", [], ["a.js"]), "jest --findRelatedTests a.js")
         self.assertEqual(suites.fill("go test ${FOLDERS:-./...}", [], ["a/x.go", "a/y.go", "z.go"]), "go test ./a ./")
         self.assertEqual(suites.fill("manage.py test $MODULES", ["a/tests/test_x.py"], []), "manage.py test a.tests.test_x")
+
+
+    def test_a_place_for_files_is_not_in_quotes(self):
+        for fine in ("x $CHANGED", "x ${CHANGED:-'a b'} 'y'", "x 'a' $FILES \"b\"", "x \\' $FILES", "${FILES:+run $FILES}"):
+            suites.in_quotes(fine)
+        for odd in ('x "$CHANGED"', "x '$FILES'", 'x "a ${CHANGED:-.}"', "x 'a\\' \"$FILES\""):
+            with self.assertRaises(SystemExit, msg=odd):
+                suites.in_quotes(odd)
+
+    def test_a_script_that_loads_other_code_is_not_written_out(self):
+        self.assertTrue(suites.harmless("vitest run --coverage"))
+        for odd in ("node --import=data:text/javascript,x --test", "cross-env NODE_OPTIONS=--require=./x vitest", "node -r ./x --test"):
+            self.assertFalse(suites.harmless(odd), odd)
 
 
 class Folders(unittest.TestCase):
@@ -197,8 +212,25 @@ class Reads(unittest.TestCase):
         two = reports.read("/w/Foo.ts\n  1:1  error  mine  a\n\nWhat is (this\n  9:9  error  not mine  b\n", None, "lint")["failures"]
         self.assertEqual([f["name"] for f in two], ["mine"], "a line of its own ends the file before it")
 
+    def test_two_tests_with_one_name(self):
+        part = lambda file, n: f"____ test_new ____\n\n    def test_new():\n>       assert {n}\n\n{file}:{n}: AssertionError\n"
+        text = "=== FAILURES ===\n" + part("a/test_x.py", 3) + part("b/test_x.py", 8) + "=== short test summary info ===\nFAILED a/test_x.py::test_new - no\nFAILED b/test_x.py::test_new - no\n=== 2 failed in 0.03s ===\n"
+        self.assertEqual([f["at"] for f in reports.read(text, {"py"})["failures"]], ["a/test_x.py:3", "b/test_x.py:8"])
+
+    def test_go_counts_all_of_them(self):
+        got = reports.read("".join(f"--- FAIL: Test{i} (0.00s)\n    a_test.go:{i}: no\n" for i in range(120)) + "FAIL\n", {"go"})
+        self.assertEqual((got["failed"], len(got["failures"]), got["cut"]), (120, 50, True))
+
+    def test_who_stopped_early(self):
+        for text, kind, cut in (("a.ts(1,2): error TS1005: ';' expected.", "types", True), ("a.ts(1,2): error TS2322: No.", "types", False), ("ERROR a/test_x.py - SyntaxError", "tests", True),
+                                ("error[E0308]: mismatched types\n  --> src/a.rs:3:5", "tests", True), ("/w/a.ts\n  1:1  error  Parsing error: no", "lint", True)):
+            self.assertEqual(reports.read(text, None, kind)["cut"], cut, text)
+
     def test_any_output_comes_to_an_end(self):
         began = time.monotonic()
+        for text in ("___ " + "test_a _" * 9000, "test a ... FAILED\n" + "thread 'a' panicked at '" * 9000, "  ● a" + " " * 200000 + "b", " FAIL  a.js" + " [" * 90000, ("  Failure:\n" + "x" * 900 + "\n") * 300, "  Failed a" + " [b" * 90000,
+                     "  1) test " + "a (" * 90000, "--- FAIL: " + "a/" * 90000, "1) a::" + "b::" * 90000):
+            reports.read(text)
         for text in ("a.js:1:1: x" + " " * 300000 + "y", "  1:1  error  " + " " * 300000 + "y", "x > " * 60000, "x(" * 100000, "a.b" * 100000, "FAILED a.py::x - y\n" * 20000):
             for kind in ("types", "own", "tests"):
                 reports.read("/w/a.ts\n" + text, None, kind)
@@ -236,7 +268,7 @@ class Runs(unittest.TestCase):
         return f'"{system.tidy(sys.executable)}" {rest}'
 
     def test_a_run_from_failing_to_out_of_date(self):
-        cfg = self.use(self.python("-m unittest $MODULES"))
+        cfg = self.use(self.python("-B -m unittest $MODULES"))
         self.assertEqual(json.loads(Path(self.file).read_text(encoding="utf-8"))["note"], "kept")
         self.assertEqual(testing.run(cfg, self.data, self.repo)["state"], "none")
         files(self.repo, {"calc.py": "def add(a, b):\n    return a - b\n"})
@@ -296,12 +328,24 @@ class Runs(unittest.TestCase):
         got = self.checks(types=late)
         self.assertEqual((got["state"], [f["name"] for f in got["failures"]], got["fixed"]), ("failed", ["You changed what this calls"], []))
 
-    def test_what_was_wrong_in_a_changed_file_before_is_not_new_when_it_is_put_back(self):
+    def test_what_once_counted_as_this_branchs_stays_so(self):
         files(self.repo, {"calc.py": "def add(a, b):\n    return b + a\n", "other.py": "1\n"})
-        self.checks(types="other.py:1: error: Was there before\n")
+        self.checks(types="other.py:1: error: Is it from here?\n")
         files(self.repo, {"other.py": ""})
-        got = self.checks(types="other.py:1: error: Was there before\n")
-        self.assertEqual((got["state"], got["elsewhere"]), ("passed", 1))
+        self.assertEqual(self.checks(types="other.py:1: error: Is it from here?\n")["state"], "failed", "nobody can tell, so it doesn't say that all is fine")
+
+    def test_a_check_that_stopped_early_says_nothing_about_the_rest(self):
+        files(self.repo, {"calc.py": "def add(a, b):\n    return b + a\n"})
+        old, syntax = "other.py:1: error: Was there before\n", "calc.py:1: error: Invalid syntax  [syntax]\n"
+        got = self.checks(types=syntax)
+        self.assertEqual([f["name"] for f in got["failures"]], ["Invalid syntax"])
+        got = self.checks(types=old)
+        self.assertEqual((got["state"], got["elsewhere"]), ("passed", 1), "the first look that went all the way is the one to compare with")
+        self.checks(types=old + "calc.py:2: error: Wrong type\n")
+        got = self.checks(types=syntax)
+        self.assertEqual(([f["name"] for f in got["failures"]], got["fixed"]), (["Invalid syntax", "Wrong type"], []))
+        got = self.checks(types=old)
+        self.assertEqual(sorted(f["name"] for f in got["fixed"]), ["Invalid syntax", "Wrong type"])
 
     def test_many_old_problems_do_not_hide_the_one_of_this_branch(self):
         files(self.repo, {"calc.py": "def add(a, b):\n    return b + a\n"})
@@ -338,7 +382,8 @@ class Runs(unittest.TestCase):
         files(self.repo, {"README.md": "x"})
         self.assertEqual(len(self.suite("print('README.md:1: no'); raise SystemExit(1)")["failures"]), 1)
         got = self.suite("print('Oops'); raise SystemExit(2)")
-        self.assertEqual((got["state"], got["fixed"]), ("failed", []), "it crashed, which fixes nothing")
+        self.assertEqual((got["state"], got["fixed"], [f["name"] for f in got["failures"]]), ("failed", [], ["no"]), "it crashed, which fixes nothing")
+        self.assertEqual([f["name"] for f in self.suite("pass")["fixed"]], ["no"])
 
     def test_what_all_of_it_found_is_not_fixed_by_a_look_at_less(self):
         files(self.repo, {"calc.py": "def add(a, b):\n    return b + a\n"})
@@ -349,6 +394,40 @@ class Runs(unittest.TestCase):
         testing.run(cfg, self.data, self.repo, "all")
         files(self.repo, {"tests/test_other.py": ""})
         self.assertEqual([f["name"] for f in testing.run(cfg, self.data, self.repo, "all")["fixed"]], ["test_o"])
+
+    def test_a_folder_that_leads_out_of_the_worktree(self):
+        if os.name == "nt":
+            self.skipTest("a link takes rights there")
+        files(self.home, {"out/b.py": "secret"})
+        files(self.repo, {"sub/b.py": ""})
+        self.git("add", ".")
+        self.git("commit", "-qm", "sub")
+        self.git("branch", "-f", "main")
+        shutil.rmtree(f"{self.repo}/sub")
+        os.symlink(f"{self.home}/out", f"{self.repo}/sub")
+        self.assertIn(("sub/b.py", False), testing.changed(self.repo, testing.base_of(self.repo)))
+        with self.assertRaises(SystemExit):
+            testing.change(self.file, self.repo, json.dumps([{"folder": "sub", "command": "x"}]))
+
+    @unittest.skipIf(os.name == "nt", "there the whole tree is ended in another way")
+    def test_what_a_command_leaves_behind_is_ended(self):
+        files(self.repo, {"README.md": "x"})
+        self.suite("import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); print(p.pid)")
+        pid = int(testing.output(self.data, self.repo)["text"].strip().split("\n")[-1])
+        time.sleep(0.5)
+        alive = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], stdout=subprocess.PIPE, encoding="utf-8").stdout.strip()
+        self.assertTrue(not alive or alive.startswith("Z"), alive)
+
+    def test_a_result_that_is_something_else_stops_nobody(self):
+        files(self.repo, {"README.md": "x"})
+        self.suite("pass")
+        for name, text in (("a", "[]"), ("b", '{"at": 1}'), ("c", "nonsense")):
+            Path(self.data, "tests", f"{name}.json").write_text(text, encoding="utf-8")
+        self.assertEqual(list(testing.state(self.data)), [self.repo])
+        file = testing.files_of(self.data, self.repo)[0]
+        testing.save(file, {**testing.load(file, {}), "known": {"x": ["old"]}})
+        self.assertEqual(self.suite("pass")["state"], "passed")
+        self.assertNotIn("known", testing.state(self.data)[self.repo], "it can be long, and only the next run wants it")
 
     def test_the_same_from_two_suites_counts_once(self):
         files(self.repo, {"README.md": "x"})
@@ -377,7 +456,7 @@ class Runs(unittest.TestCase):
         os.symlink("/etc/hosts", os.path.join(self.repo, "Evil.java"))
         self.assertEqual(testing.fingerprint(self.repo, "x", [("zero.py", True)]), testing.fingerprint(self.repo, "x", [("zero.py", True)]))
         self.git("add", ".")
-        self.assertEqual(testing.place(self.repo, "", "Evil.java:1"), {})
+        self.assertEqual(testing.place(self.repo, "", "Evil.java:1", {"Evil.java": ["Evil.java"]}), {})
 
     def test_new_files_without_a_test(self):
         files(self.repo, {"fresh.py": "", "sub/__init__.py": "", "calc.py": "def add(a, b):\n    return b + a\n"})
@@ -438,10 +517,10 @@ class Runs(unittest.TestCase):
                 testing.change(self.file, self.repo, json.dumps([{"folder": folder, "command": "x"}]))
 
     def test_a_place_outside_is_none(self):
-        self.assertEqual(testing.place(self.repo, "", "../canopy.json:1"), {})
-        self.assertEqual(testing.place(self.repo, "", "calc.py:2"), {"file": "calc.py", "line": 2})
+        self.assertEqual(testing.place(self.repo, "", "../canopy.json:1", {}), {})
+        self.assertEqual(testing.place(self.repo, "", "calc.py:2", {}), {"file": "calc.py", "line": 2})
         for odd in ("a\0b.py:1", "a\nb.py:1", "calc.py:" + "9" * 5000, "", None):
-            self.assertEqual(testing.place(self.repo, "", odd), {})
+            self.assertEqual(testing.place(self.repo, "", odd, {}), {})
 
 
 if __name__ == "__main__":

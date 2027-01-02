@@ -57,8 +57,13 @@ def manifest(at):
         data = json.loads(text(at, "package.json"))
         scripts = {k: v.strip() for k, v in (data.get("scripts") or {}).items() if isinstance(v, str)}
         return {k: v for k, v in scripts.items() if not re.search(r"[\x00-\x1f\x7f]", v)}, {**(data.get("devDependencies") or {}), **(data.get("dependencies") or {})}
-    except (ValueError, AttributeError, TypeError):
+    except (ValueError, AttributeError, TypeError, RecursionError):
         return {}, {}
+
+
+def harmless(script):
+    """Whether it may be written out as a command of yours. What loads other code or sets a variable for it doesn't, and stays what the package.json says."""
+    return not re.search(r"NODE_OPTIONS|--(?:import|require|loader|experimental-loader|eval|env-file)\b|(?:^|\s)-[re]\b|\bdata:", script)
 
 
 def package(root, folder):
@@ -72,7 +77,7 @@ def package(root, folder):
             return None, False
     if re.search(r"\b(?:turbo|nx|lerna|wireit)\b|--workspaces|(?:^|\s)-r\b|--recursive|\bworkspaces foreach\b", script):
         return f"{npm} test", True
-    simple = not re.search(r"[&|;<>$`]", script)
+    simple = harmless(script) and not re.search(r"[&|;<>$`]", script)
     words = re.match(r"((?:cross-env\s+)?(?:[A-Z_]+=\S+\s+)*)(vitest|jest)\b(?: run\b)?(.*)$", script)
     if simple and words:
         before, tool, rest = words[1], words[2], re.sub(r"\s--(?:watch(?:All)?|run)\b(?:=\S+)?", "", words[3]).rstrip()
@@ -86,13 +91,20 @@ def package(root, folder):
     return f"{npm} test", False
 
 
+LOOKS = re.compile(r"""(?P<tool>(?:vue-)?tsc|svelte-check|astro\ check|nuxi\ typecheck|nuxt\ typecheck)
+    (?:\s+(?:--noEmit(?!\s+false)|--skipLibCheck|--strict|--pretty|--build|-b|--fail-on-warnings|--incremental\s+false|(?:-p|--project|--tsconfig)\s+[\w./@-]+|(?!-)[\w./@-]*\.json))*""", re.X)
+
+
 def only_looks(at, script):
-    """Whether a script that checks types leaves the files as they are. The compiler writes what it made, unless the script or the project's settings say not to."""
-    if not re.search(r"\btsc\b|\btypecheck\b|svelte-check|astro check", script) or re.search(r"--(?:fix|write|outDir|emitDeclarationOnly|declaration)\b|>", script):
-        return False
-    if not re.search(r"\btsc\b", script) or "--noEmit" in script:
-        return True
-    return any(re.search(r'"noEmit"\s*:\s*true', text(at, n)) for n in sorted(os.listdir(at)) if re.match(r"tsconfig.*\.json$", n))
+    """Whether a script that checks types does only that: one program that is known, with nothing but what is known about it. The compiler writes what it made, unless the script or the
+    project's settings say not to."""
+    m = LOOKS.fullmatch(script)
+    if not m or not m["tool"].endswith("tsc") or "--noEmit" in script:
+        return bool(m)
+    silent = lambda name: re.search(r'"noEmit"\s*:\s*true', re.sub(r"(?m)^\s*//.*$|/\*.*?\*/", "", text(at, name)))
+    if re.search(r"--build|-b\b", script):  # it goes through several of them
+        return any(silent(n) for n in sorted(os.listdir(at)) if re.match(r"tsconfig.*\.json$", n))
+    return bool(silent((re.search(r"(?:-p|--project)\s+(\S+\.json)", script) or [0, "tsconfig.json"])[1]))
 
 
 def beside(root, folder):
@@ -101,8 +113,8 @@ def beside(root, folder):
     scripts, tools = manifest(at)
     npm, execute = manager(root, folder)
     script = next((n for n in ("typecheck", "type-check", "check-types", "check:types", "types") if n in scripts and only_looks(at, scripts[n])), None)
-    if script:
-        out.append(f"{npm} run {script}")
+    if script:  # written out, so that you see what runs
+        out.append(f"{execute} {scripts[script]}")
     elif "typescript" in tools and there(at, "tsconfig.json") and '"references"' not in text(at, "tsconfig.json"):  # with those, this would look at nothing, and find nothing wrong
         out.append(f"{execute} {'nuxi typecheck' if 'nuxt' in tools else ('vue-tsc' if 'vue-tsc' in tools else 'tsc') + ' --noEmit'}")
     if "eslint" in tools and (there(at, *(f"eslint.config.{e}" for e in ("js", "mjs", "cjs", "ts", "mts")), *(f".eslintrc{e}" for e in ("", ".js", ".cjs", ".json", ".yml", ".yaml")))
@@ -266,9 +278,9 @@ def near(a, b):
 
 
 def tests_for(file, tests):
-    """The test files named after a file: the nearest, when several are."""
+    """The test files named after a file: the nearest, when several are. `tests`: {what they are named after: the files}."""
     own = stem(file)
-    like = [t for t in tests if stem(t) == own and t != file]
+    like = [t for t in tests.get(own, ()) if t != file]
     if own in COMMON:  # there are many files with this name
         home = os.path.dirname(file)
         like = [t for t in like if os.path.dirname(t) in (home, f"{home}/tests".lstrip("/"), f"{home}/test".lstrip("/"), f"{home}/__tests__".lstrip("/"))]
@@ -285,7 +297,10 @@ def plan(suite, changed, files):
     if not mine:
         return None
     all_ = [p for p in (below(folder, f) for f in files) if p and (ends is None or p.rsplit(".", 1)[-1] in ends)]
-    tests, picked, alone = [p for p in all_ if TEST.search(p)], [], []
+    tests, picked, alone = {}, [], []
+    for p in all_:
+        if TEST.search(p):
+            tests.setdefault(stem(p), []).append(p)
     for p, still in mine:
         if TEST.search(p):
             picked += [p] if still else []
@@ -298,13 +313,30 @@ def plan(suite, changed, files):
 
 
 def quoted(name):
-    """A file's name as one word of a command. A name can't become an option, or more than a name."""
-    return shlex.quote(f"./{name}" if name.startswith("-") else name)
+    """A file's name as one word of a command. A name can't become an option or a list of them, or more than a name."""
+    return shlex.quote(name if re.match(r"[\w.]", name) else f"./{name}")
+
+
+def in_quotes(command):
+    """Refuses a command that has one of its places for files inside quotes: the names are quoted already, so those would end the quotes, and a name could be a command."""
+    quote, i = None, 0
+    while i < len(command):
+        c, slot = command[i], SLOT.match(command, i)
+        if slot and quote:
+            raise SystemExit(f"Write {slot[0]} without quotes around it: each name gets its own")
+        if slot:
+            i = slot.end()
+            continue
+        if c == "\\" and quote != "'":
+            i += 1
+        elif c in "'\"":
+            quote = None if quote == c else quote or c
+        i += 1
 
 
 def fill(command, files, changed):
-    """The command to run. Names with control characters are left out: no shell line is safe from them."""
-    clean = lambda names_: [n for n in names_ if not re.search(r"[\x00-\x1f\x7f]", n)]
+    """The command to run. Names with control characters or a backslash are left out: not every shell reads those the same way."""
+    clean = lambda names_: [n for n in names_ if not re.search(r"[\x00-\x1f\x7f\\]", n)]
     files, changed = clean(files), clean(changed)
     values = {
         "FILES": files, "CHANGED": changed,

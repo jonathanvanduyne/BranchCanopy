@@ -4,17 +4,18 @@ Each reader returns [{name, message, at}], `at` being "file:line", "file" or Non
 every one of these programs has by default, so that no project needs to change its settings.
 """
 import re
+import time
 
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\r(?!\n)")
 LINE = r"(?<![^\s()'\":])[^\s()'\":]+\.\w+:\d+"  # from the beginning of a word, and not tried at each of its letters
-CODES = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+CODES = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069]")
 MOST, LONG = 50, 1200
-WIDE, MANY = 2000, MOST  # characters of a line, and failures, that are looked at: output can be anything, and the patterns below must come to an end
+WIDE, MANY, LONGEST = 1000, MOST, 20  # characters of a line, failures, and seconds that are looked at: output can be anything
 
 
 def plain(text):
     """Without colors and any other code: some of this is handed to a terminal later."""
-    return "\n".join(line[:WIDE] for line in CODES.sub("", ANSI.sub("", text.replace("\r\n", "\n"))).split("\n"))
+    return "\n".join(line[:WIDE].rstrip() for line in CODES.sub("", ANSI.sub("", text.replace("\r\n", "\n"))).split("\n"))
 
 
 def fail(name, message="", at=None):
@@ -27,10 +28,26 @@ def dedent(lines):
     return "\n".join(l[left:] for l in lines)
 
 
+class TooMuch(Exception):
+    """There is so much of it that reading it takes too long."""
+
+
+def lines_of(text):
+    """Its lines, as long as there is time. What looks at one line at a time comes to an end, whatever is in it."""
+    until = time.monotonic() + LONGEST
+    for i, line in enumerate(text.split("\n")):
+        if not i % 200 and time.monotonic() > until:
+            raise TooMuch
+        yield line
+
+
 def blocks(text, start, stop=None):
     """[(the match that starts it, its lines)]: from each line that matches `start` to the next one, or one that matches `stop`."""
     out = []
-    for line in text.split("\n"):
+    for line in lines_of(text):
+        if len(out) > MANY and out[-1][0]:
+            out.pop()
+            break
         m = re.match(start, line)
         if m:
             out.append((m, []))
@@ -47,16 +64,19 @@ def find(pattern, text):
 
 
 def pytest(text):
-    out = []
-    for kind, where, said in re.findall(r"^(FAILED|ERROR) ([^\s\[]+(?:\[.*?\])?)(?: - (.*))?$", text, re.M)[:MANY]:
+    out, parts = [], {}
+    for m, lines in blocks(text, r"^_+ (?:ERROR at \w+ of )?(.+?) _+$", r"^(?:_{3,} |={3,} )"):  # the traceback of each test, under its own title
+        parts.setdefault(m[1], []).append("\n".join(lines))
+    for kind, where, said in re.findall(r"^(FAILED|ERROR) ([^\s\[]+(?:\[[^\]]*\])?)(?: - (.*))?$", text, re.M)[:MANY]:
         file, _, name = where.partition("::")
         if "." not in file:
             continue
-        at = find(rf"^((?:\S*/)?{re.escape(file)}:\d+): (?!in )\S", text) if text.count(file + ":") < 2 else None
-        if not at and name:  # the traceback of this very test, under its own title
-            title = re.escape(re.sub(r"::", ".", name))
-            part = re.search(rf"^_+ (?:ERROR at \w+ of )?{title} _+$(.*?)(?=^_{{3,}} |^={{3,}} )", text, re.M | re.S)
-            at = (find(rf"^((?:\S*/)?{re.escape(file)}:\d+): ", part[1]) or find(rf"^({LINE}): ", part[1])) if part else None
+        here = rf"^((?:\S*/)?{re.escape(file)}:\d+): (?!in )"
+        mine = parts.get(name.replace("::", ".")) or []
+        # Another file may have a test with this name: then only the traceback that leads through this one is its own.
+        at = next(filter(None, (find(here, part) for part in mine)), None) or (find(rf"^({LINE}): ", mine[0]) if len(mine) == 1 else None)
+        if not at and text.count(file + ":") < 2:
+            at = find(here + r"\S", text)
         out.append(fail((name or file).replace("::", " › "), said or ("It couldn't be loaded" if kind == "ERROR" else ""), at or file))
     return out
 
@@ -72,7 +92,7 @@ def unittest(text):
 
 def jest(text):
     out = []
-    for m, lines in blocks(text.split("\nSummary of all failing tests")[0], r"^  ● (.+?)\s*$", r"^(?: ?(?:PASS|FAIL) |Test Suites:)"):
+    for m, lines in blocks(text.split("\nSummary of all failing tests")[0], r"^  ● (.+)$", r"^(?: ?(?:PASS|FAIL) |Test Suites:)"):
         body = "\n".join(lines)
         said = dedent(re.split(r"^\s+(?:at .*|\d+ \||> \d+ \|).*$", body, maxsplit=1, flags=re.M)[0].split("\n"))
         out.append(fail(m[1], said, next((p for p in re.findall(rf"\(?({LINE}):\d+\)?$", body, re.M) if "node_modules" not in p), None)))
@@ -81,7 +101,7 @@ def jest(text):
 
 def vitest(text):
     out = []
-    for m, lines in blocks(text, r"^ *FAIL +(?:\|[^|]+\| )?(\S+)(?: \[.*\])?(?: > (.+?))?\s*$", r"^⎯+(?:\[|$)|^ *Test Files "):
+    for m, lines in blocks(text, r"^ *FAIL +(?:\|[^|]+\| )?(\S+)(?: \[[^\]]*\])?(?: > (.+))?$", r"^⎯+(?:\[|$)|^ *Test Files "):
         body = "\n".join(lines)
         said = re.split(r"^\s*❯ ", body, maxsplit=1, flags=re.M)[0]
         out.append(fail((m[2] or m[1]).replace(" > ", " › "), said, next((p for p in re.findall(rf"^\s*❯ (?:.* )?({LINE}):\d+", body, re.M) if "node_modules" not in p), m[1])))
@@ -105,23 +125,27 @@ def node(text):
 
 
 def go(text):
-    out, all_ = [], blocks(text, r"^\s*--- FAIL: (\S+)", r"^(?:\s*--- (?:PASS|SKIP)|FAIL\b|ok\s|=== )")[:MANY]
-    for m, lines in all_:
-        if any(other[1].startswith(m[1] + "/") for other, _ in all_):
-            continue  # its parts say why
+    names = re.findall(r"^\s*--- FAIL: (\S+)", text, re.M)
+    parents = {name[:i] for name in names for i, c in enumerate(name) if c == "/"}  # their parts say why
+    leaves, out = dict.fromkeys(n for n in names if n not in parents), []
+    for m, lines in blocks(text, r"^\s*--- FAIL: (\S+)", r"^(?:\s*--- (?:PASS|SKIP)|FAIL\b|ok\s|=== )"):
+        if m[1] not in leaves:
+            continue
+        leaves.pop(m[1])
         at = re.match(r"\s*(\S+_test\.go:\d+): ?(.*)", lines[0]) if lines else None
         out.append(fail(m[1].replace("/", " › "), "\n".join([at[2], *lines[1:]]) if at else dedent(lines), at and at[1]))
-    out += [fail("It doesn't compile", said, at) for at, said in re.findall(r"^(?:\./)?(\S+\.go:\d+):\d+: (.+)$", text, re.M)]
-    return out
+    out += [fail(name.replace("/", " › ")) for name in leaves]  # beyond the ones that are read
+    return out + [fail("It doesn't compile", said, at) for at, said in re.findall(r"^(?:\./)?(\S+\.go:\d+):\d+: (.+)$", text, re.M)[:MANY]]
 
 
 def cargo(text):
-    out = []
-    for name in dict.fromkeys(re.findall(r"^test (\S+)(?: - .*)? \.\.\. FAILED$", text, re.M)[:MANY]):
-        m = re.search(rf"thread '{re.escape(name)}'(?: \(\d+\))? panicked at (?:'(.*?)', )?(\S+?:\d+):\d+:?\n?(.*?)(?=^note: |^$|^---- |\Z)", text, re.M | re.S)
-        out.append(fail(name.replace("::", " › "), (m[1] or m[3]) if m else "", m and m[2]))
-    out += [fail("It doesn't compile", said, at) for said, at in re.findall(r"^error(?:\[\w+\])?: (.+)\n\s*--> (\S+:\d+):\d+", text, re.M)]
-    return out
+    out, said = [], {}
+    for m, lines in blocks(text, r"^thread '(.+?)'(?: \(\d+\))? panicked at (?:'(.*)', )?(\S+?:\d+):\d+:?$", r"^(?:note: |$|---- )"):
+        said.setdefault(m[1], (m[2] or "\n".join(lines), m[3]))
+    for name in list(dict.fromkeys(re.findall(r"^test (\S+)(?: - .*)? \.\.\. FAILED$", text, re.M)))[:MANY]:
+        words, at = said.get(name, ("", None))
+        out.append(fail(name.replace("::", " › "), words, at))
+    return out + [fail("It doesn't compile", said, at) for said, at in re.findall(r"^error(?:\[\w+\])?: (.+)\n\s*--> (\S+:\d+):\d+", text, re.M)[:MANY]]
 
 
 def rspec(text):
@@ -138,7 +162,7 @@ def minitest(text):
     for m, lines in blocks(text, r"^\s*(?:\d+\) )?(?:Failure|Error):$", r"^\d+ runs, "):
         head = re.match(r"(\S+?)(?: \[(\S+?:\d+)\])?:?$", lines[0].strip()) if lines else None
         if head:
-            out.append(fail(head[1], dedent(lines[1:8]), head[2] or find(r"(\S+_test\.rb:\d+)", "\n".join(lines))))
+            out.append(fail(head[1], dedent(lines[1:8]), head[2] or find(r"(?<!\S)(\S+_test\.rb:\d+)", "\n".join(lines))))
     return out
 
 
@@ -181,7 +205,7 @@ def counts(text):
     def add(p, f):
         nonlocal passed, failed
         passed, failed = (passed or 0) + int(p or 0), (failed or 0) + int(f or 0)
-    for line in text.split("\n"):
+    for line in lines_of(text):
         if re.match(r"=+ .*\b(?:passed|failed|errors?)\b.* in [\d.]+", line) or re.match(r"(?:\d+ \w+, )*\d+ (?:passed|failed)\b.* in [\d.]+s", line) or re.match(r"\s*Tests:?\s+\d+ (?:failed|passed|skipped|todo)\b", line):
             n = lambda word: sum(int(x) for x in re.findall(rf"(\d+) {word}", line))
             add(n("passed"), n("failed") + n("errors?"))
@@ -213,8 +237,21 @@ def counts(text):
 
 
 def read(text, ends=None, kind="tests"):
-    """{failures, passed, failed} from a program's output. `ends`: what its files end in, when that is known."""
+    """{failures, passed, failed, cut} from a program's output. `ends`: what its files end in, when that is known. `cut`: it didn't look at everything, or not all that it
+    found was read, so nothing can be said about what isn't in there."""
     text = plain(text)
+    try:
+        got = looked_at(text, ends, kind)
+    except TooMuch:
+        return {"failures": [], "passed": None, "failed": None, "cut": True}
+    return {**got, "cut": bool(re.search(EARLY, text, re.M)) or (got["failed"] or 0) > len(got["failures"])}
+
+
+# A tool that stops at the first thing of a kind, like a syntax error, and then says nothing about the rest.
+EARLY = r"error TS1\d{3}: |^error TS\d+: |\[syntax\]$|errors prevented further checking|Parsing error: |^ERROR \S+|Interrupted: |stopping after \d+ fail|couldn't be loaded|Test suite failed to run|Failed Suites \d|_FailedTest|Failed to import test module|^error(?:\[\w+\])?: .+\n\s*--> |\[(?:build|setup) failed\]|[Bb]ailing out|[Bb]ailed out"
+
+
+def looked_at(text, ends, kind):
     if kind in ("types", "lint"):  # all of them: who asks leaves out those in other files first
         found = list({(f["name"], f["at"]): f for f in problems(text)}.values())
         return {"failures": found, "passed": None, "failed": len(found)}
@@ -243,7 +280,7 @@ SAYS = (  # one line for each problem. What only warns is no problem
 def problems(text):
     """[{name, message, at, rule}]: what type checks and linters found, in their own words."""
     out, file, head = [], None, None
-    for line in text.split("\n"):
+    for line in lines_of(text):
         line = re.sub(r"^vet: ", "", line).rstrip()  # go vet, about what doesn't compile
         row = re.match(r"^\s+(\d+):\d+\s+(error|warning)\s+(\S.*)$", line) if file else None
         if row:  # eslint: the file has a line of its own, above its problems, and the rule is at the end, apart
