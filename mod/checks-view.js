@@ -273,22 +273,17 @@ export class Checks {
               ]
             : [],
       )
-      .children(this.state.r?.state ? [this.more(w, t)] : []);
+      .children(this.state.r?.state && !running ? [this.more(w, t)] : []);
   }
   /** What is seldom needed: the whole output, all of the project, other commands. */
   more(w, t) {
-    const r = this.state.r;
     return otherOptions(
       "checks-more",
       [
-        ...(r.running
-          ? []
-          : [
-              { id: "checks-output", text: "Show the full output", fn: () => openTests(w, { show: "output" }) },
-              againAll(w)
-                ? { id: "checks-changed", text: "Check only your changes", fn: (_e, cx) => this.check(w, cx, { all: false }) }
-                : { id: "checks-everything", text: "Check everything, not only your changes", fn: (_e, cx) => this.check(w, cx, { all: true }) },
-            ]),
+        { id: "checks-output", text: "Show the full output", fn: () => openTests(w, { show: "output" }) },
+        againAll(w)
+          ? { id: "checks-changed", text: "Check only your changes", fn: (_e, cx) => this.check(w, cx, { all: false }) }
+          : { id: "checks-everything", text: "Check everything, not only your changes", fn: (_e, cx) => this.check(w, cx, { all: true }) },
         { id: "checks-commands", text: "Change the commands", fn: () => openTests(w, { show: "commands" }) },
       ],
       Boolean(this.menu),

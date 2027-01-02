@@ -291,7 +291,7 @@ test("its dots lead to what the island doesn't have, and the dialog then shows o
   o.press("checks-everything");
   assert.equal(kept.testAsk.get().all, true);
   const going = await island({ r: { ...DONE, running: true }, now: SUITES });
-  assert.doesNotMatch(going.html(), /checks-output|checks-everything/);
+  assert.doesNotMatch(going.html(), /checks-output|checks-everything|checks-commands/);
 });
 test("a click opens the line, and a failed check says why with what git knows", async () => {
   const o = await island({ r: DONE, now: SUITES, checks: { ok: 4, bad: 1, failed: [BUILD] } });
@@ -448,6 +448,16 @@ test("a message takes no key or code along into the terminal", async () => {
   const { askAgent } = await import("../mod/work.js");
   await askAgent(kept.local.get().repos[0].worktrees[0], "a\x1b[201~\x03b\nc\td");
   assert.deepEqual(sent, ["a[201~b\nc\td"]);
+});
+test("what is checked already isn't saved once more", async () => {
+  // Another window has saved commands since this one looked.
+  const said = { "testing.py suggest": { now: [], options: SUITES } },
+    o = await island({ said });
+  said["testing.py suggest"].now = SUITES;
+  o.press("checks-run");
+  await o.settle();
+  assert.ok(!o.called.some(c => c[0] === "testing.py set"));
+  assert.equal(kept.testAsk.get().path, "/w/a");
 });
 test("it opens below the files, and the command shows and hides it", async () => {
   await island();

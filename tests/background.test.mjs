@@ -199,7 +199,7 @@ test("a test run that is asked for runs once, and says how it went", async () =>
 });
 test("no notice comes for a run that the island Checks shows", async () => {
   const was = state.layout;
-  state.layout = structuredClone(was);
+  state.layout = JSON.parse(JSON.stringify(was));
   const shows = tree => {
     const at = lie.arrangementOf(tree);
     return lie.treeWith(tree, { ...at, columns: [...at.columns, { size: { weight: 1 }, places: [{ size: { weight: 1 }, islands: ["checks"], shown: "checks" }] }], away: ["plan"] }); // prettier-ignore
@@ -222,8 +222,12 @@ test("a run says how far it is while you look at that worktree", async () => {
   state.exec = (python, args) => (args.includes("run") ? new Promise(ok => (done = ok)) : exec(python, args));
   state.spaces = [{ id: "s1", folder: "/w/a", active: true, tabs: [] }];
   const window = await open();
-  answers["testing.py state"] = { "/w/a": { path: "/w/a", running: true, now: { kind: "types", at: now, about: 3 }, ran: [], failures: [] } };
+  kept.tests.set({ "/w/a": { state: "failed", failures: [{ name: "a" }], fixed: [{ name: "b" }], ran: [{}], alone: [], stamp: "1" } });
   kept.testAsk.set({ path: "/w/a", all: false, auto: true, at: now });
+  await window.pass(1000);
+  const first = kept.tests.get()["/w/a"];
+  assert.deepEqual([first.running, first.failures, first.before.map(f => f.was ?? "broken")], [true, [], ["broken", "fixed"]], "at once it is looked at again");
+  answers["testing.py state"] = { "/w/a": { path: "/w/a", running: true, now: { kind: "types", at: now, about: 3 }, ran: [], failures: [] } };
   await window.pass(3000);
   assert.deepEqual([kept.tests.get()["/w/a"].now.kind, kept.tests.get()["/w/a"].auto], ["types", true]);
   done({ code: 0, stdout: JSON.stringify({ state: "passed", failures: [], ran: [], stamp: "1" }), stderr: "" });

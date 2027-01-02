@@ -267,7 +267,10 @@ export class Background {
       this.testAsked = asked.at;
       if (!this.testing.has(asked.path)) {
         this.testing.add(asked.path);
-        put(asked.path, { ...(testsOf(asked) ?? {}), path: asked.path, running: true, auto: asked.auto, error: null });
+        const { failures = [], fixed = [], state, stamp } = testsOf(asked) ?? {},
+          before = [...failures, ...(state === "passed" ? [] : fixed.map(f => ({ ...f, was: "fixed" })))];
+        // Nothing of the last result counts from now on: what was broken is looked at again.
+        put(asked.path, { path: asked.path, running: true, auto: asked.auto, all: asked.all, state, stamp, before, failures: [], ran: [] });
         cx.spawn(async cx => {
           const branch = worktrees().find(w => w.path === asked.path)?.branch ?? asked.path;
           try {
