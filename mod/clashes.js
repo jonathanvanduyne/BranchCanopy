@@ -50,16 +50,16 @@ export class Clashes {
     const began = Date.now();
     this.busy = true;
     cx.spawn(async cx => {
-      let found = [];
+      let found = this.found; // what was known stays, if it can't be told now
       try {
         const main = kept.local.get()?.repos?.find(r => r.path === w.repo)?.default ?? "";
-        found = await tool("clash.py", ["look", w.path, main, ...others.map(o => o.path)], 60000);
+        found = await tool("clash.py", ["look", w.path, main, ...others.map(o => o.path)], 120000);
       } catch (e) {
         console.warn(`clash: ${e.message ?? e}`); // nothing that you have to know: a merge still tells it
       }
       this.busy = false;
       this.due = Date.now() + Math.max(PAUSE, 4 * (Date.now() - began));
-      if (this.path === w.path) this.found = found ?? [];
+      if (this.path === w.path) this.found = found;
       cx.notify();
     });
   }

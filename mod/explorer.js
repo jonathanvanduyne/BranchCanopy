@@ -3,13 +3,12 @@ import { div } from "gpui-kit";
 import { Input, InputState, Scrollbar, VirtualListScrollHandle, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { checking } from "herdr";
 import { listen, shortcut } from "./commands.js";
-import { MARK, current, drafts, frameColor, icon, nothingYet, onWindows, openFile, opened, ownerOf, press, script, zoomed } from "./data.js";
+import { MARK, current, drafts, frameColor, icon, modeFor, nothingYet, onWindows, openFile, opened, ownerOf, press, script, zoomed } from "./data.js";
 import { Repo, git } from "./git.js";
 import { grip } from "./grip.js";
 import { bring } from "./islands.js";
 import { kept } from "./kept.js";
 import { takesBack, writes } from "./keys.js";
-import { isMarkdown } from "./markdown.js";
 import { ancestors, find } from "./parse.js";
 import { parts } from "./pulls.js";
 import { Search } from "./search.js";
@@ -209,8 +208,7 @@ export class Explorer {
     });
   }
 
-  /** A Markdown file opens as a page to read, unless you are writing in it. */
-  open(path, mode = isMarkdown(path) && !drafts()[`${this.root}/${path}`] ? "preview" : "file", line = null, asked = true) {
+  open(path, mode = modeFor(this.root, path), line = null, asked = true) {
     if (this.root) openFile(this.root, path, mode, line, asked);
   }
 

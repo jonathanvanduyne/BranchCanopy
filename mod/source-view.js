@@ -23,12 +23,12 @@ import {
   rowOf,
 } from "./data.js";
 import { kept } from "./kept.js";
-import { aboutFile, drawMap, viewSwitch } from "./map-view.js";
+import { aboutFile, drawMap, onlyLine, viewSwitch } from "./map-view.js";
 import { viewNow } from "./maps.js";
 import { legible } from "./palette.js";
 import { treeRows } from "./parse.js";
 import { isRead, readIn, readTick } from "./review.js";
-import { HEIGHT, ICON, ROUND, SPACE, TEXT, circle } from "./sizes.js";
+import { ICON, ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { many } from "./words.js";
 import { openPr } from "./work.js";
 
@@ -38,44 +38,21 @@ const SHOWN = 300;
 /** One file fits together with nothing. */
 const hasMap = d => new Set([...(d.all ?? []), ...d.files].map(f => f.path)).size > 1;
 
-/** What the last request to the AI tool changed, as a line to click: then only that shows. */
+/** What the last request to the AI tool changed, as a line to click. */
 function lately(self, r, on, t) {
-  const n = many(r.files.length + (r.more ?? 0), "file");
-  return press(
-    h_flex()
-      .id("source-lately")
-      .flex_none()
-      .mx(SPACE.normal)
-      .my(SPACE.tight)
-      .px(SPACE.close)
-      .h(HEIGHT.small)
-      .gap(SPACE.close)
-      .items_center()
-      .rounded(ROUND.item)
-      .text_size(TEXT.small)
-      .text_color(t.muted)
-      .bg(on ? t.selected : t.background)
-      .hover(s => s.bg(t.hover))
-      .tooltip(r.label ? `"${r.label.length > 300 ? `${r.label.slice(0, 300)}…` : r.label}"` : `What you asked ${agentName()} for last`),
-    (_e, cx) => {
-      self.alone = on ? null : viewNow();
-      cx.notify();
+  const n = many(r.files.length + r.more, "file");
+  return onlyLine(
+    "source-lately",
+    on,
+    r.open ? `${agentName()} changed ${n} so far` : `Your last request changed ${n}`,
+    t.muted,
+    t,
+    () => (self.alone = on ? null : viewNow()),
+    {
+      mark: [r.open ? icon("spinner", ICON.small, t.accent).spin(900) : icon("clock", ICON.small, t.dim)],
+      tip: r.label ? `"${r.label}"` : `What you asked ${agentName()} for last`,
     },
-  )
-    .child(r.open ? icon("spinner", ICON.small, t.accent).spin(900) : icon("clock", ICON.small, t.dim))
-    .child(
-      div()
-        .flex_1()
-        .min_w(0)
-        .truncate()
-        .child(r.open ? `${agentName()} changed ${n} so far` : `Your last request changed ${n}`),
-    )
-    .child(
-      div()
-        .flex_none()
-        .text_color(t.dim)
-        .child(on ? "Show all" : "Show"),
-    );
+  ).my(SPACE.tight);
 }
 
 /** A file row by path: the name first, so a long folder is what gets cut. */
@@ -945,35 +922,19 @@ function dirRow(self, r, group, t) {
     );
 }
 
+/** The rows of files. `more`: how many there are that aren't in the list. */
+function list(self, id, some, t, shown, more = 0) {
+  const rows = kept.tree.get() === true ? treeRows(some, dir => self.open.has(`${id}/${dir}`)) : some.map(file => ({ file, depth: null })),
+    left = Math.max(0, rows.length - SHOWN) + more;
+  return [
+    ...rows.slice(0, SHOWN).map(r => (r.dir ? dirRow(self, r, id, t) : fileRow(self, r.file, id, t, shown, r.depth))),
+    ...(left ? [div().flex_none().px(22).py(5).text_size(TEXT.small).text_color(t.dim).child(`And ${left} more`)] : []),
+  ];
+}
 function files(self, id, words, some, color, t, shown, acts = [], closed = false) {
   if (!some.length) return [];
   const done = id === "branch" ? readIn(self.data.root, some) : 0;
-  return section(
-    self,
-    id,
-    words,
-    done ? `${done} of ${some.length} read` : some.length,
-    color,
-    t,
-    () => {
-      const rows = kept.tree.get() === true ? treeRows(some, dir => self.open.has(`${id}/${dir}`)) : some.map(file => ({ file, depth: null }));
-      return [
-        ...rows.slice(0, SHOWN).map(r => (r.dir ? dirRow(self, r, id, t) : fileRow(self, r.file, id, t, shown, r.depth))),
-        ...(rows.length > SHOWN
-          ? [
-              div()
-                .flex_none()
-                .px(22)
-                .py(5)
-                .text_size(TEXT.small)
-                .text_color(t.dim)
-                .child(`And ${rows.length - SHOWN} more`),
-            ]
-          : []),
-      ];
-    },
-    { acts, closed },
-  );
+  return section(self, id, words, done ? `${done} of ${some.length} read` : some.length, color, t, () => list(self, id, some, t, shown), { acts, closed });
 }
 
 /** A stash or a commit: its words, and beneath them where and when. */
@@ -1122,15 +1083,14 @@ export function drawSource(self, t, shown) {
         .min_h(0)
         .overflow_y_scrollbar()
         .pb(6)
-        .children(r.files.slice(0, SHOWN).map(f => fileRow(self, { ...f, status: { A: "A", D: "D" }[f.change] ?? "M" }, "request", t, shown, null)))
-        .when(r.files.length + r.more > SHOWN, el =>
-          el.child(
-            div()
-              .px(22)
-              .py(5)
-              .text_size(TEXT.small)
-              .text_color(t.dim)
-              .child(`And ${r.files.length + r.more - SHOWN} more`),
+        .children(
+          list(
+            self,
+            "request",
+            r.files.map(f => ({ ...f, status: { A: "A", D: "D" }[f.change] ?? "M" })),
+            t,
+            shown,
+            r.more,
           ),
         ),
     );

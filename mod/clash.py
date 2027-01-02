@@ -1,23 +1,23 @@
 """Which worktrees change the same lines: what git couldn't merge by itself. Usage: clash.py look <worktree> <default branch, or ""> <other worktree>…
 
-Prints [{path, files: [{path, line}], more}], without the worktrees that don't clash. `line`: where that is in the first worktree now, `more`: how many files
-weren't looked at. What isn't committed yet counts too. Two that change one file in different places are fine, and so are two that did the same.
+Prints [{path, files: [{path, line}]}], without the worktrees that don't clash. `line`: where that is in the first worktree now. What isn't committed yet counts too. Two
+that change one file in different places are fine, and so are two that did the same. Where it can't be told, such as for a file that moved and isn't committed, it says nothing.
 
 Only reads: git's index stays as it is."""
-import hashlib
 import json
 import os
 import re
+import stat
 import sys
-from functools import partial
+from functools import lru_cache, partial
 
 import system
 from base import sh
 
-FILES, LARGE = 25, 1024 * 1024  # files of two worktrees that are compared, and the size of a new one that is read
+MOST, FILES, LARGE = 200, 25, 1024 * 1024  # files of two worktrees that are compared, clashes that are told, and the size of a file that is looked into
 HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,\d+)? @@")
 # The same way to compare as git's merge has
-DIFF = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--ignore-submodules", "--diff-algorithm=histogram", "--no-indent-heuristic"]
+DIFF = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--ignore-submodules", "--diff-algorithm=histogram", "--no-indent-heuristic"]
 
 
 def git(path, *args):
@@ -28,45 +28,72 @@ def names(text):
     return {f for f in text.split("\0") if f and not f.endswith("/")}
 
 
+@lru_cache(None)
 def fresh(path):
     """The files that git doesn't know yet."""
     return names(git(path, "ls-files", "--others", "--exclude-standard", "-z"))
+
+
+@lru_cache(None)
+def changed(path, base):
+    """{file: A, M, D or T} of what differs from `base` in a worktree, of the files that git knows. Kept for one `look`."""
+    parts = git(path, *DIFF, "--no-renames", "--name-status", "-z", base).split("\0")
+    return dict(zip(parts[1::2], parts[::2]))
+
+
+@lru_cache(None)
+def moved(path, base):
+    """{old name: new name} of the files that moved since `base`."""
+    parts = git(path, *DIFF, "--find-renames", "--diff-filter=R", "--name-status", "-z", base).split("\0")
+    return dict(zip(parts[1::3], parts[2::3]))
 
 
 def own(path, default, new):
     """What a worktree's branch changes itself, or None if that can't be told. What it merged in from the default branch isn't from here."""
     try:
         fork = git(path, "merge-base", "HEAD", f"refs/remotes/origin/{default}").strip()
-        return names(git(path, *DIFF, "--name-only", "-z", fork)) | new
+        return set(changed(path, fork)) | new
     except RuntimeError:
         return None
 
 
-def whole(path, f):
-    """What tells one version of a file from another, where there are no lines to compare. None: it isn't there."""
+def large(path, f):
+    try:
+        return os.lstat(os.path.join(path, f)).st_size > LARGE
+    except OSError:
+        return False
+
+
+def read(path, f):
+    """A file's bytes, or None: it isn't there, isn't a plain file, or is too large."""
     full = os.path.join(path, f)
     try:
-        if os.path.islink(full) or not os.path.isfile(full):
-            return os.readlink(full) if os.path.islink(full) else None
-        h, size = hashlib.sha1(), os.path.getsize(full)
+        if not stat.S_ISREG(os.lstat(full).st_mode):
+            return None
         with open(full, "rb") as file:
-            h.update(file.read(LARGE))
-        return f"{size} {h.hexdigest()}"
+            text = file.read(LARGE + 1)
+        return text if len(text) <= LARGE else None
     except OSError:
         return None
 
 
+@lru_cache(None)
 def changes(path, base, f, new):
-    """[(first line, the line after the last, its lines now, where that is now)] in terms of the lines of `base`, or None if it has no lines to compare."""
-    if f in new:
-        try:
-            with open(os.path.join(path, f), "rb") as file:
-                text = file.read(LARGE + 1)
-        except OSError:
-            return None
-        return None if len(text) > LARGE or b"\0" in text else [(1, 1, text.split(b"\n"), 1)]
-    out = []
-    for line in git(path, *DIFF, "--unified=0", base, "--", f).split("\n"):
+    """([(first line, the line after the last, its lines now, where that is now)], its name now), in terms of the lines of `base`. None instead of the list: it has no lines
+    to compare. `new`: git doesn't know it yet."""
+    if new:
+        text = read(path, f)
+        return (None if text is None or b"\0" in text else [(1, 1, [line.split(b"\r")[0] for line in text.split(b"\n")], 1)]), f  # without line ends, as git's answer comes
+    now = f
+    if large(path, f):
+        return None, f
+    if changed(path, base).get(f) == "D":
+        now = moved(path, base).get(f, f)
+        near = (n for n in fresh(path) if os.path.basename(n) == os.path.basename(f) or os.path.dirname(n) == os.path.dirname(f))
+        if now == f and next(near, None) and git(path, "ls-files", "--", f):
+            return [], f  # it may have moved there: git tells only once that is added
+    out, lines = [], git(path, *DIFF, "--find-renames", "--unified=0", base, "--", *dict.fromkeys([f, now])).split("\n")
+    for line in lines:
         m = HUNK.match(line)
         if m:
             at, count = int(m[1]), 1 if m[2] is None else int(m[2])
@@ -74,14 +101,20 @@ def changes(path, base, f, new):
             out.append((at, at + count, [], int(m[3])))
         elif out and line.startswith("+"):
             out[-1][2].append(line[1:].encode("utf-8", "surrogateescape"))
-    return out or None
+    return (None if not out and any(line.startswith("Binary files ") for line in lines) else out), now
 
 
 def clash(mine, theirs):
     """The line of the first place that both change, in another way: as git's merge has it, two that only touch do too."""
+    at = 0  # both lists go from the top down
     for a, b, text, now in mine:
-        for c, d, other, _ in theirs:
-            if a <= d and c <= b and (a, b, tidy(text)) != (c, d, tidy(other)):
+        while at < len(theirs) and theirs[at][1] < a:
+            at += 1
+        for i in range(at, len(theirs)):
+            c, d, other, _ = theirs[i]
+            if c > b:
+                break
+            if (a, b, tidy(text)) != (c, d, tidy(other)):
                 return now
     return None
 
@@ -91,29 +124,31 @@ def tidy(lines):
     return lines[:-1] if lines and not lines[-1] else lines
 
 
-def pair(mine, default, here, new, theirs):
+def pair(mine, default, here, theirs):
     """What clashes between the worktree and another one, or None."""
-    other = fresh(theirs)
+    new, other = fresh(mine), fresh(theirs)
     base = git(mine, "merge-base", "HEAD", git(theirs, "rev-parse", "HEAD").strip()).strip()
-    both = (names(git(mine, *DIFF, "--name-only", "-z", base)) | new) & (names(git(theirs, *DIFF, "--name-only", "-z", base)) | other)
+    both = (set(changed(mine, base)) | new) & (set(changed(theirs, base)) | other)
     for some in (here, own(theirs, default, other) if both else None):
         both = both if some is None else both & some
+    both -= {*moved(mine, base).values(), *moved(theirs, base).values()} if both else set()  # these are looked at under their old name
     files = []
-    for f in sorted(both)[:FILES]:
-        a, b = changes(mine, base, f, new), changes(theirs, base, f, other)
-        if a and b:
-            line = clash(a, b)
+    for f in sorted(both)[:MOST]:
+        (a, name), (b, _) = changes(mine, base, f, f in new), changes(theirs, base, f, f in other)
+        if a is None or b is None:  # a picture, say: then it is the same or it isn't
+            line = 1 if (a is None) == (b is None) and read(mine, f) != read(theirs, f) else None
         else:
-            line = None if whole(mine, f) == whole(theirs, f) else 1
+            line = clash(a, b)
         if line is not None:
-            files.append({"path": f.encode("utf-8", "replace").decode(), "line": max(1, line)})
-    return {"path": theirs, "files": files, "more": max(0, len(both) - FILES)} if files else None
+            files.append({"path": name.encode("utf-8", "replace").decode(), "line": max(1, line)})
+    return {"path": theirs, "files": files[:FILES]} if files else None
 
 
 def look(mine, default, others):
-    new = fresh(mine)
-    here = own(mine, default, new)
-    found = system.together([partial(pair, mine, default, here, new, other) for other in others])
+    for kept in (fresh, changed, moved, changes):
+        kept.cache_clear()
+    here = own(mine, default, fresh(mine))
+    found = system.together([partial(pair, mine, default, here, other) for other in others])
     return [r for r in found if r and not isinstance(r, Exception)]  # one that can't be read, or has nothing in common, says nothing
 
 

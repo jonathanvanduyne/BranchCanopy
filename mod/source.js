@@ -80,21 +80,22 @@ export class Source {
     if (!w || git?.root !== w.path || !git.repo || this.reading) return;
     const goes = Boolean(kept.asked.get()?.[w.path]),
       key = [w.path, kept.undone.get(), goes, goes ? git.stamp : ""].join("\n");
-    if (key === this.asked || (goes && Date.now() < this.due)) return;
+    if (key === this.asked || ((goes || this.failed) && Date.now() < this.due)) return;
     this.asked = key;
     this.reading = true;
     const began = Date.now();
     cx.spawn(async cx => {
-      let got = null;
       try {
-        got = await tool("undo.py", ["last", w.path], 60000, { data: true });
+        const now = { files: [], ...(await tool("undo.py", ["last", w.path], 60000, { data: true })), path: w.path };
+        if (JSON.stringify(now) !== JSON.stringify(kept.request.get())) kept.request.set(now);
+        this.failed = false;
       } catch (e) {
-        console.warn(`the last request: ${e.message ?? e}`); // then there is no line for it
+        console.warn(`the last request: ${e.message ?? e}`); // what was known stays, and it is asked again
+        this.failed = true;
+        this.asked = null;
       }
       this.reading = false;
-      this.due = Date.now() + Math.max(2000, 4 * (Date.now() - began));
-      const now = { files: [], ...got, path: w.path };
-      if (JSON.stringify(now) !== JSON.stringify(kept.request.get())) kept.request.set(now);
+      this.due = Date.now() + Math.max(this.failed ? 10000 : 2000, 4 * (Date.now() - began));
       cx.notify();
     });
   }

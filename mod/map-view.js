@@ -185,39 +185,40 @@ function row(self, r, map, root, shown, t, { n = null, shut = false } = {}) {
     .children(whole ? [readTick(`map-${f.path}`, root, whole, self.over === id, t)] : f.between || !committed(root).size ? [] : [div().flex_none().w(22)]);
 }
 
-/** What to look at closely, as a line to click: then only those files show, the one that reaches most first. */
+/** A line to click above the list: then only what it is about shows (`on`), and with another click all of it again. */
+export const onlyLine = (id, on, words, color, t, fn, { mark = [], tip = null } = {}) =>
+  press(
+    h_flex()
+      .id(id)
+      .flex_none()
+      .mx(SPACE.normal)
+      .px(SPACE.close)
+      .h(HEIGHT.small)
+      .gap(SPACE.close)
+      .items_center()
+      .rounded(ROUND.item)
+      .text_size(TEXT.small)
+      .text_color(legible(color, t))
+      .bg(on ? t.selected : t.background)
+      .hover(s => s.bg(t.hover))
+      .when(Boolean(tip), el => el.tooltip(tip)),
+    (_e, cx) => {
+      fn();
+      cx.notify();
+    },
+  )
+    .children(mark)
+    .child(div().flex_1().min_w(0).truncate().child(words))
+    .child(
+      div()
+        .flex_none()
+        .text_color(t.dim)
+        .child(on ? "Show all" : "Show"),
+    );
+/** What to look at closely: the one that reaches most first. */
 function closely(self, { missed, shared }, t) {
   const line = (id, n, words, color) =>
-    n
-      ? [
-          press(
-            h_flex()
-              .id(`map-only-${id}`)
-              .flex_none()
-              .mx(SPACE.normal)
-              .px(SPACE.close)
-              .h(HEIGHT.small)
-              .gap(SPACE.close)
-              .items_center()
-              .rounded(ROUND.item)
-              .text_size(TEXT.small)
-              .text_color(legible(color, t))
-              .bg(self.only === id ? t.selected : t.background)
-              .hover(s => s.bg(t.hover)),
-            (_e, cx) => {
-              self.only = self.only === id ? null : id;
-              cx.notify();
-            },
-          )
-            .child(div().flex_1().min_w(0).truncate().child(words))
-            .child(
-              div()
-                .flex_none()
-                .text_color(t.dim)
-                .child(self.only === id ? "Show all" : "Show"),
-            ),
-        ]
-      : [];
+    n ? [onlyLine(`map-only-${id}`, self.only === id, words, color, t, () => (self.only = self.only === id ? null : id))] : [];
   return [
     ...line("missed", missed.length, `${many(missed.length, "deleted file")} still used`, t.negative),
     ...line("shared", shared.length, `${many(shared.length, "change")} ${shared.length === 1 ? "reaches" : "reach"} beyond this branch`, t.warning),

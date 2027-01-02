@@ -2,7 +2,7 @@
 import { h_flex } from "gpui-base";
 import { icon, press, worktrees } from "./data.js";
 import { kept } from "./kept.js";
-import { mapOf, viewNow } from "./maps.js";
+import { mapOf, rowsOf, viewNow, workedOut } from "./maps.js";
 import { treeRows } from "./parse.js";
 import { ICON, ROUND } from "./sizes.js";
 import { tick } from "./toggle.js";
@@ -10,10 +10,7 @@ import { tick } from "./toggle.js";
 const ticked = root => kept.read.get()?.[root] ?? {};
 /** `f`: one of the files that `kept.git` has of the whole branch. */
 export const isRead = (root, f) => Boolean(f?.blob) && ticked(root)[f.path] === f.blob;
-export const readIn = (root, files) => {
-  const mine = ticked(root);
-  return files.filter(f => f.blob && mine[f.path] === f.blob).length;
-};
+export const readIn = (root, files) => files.filter(f => isRead(root, f)).length;
 /** Ticks a file off, or takes the tick away. Ticks that count for nothing anymore go too. */
 export function setRead(root, f, on) {
   const git = kept.git.get(),
@@ -30,13 +27,14 @@ export function setRead(root, f, on) {
 /** The branch's files in the order in which Source Control shows them. */
 export function inOrder(root, all) {
   const view = viewNow(),
-    laid = view === "order" ? mapOf(root)?.laid : null;
-  if (laid) {
-    const at = new Map([...laid.order, ...laid.rest].map((path, i) => [path, i])),
-      place = f => at.get(f.path) ?? Infinity;
-    return [...all].sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)));
-  }
-  return view === "files" && kept.tree.get() === true ? treeRows(all).flatMap(r => (r.file ? [r.file] : [])) : all;
+    read = view === "files" ? null : mapOf(root);
+  if (!read) return view === "files" && kept.tree.get() === true ? treeRows(all).flatMap(r => (r.file ? [r.file] : [])) : all;
+  const { map, starts, tests, alone, order, rest } = workedOut(read),
+    at = new Map();
+  for (const f of view === "order" ? [...order, ...rest] : [...rowsOf(map, starts).map(r => r.file), ...tests, ...alone])
+    if (!at.has(f.path)) at.set(f.path, at.size);
+  const place = f => at.get(f.path) ?? at.size;
+  return [...all].sort((a, b) => place(a) - place(b));
 }
 /** The next one to read after this one, or from the top again what you left out. Null when there is none. */
 export function nextUnread(root, all, path) {

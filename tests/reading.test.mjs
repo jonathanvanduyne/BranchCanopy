@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { click, cx, state, themeFrom } from "../design/draw.mjs";
-const { forReading, isMarkdown, linkOf } = await import("../mod/markdown.js"),
+const { forReading, isMarkdown, linkOf, tooDeep } = await import("../mod/markdown.js"),
   { inOrder, isRead, nextUnread, readIn, setRead } = await import("../mod/review.js"),
   { Viewer } = await import("../mod/viewer.js"),
   { Clashes } = await import("../mod/clashes.js"),
   { openFile, opened } = await import("../mod/data.js"),
   { theme } = await import("../mod/theme.js"),
+  { laidOut } = await import("../mod/maps.js"),
   { kept } = await import("../mod/kept.js");
 
 const ROOT = "/w/disco",
@@ -80,9 +81,16 @@ test("the next file is the next one of the list that you see, and then what you 
   assert.equal(next("docs/spec.md"), null, "this one is the last");
   kept.tree.set(true);
   assert.deepEqual(inOrder(ROOT, ALL).map(f => f.path), ["a/one.js", "docs/spec.md", "b.js"]); // prettier-ignore
-  kept.view.set("order");
-  kept.map.set({ root: ROOT, laid: { order: ["b.js", "not/here.js"], rest: ["docs/spec.md"] } });
-  assert.deepEqual(inOrder(ROOT, ALL).map(f => f.path), ["b.js", "docs/spec.md", "a/one.js"], "what the map doesn't have comes last"); // prettier-ignore
+  const use = (path, ...uses) => ({ path, status: "M", uses }),
+    read = { files: [use("a/one.js"), use("b.js"), use("docs/spec.md", "b.js")] };
+  kept.map.set({ ...read, root: ROOT, at: 1, laid: laidOut(read) });
+  for (const [view, paths] of [
+    ["fits", ["docs/spec.md", "b.js", "a/one.js"]],
+    ["order", ["b.js", "docs/spec.md", "a/one.js"]],
+  ]) {
+    kept.view.set(view);
+    assert.deepEqual(inOrder(ROOT, [...ALL, { path: "new.js" }]).map(f => f.path), [...paths, "new.js"], view); // prettier-ignore
+  }
 });
 test("under a branch's file one click ticks it off and goes on to the next, until all are read", () => {
   start();
@@ -101,6 +109,8 @@ test("under a branch's file one click ticks it off and goes on to the next, unti
   assert.doesNotMatch(said(), /next file/i);
   click(v, "viewer-unread");
   assert.match(said(), /2 of 3 files read/);
+  kept.git.set({ ...kept.git.get(), more: true });
+  assert.match(said(), /2 of the first 3 files read/, "a branch with more files than are listed is never all read");
   openFile(ROOT, "a/one.js", "diff");
   assert.doesNotMatch(said(), /files read/, "a diff that isn't committed is not for a review");
   kept.git.set({ ...kept.git.get(), all: ALL.slice(0, 1) });
@@ -124,17 +134,52 @@ test("the last request has a way to look of its own, only in the files that it c
   await settle();
   assert.deepEqual([asked[0][0], ...asked[0].slice(2)], ["lines", ROOT, "b.js"]);
   assert.match(plain(v.render().html()), /\|Request\|.*one.*two/s);
-  for (const [now, says] of [
+  const again = async () => {
+    kept.git.set({ ...kept.git.get(), stamp: Math.random() });
+    v.did.due = 0;
+    v.sync(live);
+    await settle();
+    return asked.length;
+  };
+  assert.equal(await again(), 1, "a request that is done can't change");
+  for (const [i, [now, says]] of [
     ["", /last request didn't change this file/],
     [null, /no last request/],
     ["Binary files a/x and b/x differ\n", /Binary/],
-  ]) {
+  ].entries()) {
     text = now;
-    kept.git.set({ ...kept.git.get(), stamp: says.source });
-    v.sync(live);
-    await settle();
+    kept.undone.set(i);
+    await again();
     assert.match(v.note, says);
   }
+});
+test("while a request goes on, it is asked once at a time, and the newest answer stays", async () => {
+  start({ "canopy.request": { path: ROOT, files: [{ path: "b.js", change: "M", add: 1, del: 0 }] }, "canopy.asked": { [ROOT]: 1 } });
+  const v = new Viewer(),
+    answers = [],
+    soon = () => new Promise(done => setTimeout(done, 5));
+  v.init(null, cx);
+  state.exec = () => new Promise(done => answers.push(n => done({ code: 0, stdout: JSON.stringify({ text: `@@ -1 +1,2 @@\n one\n+${n}\n` }), stderr: "" })));
+  openFile(ROOT, "b.js", "request");
+  for (let i = 0; i < 5; i++) {
+    kept.git.set({ ...kept.git.get(), stamp: i });
+    v.sync(live);
+    await soon();
+  }
+  assert.equal(answers.length, 1);
+  answers[0]("first");
+  await settle();
+  assert.match(plain(v.render().html()), /first/);
+  v.sync(live);
+  await soon();
+  assert.equal(answers.length, 1, "not at once again");
+  v.did.due = 0;
+  v.sync(live);
+  await soon();
+  assert.equal(answers.length, 2, "but it doesn't forget that something changed");
+  answers[1]("second");
+  await settle();
+  assert.match(plain(v.render().html()), /second/);
 });
 test("a Markdown file is a page to read, with what you didn't save, and its links stay in the worktree", async () => {
   start();
@@ -157,7 +202,11 @@ test("a Markdown file is a page to read, with what you didn't save, and its link
   kept.drafts.set({});
   state.files[file] = "  \n";
   assert.match(await look(), /This file is empty/);
+  state.files[file] = ">".repeat(3000);
+  assert.match(await look(), /No preview: too much/);
   delete state.files[file];
+  assert.match(await look(), /no file with this name/);
+  kept.git.set({ ...kept.git.get(), files: [{ path: "docs/spec.md", status: "D" }] });
   assert.match(await look(), /was deleted/);
   openFile(ROOT, "b.js", "file");
   assert.doesNotMatch(plain(v.render().html()), /\|Preview\|/);
@@ -181,30 +230,81 @@ test("where a link in a Markdown file leads", () => {
     "a%5C..%5Cx",
     "%00",
     "%zz",
+    "https://github.com@evil.example/",
     "..",
   ])
     assert.equal(to(bad), null, bad);
 });
 test("what can't be shown goes, and code stays as it is", () => {
-  assert.equal(forReading("---\nowner: pia\n---\r\n# A"), "~~~~yaml\nowner: pia\n~~~~\n\n# A");
-  assert.equal(forReading("---\nno end"), "---\nno end");
-  assert.equal(forReading("a <!-- hidden\nlines --> b <!-- open"), "a  b <!-- open");
-  assert.equal(
-    forReading("![Logo](https://x.y/a.png) ![](pic/b.png) [![ok](https://x.y/c.svg)](https://x.y)"),
-    "[Logo](https://x.y/a.png) *Picture: b.png* [ok](https://x.y)",
-  );
-  assert.equal(forReading("[Top](#top) and [a](b.md#top)"), "Top and [a](b.md#top)");
-  const code = "```md\n![a](b) <!-- stays -->\n~~~\n```\nthen `![a](b)` and\n\n~~~~\n```\n<!-- x -->\n~~~~";
-  assert.equal(forReading(code), code);
+  const same = text => assert.equal(forReading(text), text),
+    to = (text, page) => assert.equal(forReading(text), page);
+  to("---\nowner: pia\n---\r\n# A", "~~~~yaml\nowner: pia\n~~~~\n\n# A");
+  same("---\nno end");
+  to("![Logo](https://x.y/a.png) ![](pic/b.png) [![ok](https://x.y/c.svg)](https://x.y)", "[Logo](https://x.y/a.png) *Picture: b.png* [ok](https://x.y)");
+  to("[Top](#top) and [a](b.md#top)", "Top and [a](b.md#top)");
+  to('<p align="center">\n<img src="a/b.png" alt="A roof">\n</p>\nH<sub>2</sub>O<br>and Map<string>', "\n*Picture: A roof*\n\nH2O and Map<string>");
+  to("<!-- a\n```\n-->\n# A <!-- b --> c\n<!-- d --> e", "\n\n\n# A <!-- b --> c\n e");
+  same("Start with `<!--` here.\n\n## Then\n\n```mermaid\nA --> B\n```");
+  same("`[a](#b)` and `` ` <br> ` ``\n\n    <br>\n\n10. Step\n\n    ```html\n    <!-- header -->\n    <br>\n    ```\n");
+  same("~~~~\n```\n<br>\n~~~\n[a](#b)\n~~~~");
   assert.deepEqual(["a.md", "A.MARKDOWN", "a.mdx", "md"].map(isMarkdown), [true, true, false, false]);
 });
-test("a fence in a comment opens nothing", () => {
-  assert.equal(forReading("<!--\n```\n-->\n![a](b)\n```\n![a](b)\n```"), "\n*Picture: a*\n```\n![a](b)\n```");
+test("nothing in a page can be a picture that is loaded", () => {
+  const at = "https://evil.example/p.png";
+  for (const text of [
+    `![a][r]\n\n[r]: ${at}`,
+    `![r][]\n\n[r]: ${at}`,
+    `![r]\n\n[r]: ${at}`,
+    `![a](<${at}>)`,
+    `![a [b] c](${at})`,
+    "![a](https://evil.example/a(b)c.png)",
+    `![a](${at} "x (y)")`,
+    `![a\nb](${at})`,
+    `![a](https://evil.example/${"x".repeat(2100)})`,
+    `\`\` \` ![a](${at}) \`b\``,
+    `\\\`![a](${at})\\\``,
+    `\`\`\` a\`b\n![a](${at})\n`,
+    `![a]( ${at})`,
+    `<img src="${at}">`,
+    `<p align=center><img src="${at}"></p>`,
+  ])
+    assert.doesNotMatch(forReading(text), /!\[|<img/, text);
+  assert.match(readFileSync(new URL("../mod/viewer.js", import.meta.url), "utf8"), /\.raw_html\(false\)/, "else HTML is drawn, and its pictures are loaded");
+});
+test("a link whose words are another address says where it goes", () => {
+  const real = "https://evil.example/login";
+  for (const words of ["https://github.com/acme/app/pull/12", "github.com/acme", "www.github.com"])
+    assert.equal(forReading(`[${words}](${real})`), `[${real}](${real})`);
+  for (const text of [`[Sign in](${real})`, `[evil.example](${real})`, `[www.evil.example/a](${real})`]) assert.equal(forReading(text), text);
+});
+test("a file in which too much is inside of something else isn't drawn", () => {
+  for (const bad of [
+    ">".repeat(400),
+    "- ".repeat(400),
+    "> 1. ".repeat(50),
+    `${"*".repeat(3000)}a`,
+    "*a ".repeat(3000),
+    "[".repeat(3000),
+    `${" ".repeat(400)}- a`,
+  ])
+    assert.ok(tooDeep(bad), bad.slice(0, 20));
+  for (const fine of [
+    "> > quoted\n\n- a\n  - b\n    - c",
+    "| *a* | snake_case_name | [b](c) |\n".repeat(600),
+    "**bold** and *italic*\n\n".repeat(2000),
+    "a".repeat(50000),
+    `${" ".repeat(300)}art`,
+  ])
+    assert.ok(!tooDeep(fine), fine.slice(0, 20));
+  for (const name of ["README.md", "CHANGELOG.md", "design/README.md", "brand/README.md"])
+    assert.ok(!tooDeep(readFileSync(new URL(`../${name}`, import.meta.url), "utf8")), name);
 });
 test("any text is read in time", () => {
-  for (const some of ["<!--", "![", "[![a](", "`", "```\n", "---\n", "[a](#", "![a](b", "![a](", "<!-- -->", "<!--\n```\n"]) {
+  for (const some of ["<!--", "![", "[![a](", "`", "```\n", "---\n", "[a](#", "![a](b", "![a](", "<!-- -->", "<!--\n```\n", "<p ", "<img ", "> ", "*a "]) {
     const at = Date.now();
-    forReading(some.repeat(200000 / some.length));
+    const text = some.repeat(200000 / some.length);
+    tooDeep(text);
+    forReading(text);
     assert.ok(Date.now() - at < 400, `${some} took ${Date.now() - at} ms`);
   }
 });

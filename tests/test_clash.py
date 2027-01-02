@@ -4,7 +4,9 @@ import random
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "mod"))
@@ -73,6 +75,8 @@ class Clash(unittest.TestCase):
         self.write(self.b, "new.txt", "theirs\n")
         self.write(self.a, "map.txt", self.text(n5="mine"))
         os.remove(self.b / "map.txt")
+        self.assertEqual(self.look(), [("new.txt", 1)], "it could be new.txt now: that isn't told before it is added")
+        self.git(self.b, "rm", "-q", "--cached", "map.txt")
         self.write(self.a, "a.png", b"\0mine")
         self.write(self.b, "a.png", b"\0theirs")
         self.assertEqual(self.look(), [("a.png", 1), ("map.txt", 5), ("new.txt", 1)])
@@ -110,33 +114,96 @@ class Clash(unittest.TestCase):
         self.look()
         self.assertEqual((self.home / ".git/worktrees/a/index").read_bytes(), before)
 
-    def test_no_more_files_than_it_says(self):
-        for path, text in ((self.a, "mine\n"), (self.b, "theirs\n")):
-            for i in range(clash.FILES + 3):
-                self.write(path, f"new/{i:03}.txt", text)
-        found = clash.look(str(self.a), "main", [str(self.b)])[0]
-        self.assertEqual((len(found["files"]), found["more"]), (clash.FILES, 3))
+    def both(self, name, text, other=None):
+        self.write(self.a, name, text)
+        self.write(self.b, name, text if other is None else other)
+
+    def merges(self):
+        """Commits both, and says whether git can merge them."""
+        for path in (self.a, self.b):
+            self.git(path, "add", "-A")
+            self.git(path, "commit", "-qm", "x", "--allow-empty")
+        return self.git(self.a, "merge", "-q", "--no-edit", "b", check=False).returncode == 0
+
+    def test_a_file_that_moved(self):
+        for committed in (False, True):
+            with self.subTest(committed=committed):
+                for path in (self.a, self.b):
+                    self.git(path, "reset", "-q", "--hard", "main")
+                    self.git(path, "clean", "-qfd")
+                os.rename(self.a / "map.txt", self.a / "moon.txt")
+                self.write(self.b, "map.txt", self.text(n5="theirs"))
+                if committed:
+                    self.commit(self.a)
+                self.assertEqual(self.look(), [], "git follows it there")
+        self.write(self.a, "moon.txt", self.text(n5="mine"))
+        self.assertEqual(self.look(), [("moon.txt", 5)], "where it is now")
+        self.assertFalse(self.merges())
+
+    def test_moved_by_both(self):
+        for path, word in ((self.a, "n3"), (self.b, "n15")):
+            os.rename(path / "map.txt", path / "moon.txt")
+            self.commit(path)
+            self.write(path, "moon.txt", self.text(**{word: "new"}))
+            self.commit(path)
+        self.assertEqual(self.look(), [])
+        self.assertTrue(self.merges())
+
+    @unittest.skipIf(os.name == "nt", "Windows has no such right")
+    def test_only_who_may_run_it_changed(self):
+        (self.a / "map.txt").chmod(0o755)
+        self.write(self.b, "map.txt", self.text(n5="theirs"))
+        self.assertEqual(self.look(), [])
+        self.assertTrue(self.merges())
+
+    def test_the_line_ends_of_windows(self):
+        self.both("new.txt", "one\r\ntwo\r\n")
+        self.commit(self.b)
+        self.assertEqual(self.look(), [])
+        self.assertTrue(self.merges())
+
+    def test_every_file_counts_and_not_all_are_told(self):
+        for i in range(60):
+            self.both(f"new/{i:03}.txt", "the same\n")
+        self.both("new/zoo.txt", "mine\n", "theirs\n")
+        self.assertEqual(self.look(), [("new/zoo.txt", 1)])
+        for i in range(clash.FILES + 3):
+            self.both(f"new/{i:03}.txt", "mine\n", "theirs\n")
+        self.assertEqual(len(self.look()), clash.FILES)
+
+    def test_what_is_too_large_or_no_plain_file_isnt_read(self):
+        with unittest.mock.patch.object(clash, "LARGE", 100):
+            self.both("map.txt", self.text(n5="mine"), self.text(n5="theirs"))
+            self.assertEqual(self.look(), [])
+        if os.name != "nt":
+            os.mkfifo(self.root / "pipe")
+            for path in (self.a, self.b):
+                os.symlink(self.root / "pipe", path / "link")
+            self.assertEqual(self.look(), [("map.txt", 5)], "and it doesn't wait for the pipe")
+
+    def test_many_changes_dont_take_long(self):
+        mine, theirs = ([(i * 4 + n, i * 4 + n + 1, [b"x"], i) for i in range(50000)] for n in (1, 3))
+        began = time.monotonic()
+        self.assertIsNone(clash.clash(mine, theirs))
+        self.assertLess(time.monotonic() - began, 3)
 
     def test_it_says_what_a_merge_does(self):
-        rng, agreed = random.Random(7), {True: 0, False: 0}
-        for _ in range(16):
-            for path in (self.a, self.b):
-                self.git(path, "reset", "-q", "--hard", "main")
+        rng, files = random.Random(7), [f"map{i:02}.txt" for i in range(clash.FILES)]
+        for name in files:
+            self.write(self.home, name, self.text())
+        self.commit(self.home)
+        for path in (self.a, self.b):
+            self.git(path, "merge", "-q", "--ff-only", "main")
+            for name in files:
                 lines = [f"line {i}" for i in range(1, 21)]
                 for _ in range(rng.randint(1, 3)):
-                    i = rng.randrange(len(lines))
-                    what = rng.choice(["change", "add", "drop"])
-                    new = f"{rng.choice('xyz')}{rng.randint(1, 2)}"
-                    lines[i:i + (what != "add")] = [] if what == "drop" else [new]
-                self.write(path, "map.txt", "".join(f"{l}\n" for l in lines))
-            said = bool(self.look())
-            for path in (self.a, self.b):
-                self.git(path, "commit", "-qam", "x", "--allow-empty")
-            self.assertEqual(said, self.git(self.a, "merge", "-q", "--no-edit", "b", check=False).returncode != 0,
-                             (self.a / "map.txt").read_text() + "\n---\n" + self.git(self.b, "show", "HEAD:map.txt").stdout.decode())
-            self.git(self.a, "merge", "--abort", check=False)
-            agreed[said] += 1
-        self.assertTrue(min(agreed.values()) > 2, agreed)
+                    i, what = rng.randrange(len(lines)), rng.choice(["change", "add", "drop"])
+                    lines[i:i + (what != "add")] = [] if what == "drop" else [f"{rng.choice('xyz')}{rng.randint(1, 2)}"]
+                self.write(path, name, "".join(f"{line}\n" for line in lines))
+        said = {f for f, _ in self.look()}
+        self.assertFalse(self.merges())
+        self.assertEqual(said, set(self.git(self.a, "diff", "--name-only", "--diff-filter=U").stdout.decode().split()))
+        self.assertTrue(5 < len(said) < 20, said)
 
 
 if __name__ == "__main__":

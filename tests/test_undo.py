@@ -152,7 +152,7 @@ class Undo(unittest.TestCase):
         s = self.store()
         s.add(s.tree())
         s.keep()
-        self.assertEqual(self.last()["files"], [])
+        self.assertIsNone(self.last())
         kept = lambda: sorted(str(p) for p in Path(s.root).rglob("*"))
         before = kept()
         self.write("a.txt", "one\nhalf done\n")
@@ -160,6 +160,25 @@ class Undo(unittest.TestCase):
         self.assertEqual((got["open"], got["label"], [f["path"] for f in got["files"]]), (True, "Do it", ["a.txt"]))
         self.assertIn("+half done", self.lines("a.txt"))
         self.assertEqual(kept(), before)
+
+    def test_the_one_before_stays_until_the_next_one_changes_something(self):
+        self.request(lambda: self.write("a.txt", "x\n"))
+        s = self.store()
+        s.add(s.tree())
+        s.keep()
+        self.assertEqual((self.last()["open"], [f["path"] for f in self.last()["files"]]), (False, ["a.txt"]))
+        self.assertIn("+x", self.lines("a.txt"))
+        self.write("src/b.txt", "y\n")
+        self.assertEqual((self.last()["open"], [f["path"] for f in self.last()["files"]]), (True, ["src/b.txt"]))
+
+    def test_what_one_that_was_ended_left_behind_goes(self):
+        self.request(lambda: self.write("a.txt", "x\n"))
+        left = Path(self.store().root, "tmpabc")
+        (left / "ab").mkdir(parents=True)
+        (left / "ab" / "copy").write_text("x")
+        os.chmod(left / "ab" / "copy", 0o444)
+        subprocess.run([sys.executable, str(Path(undo.__file__)), "last", self.data, str(self.repo)], check=True, stdout=subprocess.PIPE)
+        self.assertFalse(left.exists())
 
     def test_after_going_back_there_is_no_last_request(self):
         first = self.request(lambda: self.write("a.txt", "x\n"))

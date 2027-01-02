@@ -15,6 +15,7 @@ import {
   icon,
   isHome,
   keepDraft,
+  modeFor,
   mono,
   newWorktree,
   onMac,
@@ -39,7 +40,7 @@ import { git } from "./git.js";
 import { indentOf, stepOf } from "./indent.js";
 import { kept } from "./kept.js";
 import { takesBack } from "./keys.js";
-import { forReading, isMarkdown, linkOf } from "./markdown.js";
+import { forReading, isMarkdown, linkOf, tooDeep } from "./markdown.js";
 import { legible } from "./palette.js";
 import { anythingNext, nextPage } from "./next.js";
 import { LOG, compare, diffRows, parseBlame, parseLog } from "./parse.js";
@@ -52,11 +53,22 @@ import { theme } from "./theme.js";
 const MAX_CHARS = 400000,
   MAX_ROWS = 4000,
   MAX_COMMITS = 300,
-  MAX_PAGE = 200000; // characters of a page to read
+  MAX_PAGE = 60000; // characters of a page to read
 /** "3d ago", and the date of what is older than a month. */
 const when = at =>
   Date.now() - at > 30 * 86400000 ? new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : since(at);
 
+const textOf = full =>
+  readTextFile(full).catch(() => {
+    throw new Error("No preview: this is a folder, or a file that is binary, too large or can't be read");
+  });
+/** Why there is nothing to show of a file. */
+const gone = (repo, path) =>
+  new Error(
+    [...(repo.files ?? []), ...(repo.all ?? [])].some(f => f.path === path && f.status === "D")
+      ? "This file was deleted. Switch to Diff to see what it held."
+      : "There is no file with this name here",
+  );
 /** Can you work, with what is set up and what you skipped? */
 const able = now => ready(now, kept.skipped.get() === true);
 
@@ -177,18 +189,13 @@ export class Viewer {
 
   async file(repo, open, key, line, cx) {
     const full = `${repo.root}/${open.path}`;
-    let disk;
-    try {
-      disk = await readTextFile(full);
-    } catch {
-      throw new Error("No preview: this file is binary, too large, or can't be read");
-    }
+    const disk = await textOf(full);
     if (this.key !== key || (this.saving && this.full === full)) return;
     if (this.full === full && this.locked && disk !== this.base) this.leave(); // only its start is shown: open it again
     if (this.full !== full) {
       const draft = drafts()[full],
         mine = draft && draft.text !== disk ? draft : null;
-      if (disk === null && !mine) throw new Error("This file was deleted. Switch to Diff to see what it held.");
+      if (disk === null && !mine) throw gone(repo, open.path);
       if (disk?.includes("\0")) throw new Error("Binary file, no preview");
       const text = mine?.text ?? disk;
       this.locked = text.length > MAX_CHARS;
@@ -217,20 +224,17 @@ export class Viewer {
   /** A Markdown file as a page to read, with what you typed and didn't save. */
   async preview(repo, open, key) {
     const full = `${repo.root}/${open.path}`;
-    let disk;
-    try {
-      disk = await readTextFile(full);
-    } catch {
-      throw new Error("No preview: this file is binary, too large, or can't be read");
-    }
+    const disk = await textOf(full);
     if (this.key !== key) return;
     const text = drafts()[full]?.text ?? disk;
-    if (text === null) throw new Error("This file was deleted. Switch to Diff to see what it held.");
+    if (text === null) throw gone(repo, open.path);
     if (text.includes("\0")) throw new Error("Binary file, no preview");
     if (text === this.text && this.page !== null) return;
     this.text = text;
     this.cut = text.length > MAX_PAGE;
-    this.page = forReading(text.slice(0, MAX_PAGE));
+    const page = text.slice(0, MAX_PAGE);
+    if (tooDeep(page)) throw new Error("No preview: too much in this file is inside of something else. Switch to File to read it");
+    this.page = forReading(page);
     this.note = null;
   }
   /** That page. */
@@ -250,11 +254,12 @@ export class Viewer {
           .pb(28)
           .child(
             TextView.markdown(`viewer-markdown-${root}/${open.path}`, this.page)
+              .raw_html(false)
               .selectable(true)
               .on_link_click((href, cx) => {
                 const to = linkOf(href, open.path);
                 if (to?.url) openUrl(cx, to.url);
-                else if (to) openFile(root, to.file, isMarkdown(to.file) && !to.line ? "preview" : "file", to.line);
+                else if (to) openFile(root, to.file, modeFor(root, to.file, to.line), to.line);
               })
               .text_size(TEXT.lead)
               .line_height("20px")
@@ -429,26 +434,37 @@ export class Viewer {
     const r = await git(repo.root, ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", repo.fork, "HEAD", "--", open.path]);
     if (this.key !== key) return;
     if (r.code !== 0) throw new Error(r.stderr.trim() || "git diff failed");
-    const all = r.stdout.split("\n"),
-      at = all.findIndex(l => l.startsWith("@@"));
-    if (at < 0)
-      throw new Error(
-        /^Binary files /m.test(r.stdout) ? "Binary file changed" : r.stdout.trim() ? "Nothing to show as text" : "The branch's commits don't change this file",
-      );
-    this.lay(all.slice(at), open.path, cx);
+    this.patch(r.stdout, open.path, "The branch's commits don't change this file", cx);
   }
-  /** What the last request to the AI tool changed in it, and nothing else. */
-  async request(repo, open, key, cx) {
-    const { text } = await tool("undo.py", ["lines", repo.root, open.path], 60000, { data: true });
-    if (this.key !== key) return;
-    if (text === null) throw new Error("There is no last request to show anymore");
+  /** Shows a diff as git printed it, or says why there is none. */
+  patch(text, path, none, cx) {
     const all = text.split("\n"),
       at = all.findIndex(l => l.startsWith("@@"));
-    if (at < 0)
-      throw new Error(
-        /^Binary files /m.test(text) ? "Binary file changed" : text.trim() ? "Nothing to show as text" : "The last request didn't change this file",
-      );
-    this.lay(all.slice(at), open.path, cx);
+    if (at < 0) throw new Error(/^Binary files /m.test(text) ? "Binary file changed" : text.trim() ? "Nothing to show as text" : none);
+    this.lay(all.slice(at), path, cx);
+  }
+  /** What the last request to the AI tool changed in it, and nothing else. Asked for once while nothing new can have come, and never twice at a time. */
+  async request(repo, open, key, cx) {
+    const was = this.did ?? {},
+      goes = Boolean(kept.asked.get()?.[repo.root]),
+      now = [key, kept.undone.get(), goes ? repo.stamp : ""].join("\0");
+    if (was.now === now && (this.rows || this.note !== "Loading…")) return;
+    if (was.busy || (was.key === key && Date.now() < was.due)) {
+      this.stamp = null; // then it is looked at again
+      return;
+    }
+    const did = (this.did = { key, busy: true, due: 0 }),
+      began = Date.now();
+    try {
+      const { text } = await tool("undo.py", ["lines", repo.root, open.path], 60000, { data: true });
+      if (this.key !== key) return;
+      did.now = now;
+      if (text === null) throw new Error("There is no last request to show anymore");
+      this.patch(text, open.path, "The last request didn't change this file", cx);
+    } finally {
+      did.busy = false;
+      did.due = Date.now() + Math.max(2000, 4 * (Date.now() - began));
+    }
   }
   /** Puts what git printed on screen, unless it is there already. */
   lay(lines, path, cx) {
@@ -584,10 +600,9 @@ export class Viewer {
     if (!f?.blob || all.length < 2) return [];
     const done = isRead(repo.root, f),
       n = readIn(repo.root, all),
-      over = n === all.length,
-      next = nextUnread(repo.root, all, f.path),
-      name = next?.path.split("/").pop(),
-      go = () => openFile(repo.root, next.path, "branch");
+      total = repo.more ? `the first ${all.length}` : all.length, // git.js lists no more
+      over = n === all.length && !repo.more,
+      next = all.length - n > (done ? 0 : 1); // which one is only worked out at the click: that takes too long for a drawing
     return [
       h_flex()
         .id("viewer-reading")
@@ -607,10 +622,10 @@ export class Viewer {
             .flex_1()
             .min_w(0)
             .truncate()
-            .child(over ? `All ${all.length} files read` : n ? `${n} of ${all.length} files read` : `${all.length} files to read`),
+            .child(over ? `All ${total} files read` : n ? `${n} of ${total} files read` : `${all.length} files to read`),
         )
         .when(done, el => el.child(button("viewer-unread", "Not read yet", "quiet", t, () => setRead(repo.root, f, false), { size: "compact" })))
-        .when(!done || Boolean(next), el =>
+        .when(!done || next, el =>
           el.child(
             button(
               "viewer-read",
@@ -619,11 +634,12 @@ export class Viewer {
               t,
               () => {
                 if (!done) setRead(repo.root, f, true);
-                if (next) go();
+                const to = nextUnread(repo.root, all, f.path);
+                if (to) openFile(repo.root, to.path, "branch");
               },
               {
                 size: "compact",
-                tip: next ? `${done ? "Opens" : "Ticks this one off, and opens"} ${name}` : "Ticks the last one off",
+                tip: next ? `${done ? "Opens" : "Ticks this one off, and opens"} the next one in the list` : "Ticks the last one off",
                 mark: done ? null : "check",
               },
             ),
