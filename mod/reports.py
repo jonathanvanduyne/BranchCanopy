@@ -10,12 +10,12 @@ ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\r
 LINE = r"(?<![^\s()'\":])[^\s()'\":]+\.\w+:\d+"  # from the beginning of a word, and not tried at each of its letters
 CODES = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069]")
 MOST, LONG = 50, 1200
-WIDE, MANY, LONGEST = 1000, MOST, 20  # characters of a line, failures, and seconds that are looked at: output can be anything
+WIDE, MANY, LONGEST = 1000, MOST + 1, 20  # characters of a line, failures (one more than is shown, to know that there are more), and seconds that are looked at
 
 
 def plain(text):
-    """Without colors and any other code: some of this is handed to a terminal later."""
-    return "\n".join(line[:WIDE].rstrip() for line in CODES.sub("", ANSI.sub("", text.replace("\r\n", "\n"))).split("\n"))
+    """Without colors and any other code: some of this is handed to a terminal later. And without long gaps, in which a pattern would look for very long."""
+    return re.sub(r"\n{4,}", "\n\n\n", "\n".join(line[:WIDE].rstrip() for line in CODES.sub("", ANSI.sub("", text.replace("\r\n", "\n"))).split("\n")))
 
 
 def fail(name, message="", at=None):
@@ -43,13 +43,13 @@ def lines_of(text):
 
 def blocks(text, start, stop=None):
     """[(the match that starts it, its lines)]: from each line that matches `start` to the next one, or one that matches `stop`."""
-    out = []
+    out, n = [], 0
     for line in lines_of(text):
-        if len(out) > MANY and out[-1][0]:
-            out.pop()
-            break
         m = re.match(start, line)
         if m:
+            if n == MANY:
+                break
+            n += 1
             out.append((m, []))
         elif stop and re.match(stop, line):
             out.append((None, []))
@@ -67,16 +67,16 @@ def pytest(text):
     out, parts = [], {}
     for m, lines in blocks(text, r"^_+ (?:ERROR at \w+ of )?(.+?) _+$", r"^(?:_{3,} |={3,} )"):  # the traceback of each test, under its own title
         parts.setdefault(m[1], []).append("\n".join(lines))
-    for kind, where, said in re.findall(r"^(FAILED|ERROR) ([^\s\[]+(?:\[[^\]]*\])?)(?: - (.*))?$", text, re.M)[:MANY]:
+    for kind, where, said in re.findall(r"^(FAILED|ERROR) ([^\s\[]+(?:\[.*?\])?)(?: - (.*))?$", text, re.M)[:MANY]:
         file, _, name = where.partition("::")
         if "." not in file:
             continue
-        here = rf"^((?:\S*/)?{re.escape(file)}:\d+): (?!in )"
+        here = rf"^((?:\S*/)?{re.escape(file)}:\d+):(?: (?!in )|$)"
         mine = parts.get(name.replace("::", ".")) or []
         # Another file may have a test with this name: then only the traceback that leads through this one is its own.
-        at = next(filter(None, (find(here, part) for part in mine)), None) or (find(rf"^({LINE}): ", mine[0]) if len(mine) == 1 else None)
+        at = next(filter(None, (find(here, part) for part in mine)), None) or (find(rf"^({LINE}):(?: |$)", mine[0]) if len(mine) == 1 else None)
         if not at and text.count(file + ":") < 2:
-            at = find(here + r"\S", text)
+            at = find(here, text)
         out.append(fail((name or file).replace("::", " › "), said or ("It couldn't be loaded" if kind == "ERROR" else ""), at or file))
     return out
 
@@ -126,22 +126,24 @@ def node(text):
 
 def go(text):
     names = re.findall(r"^\s*--- FAIL: (\S+)", text, re.M)
-    parents = {name[:i] for name in names for i, c in enumerate(name) if c == "/"}  # their parts say why
-    leaves, out = dict.fromkeys(n for n in names if n not in parents), []
-    for m, lines in blocks(text, r"^\s*--- FAIL: (\S+)", r"^(?:\s*--- (?:PASS|SKIP)|FAIL\b|ok\s|=== )"):
-        if m[1] not in leaves:
+    parts = [after.startswith(name + "/") for name, after in zip(names, names[1:] + [""])]  # then the ones below it say why
+    done, out = 0, []
+    for done, (m, lines) in enumerate(blocks(text, r"^\s*--- FAIL: (\S+)", r"^(?:\s*--- (?:PASS|SKIP)|FAIL\b|ok\s|=== )"), 1):
+        if parts[done - 1]:
             continue
-        leaves.pop(m[1])
         at = re.match(r"\s*(\S+_test\.go:\d+): ?(.*)", lines[0]) if lines else None
         out.append(fail(m[1].replace("/", " › "), "\n".join([at[2], *lines[1:]]) if at else dedent(lines), at and at[1]))
-    out += [fail(name.replace("/", " › ")) for name in leaves]  # beyond the ones that are read
+    out += [fail(name.replace("/", " › ")) for name, more in zip(names[done:], parts[done:]) if not more]  # beyond the ones that are read
     return out + [fail("It doesn't compile", said, at) for at, said in re.findall(r"^(?:\./)?(\S+\.go:\d+):\d+: (.+)$", text, re.M)[:MANY]]
 
 
 def cargo(text):
     out, said = [], {}
-    for m, lines in blocks(text, r"^thread '(.+?)'(?: \(\d+\))? panicked at (?:'(.*)', )?(\S+?:\d+):\d+:?$", r"^(?:note: |$|---- )"):
-        said.setdefault(m[1], (m[2] or "\n".join(lines), m[3]))
+    for m, lines in blocks(text, r"^thread '(.+?)'(?: \(\d+\))? panicked at (.+)$", r"^(?:note: |$|---- )"):
+        now = re.match(r"(\S+?:\d+):\d+:$", m[2])  # since Rust 1.73 the place comes first, before that it was at the end of what it says
+        was = None if now else re.match(r"(?s)'(.*?)', (\S+?:\d+):\d+(?:\n|$)", "\n".join([m[2], *lines[:60]]))
+        if now or was:
+            said.setdefault(m[1], ("\n".join(lines), now[1]) if now else (was[1], was[2]))
     for name in list(dict.fromkeys(re.findall(r"^test (\S+)(?: - .*)? \.\.\. FAILED$", text, re.M)))[:MANY]:
         words, at = said.get(name, ("", None))
         out.append(fail(name.replace("::", " › "), words, at))
@@ -241,20 +243,21 @@ def read(text, ends=None, kind="tests"):
     found was read, so nothing can be said about what isn't in there."""
     text = plain(text)
     try:
-        got = looked_at(text, ends, kind)
+        got, found = looked_at(text, ends, kind)
     except TooMuch:
         return {"failures": [], "passed": None, "failed": None, "cut": True}
-    return {**got, "cut": bool(re.search(EARLY, text, re.M)) or (got["failed"] or 0) > len(got["failures"])}
+    return {**got, "cut": bool(re.search(EARLY, text, re.M)) or (got["failed"] or 0) > found}
 
 
 # A tool that stops at the first thing of a kind, like a syntax error, and then says nothing about the rest.
-EARLY = r"error TS1\d{3}: |^error TS\d+: |\[syntax\]$|errors prevented further checking|Parsing error: |^ERROR \S+|Interrupted: |stopping after \d+ fail|couldn't be loaded|Test suite failed to run|Failed Suites \d|_FailedTest|Failed to import test module|^error(?:\[\w+\])?: .+\n\s*--> |\[(?:build|setup) failed\]|[Bb]ailing out|[Bb]ailed out"
+EARLY = r"error TS(?:10(?:0[235]|10|11)|11(?:09|10|2[4-9]|3[0-9]|4[1456]|6[01]|7[789]|8[01]|9[89])|1351|1357|138[12]|143[456]|1440|1700[28]|1701[45]): |^error TS\d+: |\[syntax\]$|errors prevented further checking|Parsing error: |^ERROR \S+|Interrupted: |stopping after \d+ fail|couldn't be loaded|Test suite failed to run|Failed Suites \d|_FailedTest|Failed to import test module|^error(?:\[\w+\])?: .+\n\s*--> |\[(?:build|setup) failed\]|[Bb]ailing out|[Bb]ailed out"
 
 
 def looked_at(text, ends, kind):
+    """(the result, how many of its failures the output was read for: one that is there twice counts twice, as it does in the summary)."""
     if kind in ("types", "lint"):  # all of them: who asks leaves out those in other files first
         found = list({(f["name"], f["at"]): f for f in problems(text)}.values())
-        return {"failures": found, "passed": None, "failed": len(found)}
+        return {"failures": found, "passed": None, "failed": len(found)}, len(found)
     readers = [r for end, all_ in READERS.items() if ends is None or end in ends for r in all_]
     failures = next((found for found in (r(text) for r in readers) if found), [])
     seen, out = set(), []
@@ -265,7 +268,7 @@ def looked_at(text, ends, kind):
     if kind == "own" and not out:  # one of your own may print anything: a line for each problem is enough
         out = problems(text)
     passed, failed = counts(text)
-    return {"failures": out[:MOST], "passed": passed, "failed": max(failed or 0, len(out)) if out or failed is not None else None}
+    return {"failures": out[:MOST], "passed": passed, "failed": max(failed or 0, len(out)) if out or failed is not None else None}, min(MOST, len(out)) if len(out) > MOST else max(len(failures), len(out))
 
 
 # A folder may be called (auth), or Ann's. A bracket that doesn't close belongs to the text around the path.

@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "mod"))
@@ -85,6 +86,11 @@ class Kinds(unittest.TestCase):
         os.symlink("/dev/zero", os.path.join(self.dir.name, "pyproject.toml"))
         self.assertEqual(self.suggest({}), [])
 
+    def test_the_settings_of_the_folder_that_the_script_names_count(self):
+        for inner, known in (("{}", False), ('{"compilerOptions": {"noEmit": true}}', True)):
+            got = self.suggest({"package.json": {"scripts": {"typecheck": "tsc -p sub"}, "devDependencies": {"typescript": "5"}}, "tsconfig.json": '{"compilerOptions": {"noEmit": true}}', "sub/tsconfig.json": inner})
+            self.assertEqual(any("tsc -p sub" in str(s) for s in got), known)
+
     def test_what_would_look_at_nothing_is_not_suggested(self):
         self.assertEqual(self.suggest({"package.json": {"devDependencies": {"typescript": "5"}}, "tsconfig.json": '{"files": [], "references": [{"path": "./a"}]}'}), [])
         self.assertEqual(self.suggest({"package.json": {"devDependencies": {"eslint": "9"}}}), [], "without rules, eslint only says that it has none")
@@ -125,9 +131,9 @@ class Picks(unittest.TestCase):
 
 
     def test_a_place_for_files_is_not_in_quotes(self):
-        for fine in ("x $CHANGED", "x ${CHANGED:-'a b'} 'y'", "x 'a' $FILES \"b\"", "x \\' $FILES", "${FILES:+run $FILES}"):
+        for fine in ("x $CHANGED", "x ${CHANGED:-'a b'} 'y'", "x 'a' $FILES \"b\"", "x \\' $FILES", "${FILES:+run $FILES}", "x ${CHANGED:+--rule '{a}' $CHANGED}".replace("{a}", "a")):
             suites.in_quotes(fine)
-        for odd in ('x "$CHANGED"', "x '$FILES'", 'x "a ${CHANGED:-.}"', "x 'a\\' \"$FILES\""):
+        for odd in ('x "$CHANGED"', "x '$FILES'", 'x "a ${CHANGED:-.}"', "x 'a\\' \"$FILES\"", 'x ${CHANGED:+--files "$CHANGED"}', "x \\$CHANGED", 'x ${CHANGED:+"} $CHANGED "', "x ${CHANGED:+a\\}$CHANGED"):
             with self.assertRaises(SystemExit, msg=odd):
                 suites.in_quotes(odd)
 
@@ -221,6 +227,38 @@ class Reads(unittest.TestCase):
         got = reports.read("".join(f"--- FAIL: Test{i} (0.00s)\n    a_test.go:{i}: no\n" for i in range(120)) + "FAIL\n", {"go"})
         self.assertEqual((got["failed"], len(got["failures"]), got["cut"]), (120, 50, True))
 
+    def test_what_passes_does_not_hide_what_fails(self):
+        for before, text, name in (("PASS a{}.test.js\n", "FAIL b.test.js\n  ● adds\n\n    boom\n\n      at Object.<anonymous> (b.test.js:3:4)\n\nTests:       1 failed, 60 passed, 61 total\n", "adds"),
+                                   ("ok {} - a\n", "not ok 61 - adds\n  ---\n  location: '/r/a.mjs:2:3'\n  error: 'boom'\n  ...\n", "adds"),
+                                   ("ok  \tx/p{}\t0.1s\n", "--- FAIL: TestAdds (0.00s)\n    a_test.go:4: boom\nFAIL\n", "TestAdds")):
+            got = reports.read("".join(before.format(i) for i in range(60)) + text)
+            self.assertEqual([(f["name"], "boom" in f["message"]) for f in got["failures"]], [(name, True)], text)
+            self.assertFalse(got["cut"])
+
+    def test_one_name_in_two_packages_of_go(self):
+        part = lambda p: f"--- FAIL: TestNew (0.00s)\n    --- FAIL: TestNew/one (0.00s)\n        {p}_test.go:5: {p}\nFAIL\nFAIL\tx/{p}\t0.1s\n"
+        self.assertEqual([(f["name"], f["at"]) for f in reports.read(part("a") + part("b"))["failures"]], [("TestNew › one", "a_test.go:5"), ("TestNew › one", "b_test.go:5")])
+
+    def test_pytest_with_a_bracket_and_with_your_own_code(self):
+        text = "____ test_x[a[0]] ____\n\nt.py:5: \n_ _ _ _\n\n>   raise ValueError\nE   ValueError\n\nlib.py:2: ValueError\n==== short test summary info ====\nFAILED t.py::test_x[a[0]] - ValueError\n==== 1 failed in 0.03s ====\n"
+        self.assertEqual([(f["name"], f["at"], f["message"]) for f in reports.read(text)["failures"]], [("test_x[a[0]]", "t.py:5", "ValueError")])
+
+    def test_an_older_rust(self):
+        text = "---- a::b stdout ----\nthread 'a::b' panicked at 'assertion failed: `(left == right)`\n  left: `1`,\n right: `2`', src/lib.rs:5:9\nnote: run with\n\ntest a::b ... FAILED\n"
+        got = reports.read(text)["failures"][0]
+        self.assertEqual((got["at"], got["message"].split("\n")[-1]), ("src/lib.rs:5", " right: `2`"))
+
+    def test_what_is_there_twice_does_not_mean_that_something_is_missing(self):
+        part = "FAIL: test_a (t.T) (i=%d)\n-----\nTraceback (most recent call last):\n  File \"/r/t.py\", line 5, in test_a\nAssertionError: no\n\n"
+        got = reports.read(part % 1 + part % 2 + "Ran 1 test in 0.1s\n\nFAILED (failures=2)\n")
+        self.assertEqual((len(got["failures"]), got["cut"]), (1, False))
+        many = "".join(f"FAILED t.py::test_{i} - no\n" for i in range(51)) + "==== 51 failed in 1.03s ====\n"
+        self.assertEqual((len(reports.read(many)["failures"]), reports.read(many)["cut"]), (50, True))
+
+    def test_an_ordinary_error_of_tsc_did_not_stop_it(self):
+        for rule, cut in (("TS1192", False), ("TS1259", False), ("TS2322", False), ("TS1005", True), ("TS1128", True)):
+            self.assertEqual(reports.read(f"a.ts(1,1): error {rule}: no", None, "types")["cut"], cut, rule)
+
     def test_who_stopped_early(self):
         for text, kind, cut in (("a.ts(1,2): error TS1005: ';' expected.", "types", True), ("a.ts(1,2): error TS2322: No.", "types", False), ("ERROR a/test_x.py - SyntaxError", "tests", True),
                                 ("error[E0308]: mismatched types\n  --> src/a.rs:3:5", "tests", True), ("/w/a.ts\n  1:1  error  Parsing error: no", "lint", True)):
@@ -229,7 +267,7 @@ class Reads(unittest.TestCase):
     def test_any_output_comes_to_an_end(self):
         began = time.monotonic()
         for text in ("___ " + "test_a _" * 9000, "test a ... FAILED\n" + "thread 'a' panicked at '" * 9000, "  ● a" + " " * 200000 + "b", " FAIL  a.js" + " [" * 90000, ("  Failure:\n" + "x" * 900 + "\n") * 300, "  Failed a" + " [b" * 90000,
-                     "  1) test " + "a (" * 90000, "--- FAIL: " + "a/" * 90000, "1) a::" + "b::" * 90000):
+                     "  1) test " + "a (" * 90000, "--- FAIL: " + "a/" * 90000, "1) a::" + "b::" * 90000, "\n" * 300000, "  ● a\n" + "\n \n" * 200000, " FAIL  a.js\n" + "\n" * 300000):
             reports.read(text)
         for text in ("a.js:1:1: x" + " " * 300000 + "y", "  1:1  error  " + " " * 300000 + "y", "x > " * 60000, "x(" * 100000, "a.b" * 100000, "FAILED a.py::x - y\n" * 20000):
             for kind in ("types", "own", "tests"):
@@ -410,6 +448,13 @@ class Runs(unittest.TestCase):
             testing.change(self.file, self.repo, json.dumps([{"folder": "sub", "command": "x"}]))
 
     @unittest.skipIf(os.name == "nt", "there the whole tree is ended in another way")
+    def test_a_loud_check_ends_only_itself(self):
+        loud = f'"{sys.executable}" -c "import time; print(1, flush=True); print(\'x\' * 300000, flush=True); time.sleep({{}})"'
+        with unittest.mock.patch.object(testing, "LARGEST", 200000):
+            with tempfile.TemporaryFile() as log:
+                self.assertEqual(testing.launch(loud.format(30), self.repo, os.environ, log, "/none"), "late")
+                self.assertEqual(testing.launch(f'"{sys.executable}" -c "import time; time.sleep(0.5)"', self.repo, os.environ, log, "/none"), 0)
+
     def test_what_a_command_leaves_behind_is_ended(self):
         files(self.repo, {"README.md": "x"})
         self.suite("import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); print(p.pid)")

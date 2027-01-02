@@ -190,10 +190,10 @@ def end(child):
 def launch(command, cwd, env, log, stop):
     """Runs one command. Returns its exit code, "stopped" or "late"."""
     child = subprocess.Popen(system.shell(command), cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, **system.apart())
-    until = time.monotonic() + LONGEST
+    until, most = time.monotonic() + LONGEST, os.fstat(log.fileno()).st_size + LARGEST  # the log has what ran before it too
     try:
         while child.poll() is None:
-            if os.path.exists(stop) or time.monotonic() > until or os.fstat(log.fileno()).st_size > LARGEST:
+            if os.path.exists(stop) or time.monotonic() > until or os.fstat(log.fileno()).st_size > most:
                 end(child)
                 child.wait()
                 return "stopped" if os.path.exists(stop) else "late"

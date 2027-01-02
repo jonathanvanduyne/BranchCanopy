@@ -104,7 +104,8 @@ def only_looks(at, script):
     silent = lambda name: re.search(r'"noEmit"\s*:\s*true', re.sub(r"(?m)^\s*//.*$|/\*.*?\*/", "", text(at, name)))
     if re.search(r"--build|-b\b", script):  # it goes through several of them
         return any(silent(n) for n in sorted(os.listdir(at)) if re.match(r"tsconfig.*\.json$", n))
-    return bool(silent((re.search(r"(?:-p|--project)\s+(\S+\.json)", script) or [0, "tsconfig.json"])[1]))
+    which = (re.search(r"(?:-p|--project)\s+(\S+)", script) or [0, "tsconfig.json"])[1]
+    return bool(silent(which if which.endswith(".json") else f"{which}/tsconfig.json"))
 
 
 def beside(root, folder):
@@ -318,20 +319,23 @@ def quoted(name):
 
 
 def in_quotes(command):
-    """Refuses a command that has one of its places for files inside quotes: the names are quoted already, so those would end the quotes, and a name could be a command."""
+    """Refuses a command that has one of its places for files inside quotes or after a backslash: the names are quoted already, so those would end the quotes, and a name could be a
+    command. Returns whether the text itself ends in the middle of a quote."""
     quote, i = None, 0
     while i < len(command):
-        c, slot = command[i], SLOT.match(command, i)
-        if slot and quote:
-            raise SystemExit(f"Write {slot[0]} without quotes around it: each name gets its own")
+        c, escapes = command[i], command[i] == "\\" and quote != "'"
+        slot = SLOT.match(command, i + escapes)
         if slot:
+            if quote or escapes:
+                raise SystemExit(f"Write {slot[0]} without quotes around it, or a backslash before it: each name gets its own quotes")
+            if in_quotes(slot[3] or ""):
+                raise SystemExit(f"A quote begins in {slot[0]}, and doesn't end there")
             i = slot.end()
             continue
-        if c == "\\" and quote != "'":
-            i += 1
-        elif c in "'\"":
+        if c in "'\"":
             quote = None if quote == c else quote or c
-        i += 1
+        i += 1 + escapes
+    return bool(quote) or i > len(command)
 
 
 def fill(command, files, changed):

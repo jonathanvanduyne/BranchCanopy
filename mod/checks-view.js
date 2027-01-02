@@ -164,8 +164,10 @@ export class Checks {
     cx.spawn(async cx => {
       try {
         const fresh = { key: this.keyOf(w), at: Date.now(), ...(await suggest(w)) }, // they may have been saved somewhere else in the meantime
-          list = [...(fresh.now.length ? fresh.now : fresh.options), ...more];
-        if (!this.have(w) || (!fresh.now.length && JSON.stringify(fresh.options) !== JSON.stringify(have.options))) {
+          shown = of => (of.now.length ? of.now : of.options),
+          same = list => JSON.stringify(list.map(s => [s.folder, s.command])),
+          list = [...shown(fresh), ...more];
+        if (!this.have(w) || same(shown(fresh)) !== same(shown(have))) {
           this.found.set(w.path, fresh); // you pressed the button for what was there, and not for this
           throw new Error("What would run has just changed. Have a look, then press again");
         }

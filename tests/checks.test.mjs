@@ -396,6 +396,16 @@ test("commands that changed since you saw them are shown, and not run", async ()
   assert.equal(kept.testAsk.get().path, "/w/a");
   assert.doesNotMatch(o.html(), /has just changed/);
 });
+test("nor do other ones that somebody saved meanwhile", async () => {
+  const said = { "testing.py suggest": { now: [], options: SUITES } },
+    o = await island({ said });
+  said["testing.py suggest"].now = [{ folder: "", command: "make deploy", kind: "own" }];
+  kept.testAsk.set(null);
+  o.press("checks-run");
+  await o.settle();
+  assert.equal(kept.testAsk.get(), null);
+  assert.match(o.html(), /has just changed[^]*make deploy/);
+});
 test("while the chat asks you something, the island says so", async () => {
   const o = await island({ r: DONE, now: SUITES });
   kept.recheck.set({ "/w/a": { at: Date.now(), branch: "a" } });
