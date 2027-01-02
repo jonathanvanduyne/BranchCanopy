@@ -113,6 +113,8 @@ Then do it again with a second ticket. That is where it gets good.
 
 Every frame has the color of the worktree you are in. The green, red, amber, yellow and blue of the buttons mean something, so no worktree has those: at most a clearly different shade. How they lie is up to you: see below.
 
+**When two worktrees change the same lines**, a line in the Summary says which file would conflict with which worktree, also when nothing is committed yet. A click goes to that place. Two that change different places in one file are fine: git puts those together by itself.
+
 **To plan, or for a long chat**, press the arrows at the end of the chat's tabs: the chat gets the whole window. The summary and the files become a thin bar at the edge that still shows what waits for you. A click there brings one back, and the arrows bring back everything as it was. In Herdr's command palette it is `Focus on the chat`, and with `canopy.focus` you can give it a key.
 
 ### Arrange the islands
@@ -183,6 +185,10 @@ Everything between a change and its pull request, in the order you need it:
 - **Folded away**: all files that the branch changed so far, your stashes and the recent commits.
 - **`…`**: everything for all files at once, and the same files as folders.
 
+**Reading a branch**, yours or a teammate's: click one of the files that it changed. Under the changes, `Read, next file` ticks that one off and opens the next, in the order of the list that you see. Rows can be ticked too, with the box at their end. A tick goes away when a commit changes the file again, so after a second round of a review you only see what is new.
+
+**Your last request** has a line above the list, with how many files it changed, counting along while the AI tool works. Click it to see only those, and click a file for exactly what that request did: also when you had changed the file before, and when it was committed since.
+
 Above all of it is a switch, as soon as the branch changed more than one file:
 
 - **Files**: what is described here.
@@ -200,6 +206,8 @@ Click into a file and type. `⌘S` or `Ctrl+S` saves, and the `×` beside its na
 What you write isn't lost either: the text of a pull request, a commit message and what you typed for a new worktree are there again when you come back.
 
 `Diff` shows what you changed since the last commit, `Branch` everything that the branch changed in the file, and `History` every commit that touched the file. Put the cursor on a line to see who last changed it, and why.
+
+A Markdown file opens as a page to read: `Preview`. Links to other files open them here. Pictures aren't loaded, only their description shows. `File` is the text itself, to edit it.
 
 `Open in VS Code` opens the file in your own editor, at the line you are on. Cursor, Zed, Sublime Text, IntelliJ IDEA, PyCharm, WebStorm and Xcode work too, or any other editor by its command: choose yours in the settings, under **Look**. The list there has the editors found on your computer, and **Other** for a command of your own.
 

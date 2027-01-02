@@ -13,13 +13,21 @@ function countsOf(numstat) {
   }
   return stats;
 }
-/** `git diff --name-status -z --no-renames` and the same with --numstat: what a whole branch changed, as [{path, status, add, del, binary}]. */
+/** `git diff --raw --no-abbrev -z --no-renames` and the same with --numstat: what a whole branch changed, as [{path, status, blob, add, del, binary}]. `blob`:
+ * which version of the file it has now. */
 export function parseChanges(names, numstat) {
   const stats = countsOf(numstat),
     parts = names.split("\0").filter(Boolean),
     out = [];
-  for (let i = 0; i + 1 < parts.length; i += 2)
-    out.push({ path: parts[i + 1], status: { A: "A", D: "D" }[parts[i][0]] ?? "M", ...(stats[parts[i + 1]] ?? { add: 0, del: 0, binary: false }) });
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const [, , , blob, how] = parts[i].split(" ");
+    out.push({
+      path: parts[i + 1],
+      status: { A: "A", D: "D" }[how[0]] ?? "M",
+      blob: blob.slice(0, 16),
+      ...(stats[parts[i + 1]] ?? { add: 0, del: 0, binary: false }),
+    });
+  }
   return out;
 }
 

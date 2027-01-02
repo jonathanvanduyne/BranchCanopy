@@ -129,6 +129,10 @@ export const kept = {
   view: part("view", ["maps.js"]),
   /** { root, files, between, limited, error }: which file of a branch uses which, as map.py reads it */
   map: part("map", ["maps.js"]),
+  /** { worktree's path: { file: which version of it you have read } }: see review.js */
+  read: part("read", ["review.js"]),
+  /** { path, id, label, open, files: [{ path, change, add, del }] }: what the last request in the selected worktree changed, as undo.py's `last` prints it */
+  request: part("request", ["source.js"]),
   /** Whether the changes are shown as a tree of folders */
   tree: part("tree", ["source-view.js"]),
   /** Which tab of the summary is open */

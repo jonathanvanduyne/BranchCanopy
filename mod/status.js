@@ -3,7 +3,8 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { number } from "./chip.js";
-import { notify } from "herdr";
+import { checking, notify } from "herdr";
+import { Clashes } from "./clashes.js";
 import { shownInChecks } from "./checking.js";
 import { button } from "./button.js";
 import { INK, TINT } from "./colors.js";
@@ -84,7 +85,9 @@ function toneOf(k, t) {
 }
 
 export class Status {
-  init() {
+  init(_props, cx) {
+    this.clashes = new Clashes();
+    if (!checking()) cx.timer.every(1000, cx => this.clashes.look(cx));
     this.width = 560;
     this.asked = new Map();
     this.logs = new Map();
@@ -849,6 +852,7 @@ export class Status {
                         ),
           ),
       )
+      .children(this.clashes.line(t))
       .child(
         h_flex()
           .flex_none()

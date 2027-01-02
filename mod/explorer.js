@@ -9,6 +9,7 @@ import { grip } from "./grip.js";
 import { bring } from "./islands.js";
 import { kept } from "./kept.js";
 import { takesBack, writes } from "./keys.js";
+import { isMarkdown } from "./markdown.js";
 import { ancestors, find } from "./parse.js";
 import { parts } from "./pulls.js";
 import { Search } from "./search.js";
@@ -102,7 +103,10 @@ export class Explorer {
     );
     takesBack(cx);
     cx.timer.every(300, cx => {
-      if (this.tab === "changes") this.source.look(cx);
+      if (this.tab === "changes") {
+        this.source.look(cx);
+        this.source.recent(cx);
+      }
       this.source.keep();
     });
     listen(cx, {
@@ -205,7 +209,8 @@ export class Explorer {
     });
   }
 
-  open(path, mode = "file", line = null, asked = true) {
+  /** A Markdown file opens as a page to read, unless you are writing in it. */
+  open(path, mode = isMarkdown(path) && !drafts()[`${this.root}/${path}`] ? "preview" : "file", line = null, asked = true) {
     if (this.root) openFile(this.root, path, mode, line, asked);
   }
 

@@ -104,7 +104,7 @@ async function open(t, before = () => {}) {
     state.clicks.get(id)({}, live);
     await settle();
   };
-  return { here, there, put, source, press, said, opened, git: (...args) => run(here, ...args) };
+  return { here, there, put, source, live, settle, press, said, opened, git: (...args) => run(here, ...args) };
 }
 
 test("everything that the branch's commits change is one list, without what the base got meanwhile", async t => {
@@ -129,6 +129,51 @@ test("everything that the branch's commits change is one list, without what the 
   assert.deepEqual(s.opened, [["b.txt", "branch"]]);
   await s.press("section-commits");
   assert.match(s.said(), /Both.*From main.*First/);
+});
+test("the last request alone: one click shows only what it changed, and another view shows everything again", async t => {
+  const s = await open(t);
+  const undo = mode => real(process.env.PY ?? "python3", ["undo.py", mode, join(state.home, "canopy-data"), s.here]);
+  assert.equal(s.source.request, null);
+  await undo("begin");
+  s.put("b.txt", "one\ntwo\n");
+  kept.asked.set({ [s.here]: 1 });
+  await s.press("fetch");
+  const look = async () => {
+    s.source.due = 0;
+    s.source.recent(s.live);
+    await s.settle();
+  };
+  await look();
+  assert.match(s.said(), /changed 1 file so far\|Show\|/, "while it works");
+  await undo("end");
+  kept.asked.set({});
+  kept.undone.set(1);
+  await look();
+  assert.match(s.said(), /Your last request changed 1 file\|Show\|/);
+  await s.press("source-lately");
+  assert.match(s.said(), /Show all\|b\.txt\|/);
+  assert.doesNotMatch(s.said(), /new\.txt|What changed\?/);
+  await s.press("request-b.txt");
+  assert.deepEqual(s.opened.at(-1), ["b.txt", "request"]);
+  kept.view.set("fits");
+  assert.doesNotMatch(s.said(), /Show all/);
+  kept.view.set("files");
+  await s.press("source-lately");
+  assert.match(s.said(), /new\.txt/);
+});
+test("a file of the branch is ticked off in its row", async t => {
+  const s = await open(t);
+  s.source.message.set_value("Both");
+  await s.press("commit");
+  await s.press("section-branch");
+  await s.press("read-branch-a.txt", "branch-a.txt");
+  assert.match(s.said(), /Changed on this branch\|1 of 2 read\|/);
+  s.put("a.txt", "three\n");
+  await s.press("fetch"); // so that it sees the change
+  s.source.message.set_value("Again");
+  await s.press("commit");
+  assert.match(s.said(), /Changed on this branch\|2\|/, "it changed after you read it");
+  assert.deepEqual(s.opened, [], "a tick doesn't open the file");
 });
 test("what is staged is committed, and nothing else", async t => {
   const s = await open(t);
