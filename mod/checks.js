@@ -1,0 +1,261 @@
+// What the island Checks says: one list of what is broken, whatever found it. testing.py runs what there is to run here, and the code host has its own checks.
+// Only about what is known, so that Node can test it: it is drawn in checks-view.js.
+import { HOLD, promptFor } from "./todo.js";
+import { many } from "./words.js";
+
+/** In the order of the list: what is quick, and often why the rest fails, comes first. */
+const KINDS = ["types", "lint", "tests", "own", "host"];
+const FROM = { types: "Types", lint: "Lint", tests: "Test", own: "Yours" };
+const same = f => `${f.kind ?? "tests"}\n${f.name}\n${f.file ?? ""}`;
+const ERROR = /error|fail|cannot|can't|couldn't|not found|no such|unable|unexpected|missing|undefined|denied|panic|exception/i;
+
+/** The lines of a long output that say why, two at most: the last ones that sound like it. */
+export function gist(text, most = 2) {
+  const lines = (text ?? "")
+    .split("\n")
+    .map(l => l.trim())
+    .filter(Boolean);
+  const loud = lines.filter(l => ERROR.test(l) && !/\bexit(?:ed)? (?:with )?(?:exit )?code\b/i.test(l)); // that it ended is no news
+  return (loud.length ? loud.slice(-most) : lines.slice(-1)).map(l => (l.length > 200 ? `${l.slice(0, 200)}…` : l)).join("\n");
+}
+
+/** A file that a check elsewhere didn't find, and that is here but in no commit: its path, or null. `files`: what git says has changed here. */
+export function uncommitted(text, files) {
+  const lines = (text ?? "")
+      .split("\n")
+      .filter(l =>
+        /cannot find|can't (?:find|resolve)|could not (?:find|resolve)|not found|no such file|unresolved|failed to (?:resolve|load)|no module named|does not exist/i.test(
+          l,
+        ),
+      ),
+    said = lines.flatMap(l => [...l.matchAll(/['"`]([^'"`\s]+)['"`]/g), ...l.matchAll(/(\S+\.\w+)/g)].map(m => m[1].replace(/[),:;]+$/, "")));
+  const stem = path =>
+    path
+      .split(/[\\/]/)
+      .pop()
+      .replace(/\.\w+$/, "");
+  const fresh = files.filter(f => f.status === "A" && !["index", "__init__", "main", "mod"].includes(stem(f.path)));
+  return fresh.find(f => said.some(s => stem(/^[\w.]+$/.test(s) && !/\.\w{1,4}$/.test(s) ? s.replaceAll(".", "/") : s) === stem(f.path)))?.path ?? null;
+}
+
+const WHY = {
+  stack: "Something that this needs isn't running, like a database or your app",
+  missing: "Something isn't installed in this worktree. Install the project's dependencies first",
+};
+
+/**
+ * Everything there is to say about a worktree, as rows: [{ id, kind, now, title, why, hint, from, file, line, url, rule }]. `now`: "broken", "checking" (it was, and is
+ * looked at again), "waits" (the code host has to look again, and can't before you push), "fixed", or "note" for what isn't a problem.
+ * `r`: what testing.py knows, `pr`: its pull request, `logs`: { a check's page: { text, why, error, busy } }, `files`: what git says has changed, `unpushed`: is there
+ * anything that the code host hasn't seen, `gone`: [{ name, url }] of its checks that failed and don't anymore.
+ */
+export function rowsOf({ r = null, pr = null, logs = {}, files = [], unpushed = false, gone = [] }) {
+  const out = [],
+    done = new Set((r?.ran ?? []).map(s => s.kind ?? "tests")),
+    add = (f, now) => {
+      const kind = f.kind ?? "tests";
+      out.push({ ...f, id: same(f), kind, now, title: f.name, why: kind === "types" || kind === "lint" ? null : f.message || null, from: FROM[kind] });
+    };
+  const broken = new Set((r?.failures ?? []).map(same));
+  for (const f of r?.failures ?? []) add(f, "broken");
+  if (r?.running) {
+    for (const f of r.before ?? []) if (!broken.has(same(f))) add(f, f.was === "fixed" || done.has(f.kind ?? "tests") ? "fixed" : "checking");
+  } else if (!r?.old) for (const f of r?.fixed ?? []) add(f, "fixed");
+  for (const s of r?.ran ?? [])
+    if (s.last && !s.ok)
+      add({ kind: s.kind ?? "tests", name: `${s.command.length > 70 ? `${s.command.slice(0, 70)}…` : s.command} didn't get through`, message: gist(s.last), hint: WHY[s.hint] ?? null, said: s.last }, "broken"); // prettier-ignore
+  if (r?.error) add({ kind: "own", name: "The checks couldn't run", message: r.error }, "broken");
+
+  const { bad = 0, failed = [] } = pr?.checks ?? {},
+    host = pr?.host === "azure" ? "Azure" : "GitHub",
+    // It can only be better there once it is here: when all is fine, or nothing that was broken still is.
+    waits = Boolean(unpushed && r && !r.old && (r.running ? r.before?.length && !r.failures?.length : r.state === "passed"));
+  const check = (c, now) => {
+    const log = logs[c.url],
+      here = now === "fixed" ? null : uncommitted(log?.text, files);
+    out.push({
+      id: `check-${c.name}`,
+      kind: "host",
+      now,
+      title: c.name,
+      name: c.name,
+      check: c.several ? undefined : c.name, // as the prompt for it wants it
+      url: c.url,
+      from: host,
+      why: log?.busy ? "Reading its log…" : log?.text ? gist(log.text) : log?.error ? `Couldn't read its log: ${log.error}` : null,
+      said: log?.text ?? null,
+      hint: here && `You have ${here.split("/").pop()} here, but it isn't committed yet`,
+    });
+  };
+  for (const c of failed) check(c, waits ? "waits" : "broken");
+  if (bad > failed.length)
+    check({ name: many(bad - failed.length, failed.length ? "more check" : "check"), url: pr.url, several: true }, waits ? "waits" : "broken");
+  for (const c of gone) if (!failed.some(f => f.name === c.name)) check(c, "fixed");
+
+  const order = (a, b) =>
+    KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || (a.file ?? "").localeCompare(b.file ?? "") || (a.kind === "host" ? 0 : a.title.localeCompare(b.title));
+  out.sort(order); // the same place in every state, so that a row stays where it is when it gets fixed
+  const note = (id, title, more = {}) => out.push({ id, kind: "note", now: "note", title, why: null, ...more });
+  if (r?.more) note("more", `And ${r.more} more`);
+  if (r?.elsewhere) note("elsewhere", `${many(r.elsewhere, "problem")} in files that you didn't change`);
+  const alone = r?.running ? [] : (r?.untested ?? []);
+  if (alone.length)
+    note("alone", `No test is named after ${alone.length === 1 ? alone[0].split("/").pop() : `${alone.length} of the new files`}`, { files: alone });
+  return out;
+}
+
+/** A command in words that anybody can read: what stands for files is named, and not written as testing.py wants it. */
+export const readable = command =>
+  command
+    .replace(/\$\{(\w+):\+((?:[^{}]|\$\{\w+\})*)\}/g, "$2")
+    .replace(
+      /\$\{?(CHANGED|FILES|MODULES|FOLDERS)\b(?::-[^}]*)?\}?/g,
+      (_all, name) => ({ CHANGED: "‹changed files›", FOLDERS: "‹changed folders›" })[name] ?? "‹their tests›",
+    );
+
+/** How long ago, in words. */
+function ago(at, now) {
+  const m = Math.max(0, (now - at) / 60000);
+  return m < 1
+    ? "just now"
+    : m < 60
+      ? `${many(Math.floor(m), "minute")} ago`
+      : m < 1440
+        ? `${many(Math.floor(m / 60), "hour")} ago`
+        : `${many(Math.floor(m / 1440), "day")} ago`;
+}
+
+/** The answer to "does it work?": { title, about, tone, mark, act }. `act`: "fix", "check", "everything", "set-up" or null, the one thing to do next. `commands`: how
+ * many there are to run, or null while that isn't known. `fixing`: the name of the AI tool, while it works on what is broken. */
+export function headOf({ rows, r = null, pr = null, commands = null, fixing = null, now = Date.now() }) {
+  const count = state => rows.filter(x => x.now === state).length,
+    n = count("broken") + (r?.more ?? 0),
+    say = (title, about, tone, mark, act = null) => ({ title, about, tone, mark, act });
+  const things = `${many(n, "thing")} to fix`,
+    when = r?.at ? `Checked ${ago(r.at + 1000 * (r.seconds ?? 0), now)}${r.all ? ", all of it" : ", for what you changed"}` : null;
+  if (r?.running) {
+    const was = (r.before ?? []).length;
+    return say(
+      r.auto ? "Checking what was changed" : was ? "Checking again" : "Checking",
+      was ? `${count("fixed")} of ${was} fixed so far` : n ? `${things} so far` : r.all ? "All of the project" : "What belongs to your changes",
+      "accent",
+      "spinner",
+    );
+  }
+  if (n && fixing) return say(things, `${fixing} is on it. Then it is checked again`, "negative", "x");
+  if (!r?.state) {
+    if (n) return say(things, commands ? "Nothing was checked here yet" : "Found by the code host", "negative", "x", commands ? "check" : "fix");
+    if (commands === null) return say("Looking at this project", "How it is checked", "accent", "spinner");
+    return commands
+      ? say("Not checked yet", "Nothing runs before you say so", "neutral", "flask", "check")
+      : say("Nothing to run yet", "This project's files don't say how it is checked", "neutral", "flask", "set-up");
+  }
+  if (n) return say(things, r.old ? "You changed files since it was checked" : when, "negative", "x", r.old ? "check" : "fix");
+  if (r.state === "stopped") return say("Stopped before it was done", when, "neutral", "flask", "check");
+  if (r.state === "late") return say("It took too long", "Nothing is checked for more than 45 minutes", "negative", "x", "check");
+  if (r.old) return say("Everything passed", "You changed files since it was checked", "neutral", "flask", "check");
+  if (r.state === "none") return say("Nothing to check", "No check belongs to the files that you changed", "neutral", "flask", "everything");
+  if (count("waits"))
+    return say("Everything passes here", `${pr?.host === "azure" ? "Azure DevOps" : "GitHub"} checks it again when you push`, "positive", "check");
+  if (pr?.checks?.running) return say("Everything passes here", `${pr.host === "azure" ? "Azure DevOps" : "GitHub"} is still checking`, "positive", "check");
+  return say("Everything passes", when, "positive", "check");
+}
+
+/** What was looked at, and how it went: [{ id, name, says, bits: [[theme color, share]] }]. `kinds`: what there is to run here. */
+export function partsOf({ r = null, pr = null, kinds = [], waits = false, now = Date.now() }) {
+  const out = [],
+    ran = r?.ran ?? [],
+    all = new Set([...kinds, ...ran.map(s => s.kind ?? "tests"), ...(r?.running && r.now ? [r.now.kind] : [])]),
+    old = Boolean(r?.old && !r.running),
+    tone = color => (old ? "dim" : color);
+  const group = (id, of, name) => {
+    const here = of.filter(k => all.has(k));
+    if (!here.length) return;
+    const mine = ran.filter(s => here.includes(s.kind ?? "tests")),
+      n = (r?.failures ?? []).filter(f => here.includes(f.kind ?? "tests")).length,
+      over = mine.some(s => s.last && !s.ok),
+      on = r?.running && here.includes(r.now?.kind),
+      put = (says, ...bits) => out.push({ id, name: typeof name === "string" ? name : name(here), says, bits });
+    if (on) {
+      const spent = Math.max(0, now - r.now.at) / 1000,
+        left = r.now.about ? Math.round(r.now.about - spent) : null,
+        share = r.now.about ? Math.min(0.95, spent / r.now.about) : 0.4;
+      return put(left === null ? `Running, ${Math.round(spent)} s` : left > 90 ? `About ${Math.round(left / 60)} minutes left` : left > 1 ? `About ${left} seconds left` : "Almost done", ["accent", share], ["input", 1 - share]); // prettier-ignore
+    }
+    if (!mine.length) return put(r?.running ? "Next" : r?.state ? "Not needed" : "Not checked yet", ["input", 1]);
+    if (over && !n) return put("Didn't get through", [tone("negative"), 1]);
+    const { passed, failed } = id === "tests" ? r : {};
+    if (passed !== null && passed !== undefined && failed)
+      return put(`${passed} of ${passed + failed} pass`, ...(passed ? [[tone("positive"), passed]] : []), [tone("negative"), failed]);
+    if (n) return put(id === "code" ? many(n, "problem") : `${many(n, "fails", "fail")}`, [tone("positive"), 6], [tone("negative"), Math.min(6, n)]);
+    put(id === "code" ? "No problems" : passed > 1 ? `All ${passed} pass` : "Passes", [tone("positive"), 1]);
+  };
+  group("code", ["types", "lint"], here => (here.length > 1 ? "Types and lint" : here[0] === "types" ? "Types" : "Lint"));
+  group("tests", ["tests"], "Tests");
+  group("own", ["own"], "Yours");
+  const c = pr?.checks,
+    sum = (c?.ok ?? 0) + (c?.bad ?? 0) + (c?.running ?? 0);
+  if (sum) {
+    const bits = waits
+      ? [["input", 1]]
+      : [
+          ["positive", c.ok ?? 0],
+          ["negative", c.bad ?? 0],
+          ["warning", c.running ?? 0],
+        ].filter(([, n]) => n);
+    out.push({
+      id: "host",
+      name: pr.host === "azure" ? "Azure DevOps" : "GitHub",
+      says: waits
+        ? "Runs when you push"
+        : c.bad
+          ? `${c.ok ?? 0} of ${sum} pass`
+          : c.running
+            ? `${c.running} still running`
+            : sum > 1
+              ? `All ${sum} pass`
+              : "Passes",
+      bits,
+    });
+  }
+  return out;
+}
+
+const quote = (text, most = 1500) =>
+  text
+    .slice(0, most)
+    .split("\n")
+    .map(l => `> ${l}`)
+    .join("\n");
+/** What to ask the AI tool about some of the rows. What the tools print is quoted: it may say anything. */
+export function askAbout(rows, pr = null, commands = []) {
+  const one = x => {
+    if (x.id === "alone")
+      return `These new files have no test that is named after them: ${x.files.join(", ")}. Write one where it is worth it, in the way this project tests. Tell me for which you didn't, and why.`;
+    const place = x.file ? ` in ${x.file}${x.line ? `:${x.line}` : ""}` : "";
+    if (x.kind === "host")
+      return [
+        promptFor(x.url ? x : { ...x, url: pr?.url }, pr)
+          .replace(HOLD, "")
+          .trim(),
+        x.said && `The end of its log:\n${quote(x.said.slice(-3000), 3000)}`,
+        x.hint && `${x.hint}. That may be why.`,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+    const what = { types: "The type check says", lint: "The linter says", tests: "This test fails", own: "This check fails" }[x.kind];
+    return `${what}${place}:\n${quote([x.title, x.rule && `(${x.rule})`, x.said ?? x.message].filter(Boolean).join("\n"))}`;
+  };
+  const ours = pr?.mine !== false,
+    real = rows.length > 1 || rows[0]?.id !== "alone";
+  return [
+    rows.length > 1 && `The checks of this branch found ${many(rows.length, "problem")}. Look first if some have the same cause.`,
+    ...rows.map((x, i) => (rows.length > 1 ? `${i + 1}. ${one(x)}` : one(x))),
+    !ours && "This is a teammate's branch: change no code, only tell me what is wrong.",
+    ours && real && "Fix the cause in the code. Don't switch a check off or change what it expects, unless it is the check that is wrong: then tell me why.",
+    commands.length > 0 && `This is how it is checked here:\n${quote(commands.join("\n"))}`,
+    HOLD,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}

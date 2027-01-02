@@ -362,6 +362,16 @@
                   "part": "board"
                 }
               }
+            },
+            {
+              "id": "checks",
+              "type": "block",
+              "content": {
+                "mod": "canopy",
+                "props": {
+                  "part": "checks"
+                }
+              }
             }
           ]
         }

@@ -6,6 +6,7 @@ import { layout, panes, readTextFile, settings, spaces, terminalRows } from "her
 import { find } from "./arrange.js";
 import { Board } from "./board.js";
 import { Chat } from "./chat.js";
+import { Checks } from "./checks-view.js";
 import { wear } from "./colors.js";
 import { drafts, mono, opened, prefers, zoomed } from "./data.js";
 import { Explorer } from "./explorer.js";
@@ -18,7 +19,7 @@ import { colors, firstLineOf, highlightJob, highlightStep, langOf, renderLine } 
 import { theme } from "./theme.js";
 import { Viewer } from "./viewer.js";
 
-const PARTS = { summary: [Status], plan: [Board], files: [Explorer, Viewer], chat: [Chat] };
+const PARTS = { summary: [Status], plan: [Board], checks: [Checks], files: [Explorer, Viewer], chat: [Chat] };
 const LINES = 64, // of a file, and of the chat: more than a window is high
   WIDE = 300, // letters of a line: some files have all they say in one
   HEAD = 42; // above the chat's terminal

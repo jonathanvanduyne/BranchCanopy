@@ -89,10 +89,12 @@ export const kept = {
   stopAsk: part("stopAsk", ["stack.js"]),
   /** { worktree's path: { busy } or { error, at } } of apps being stopped */
   stops: part("stops", ["stack.js"]),
-  /** { worktree's path: how its last test run went }, as testing.py prints it */
+  /** { worktree's path: how its last checks went }, as testing.py prints it */
   tests: part("tests", ["background.js"]),
-  /** { path, all, at }: the tests that somebody asked for */
+  /** { path, all, at, auto }: the checks that somebody asked for. `auto`: they look at what the AI tool changed */
   testAsk: part("testAsk", ["tests.js"]),
+  /** { path, at }: a worktree that is to be checked once its chat has finished what it was just asked to fix */
+  recheck: part("recheck", ["tests.js"]),
   /** { worktree's path: when the request that its chat works on began } */
   asked: part("asked", ["past.js"]),
   /** When undo.py last noted or changed something */

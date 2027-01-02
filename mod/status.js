@@ -3,6 +3,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { notify } from "herdr";
+import { shownInChecks } from "./checking.js";
 import { button } from "./button.js";
 import { INK, TINT } from "./colors.js";
 import {
@@ -569,7 +570,8 @@ export class Status {
 
   // --- the lists under them ---
 
-  todo(rows, pr, t) {
+  /** `elsewhere`: how many more there are, which the island Checks shows. */
+  todo(rows, pr, t, elsewhere = 0) {
     const w = current(),
       ended = endedOf(w);
     if (!rows.length && ended && !ended.later)
@@ -599,9 +601,9 @@ export class Status {
           .gap(8)
           .items_center()
           .text_size(TEXT.control)
-          .text_color(t.positive)
-          .child(icon("circle-check", 15, t.positive))
-          .child("Nothing on your end holds this up"),
+          .text_color(elsewhere ? t.muted : t.positive)
+          .child(elsewhere ? icon("mods/canopy/flask.svg", 15, t.muted) : icon("circle-check", 15, t.positive))
+          .child(elsewhere ? "What is left to fix is in Checks" : "Nothing on your end holds this up"),
       ];
     return GROUPS.flatMap(([id, words, color]) => {
       const some = rows.filter(r => r.group === id);
@@ -748,7 +750,8 @@ export class Status {
       over = endedOf(sel),
       at = headOf(sel);
     const keys = [...new Set([...(sel?.tickets ?? []), ...(pr?.tickets ?? [])])],
-      { tickets, rows, open } = openOn(pr, sel?.tickets ?? [], t);
+      { tickets, rows: all, open } = openOn(pr, sel?.tickets ?? [], t),
+      rows = shownInChecks(sel) ? all.filter(r => !r.check && r.id !== "checks") : all; // those are in Checks while that is there
     const root = v_flex()
       .id("canopy-status")
       .relative()
@@ -922,7 +925,7 @@ export class Status {
                 ? this.comments(open, pr, t)
                 : tab === "details"
                   ? this.details(tickets, pr, t)
-                  : this.todo(rows, pr, t),
+                  : this.todo(rows, pr, t, all.length - rows.length),
           ),
       );
   }

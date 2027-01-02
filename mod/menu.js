@@ -6,12 +6,14 @@ import { h_flex, v_flex } from "gpui-base";
 import { checking, closeOverlay, notify, props } from "herdr";
 import { button } from "./button.js";
 import { dot, repoNote } from "./chip.js";
+import { checksOpen } from "./checking.js";
 import { choices } from "./choices.js";
 import { INK, TINT } from "./colors.js";
 import {
   colorOf,
   endedOf,
   fullName,
+  goTo,
   hold,
   hostName,
   headerHeight,
@@ -44,6 +46,7 @@ import { legible } from "./palette.js";
 import { tile } from "./row.js";
 import { ROUND, TEXT } from "./sizes.js";
 import { askStop, stackState, stackTab } from "./stack.js";
+import { ask } from "./tests.js";
 import { theme } from "./theme.js";
 import { openPr } from "./work.js";
 
@@ -143,11 +146,17 @@ export class Menu {
       return cx.notify();
     }
     if (row.id === "go") return this.close(cx, () => goHome(w));
-    if (row.id === "stack") return this.close(cx, () => openStack(w, row.go));
+    // The island Checks has all of it, for the worktree that you are in.
+    if (row.id === "stack") return this.close(cx, () => (checksOpen() && !row.go && !isHome(w) ? goTo(w) : openStack(w, row.go)));
     if (row.id === "pull" && !row.url) return this.close(cx, () => openPr(w));
     if (row.id === "notes") return this.close(cx, () => openNotes(w));
     if (row.id === "remove") return this.close(cx, () => removeWorktree(w));
-    if (row.id === "tests") return this.close(cx, () => openTests(w, row.go));
+    if (row.id === "tests")
+      return this.close(cx, () => {
+        if (!checksOpen()) return openTests(w, row.go);
+        goTo(w);
+        if (row.go && !ownerOf(w) && kept.config.get()?.tests?.[w.repo]?.length) ask(w);
+      });
     if (row.url) openUrl(cx, row.url);
     if (row.id === "hold") {
       hold(w);

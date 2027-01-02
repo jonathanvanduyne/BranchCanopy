@@ -48,7 +48,7 @@ test("it says in words what a row does and how things stand", () => {
   assert.equal(pull.title, "See pull request #7 on GitHub");
   assert.match(pull.about, /Sort the list$/);
   assert.deepEqual([stack.title, stack.tone], ["Your app is running", "positive"]);
-  assert.deepEqual([tests.title, tests.about, tests.tone], ["See the tests", "3 tests failed", "negative"]);
+  assert.deepEqual([tests.title, tests.about, tests.tone], ["See the checks", "3 tests failed", "negative"]);
   for (const c of choices({ ...all })) assert.ok(c.title && c.about);
 });
 test("a number in the menu always does the same, whatever else is in it", () => {
@@ -76,7 +76,7 @@ test("where the pull request would be, you can open one, or see the one that is 
 test("the dots tell the most pressing thing, and nothing when all is quiet", () => {
   const failed = { state: "failed", failed: 1, stamp: "a" },
     stack = ["Running", "positive"];
-  assert.deepEqual(hint({ on: CARD_ICONS, stack, tests: failed, stamp: "a" }), ["negative", "Tests: 1 test failed"]);
+  assert.deepEqual(hint({ on: CARD_ICONS, stack, tests: failed, stamp: "a" }), ["negative", "Checks: 1 test failed"]);
   assert.deepEqual(hint({ on: CARD_ICONS, stack, tests: failed, stamp: "changed since" }), ["positive", "App: Running"]);
   assert.equal(hint({ on: CARD_ICONS, stack: ["Stopped", "neutral"] }), null);
   assert.equal(hint({ on: ["pull"], stack, tests: failed, stamp: "a" }), null);

@@ -196,6 +196,44 @@ test("a test run that is asked for runs once, and says how it went", async () =>
     ["1 test failed"],
   );
 });
+test("a run says how far it is while you look at that worktree", async () => {
+  let done;
+  const exec = state.exec;
+  state.exec = (python, args) => (args.includes("run") ? new Promise(ok => (done = ok)) : exec(python, args));
+  state.spaces = [{ id: "s1", folder: "/w/a", active: true, tabs: [] }];
+  const window = await open();
+  answers["testing.py state"] = { "/w/a": { path: "/w/a", running: true, now: { kind: "types", at: now, about: 3 }, ran: [], failures: [] } };
+  kept.testAsk.set({ path: "/w/a", all: false, auto: true, at: now });
+  await window.pass(3000);
+  assert.deepEqual([kept.tests.get()["/w/a"].now.kind, kept.tests.get()["/w/a"].auto], ["types", true]);
+  done({ code: 0, stdout: JSON.stringify({ state: "passed", failures: [], ran: [], stamp: "1" }), stderr: "" });
+  await window.pass(3000);
+  assert.deepEqual([kept.tests.get()["/w/a"].state, kept.tests.get()["/w/a"].now], ["passed", undefined]);
+});
+test("once the chat has done what it was asked to fix, it is checked once", async () => {
+  const chat = { space: "s1", tab: "t", address: "t1", status: "idle" };
+  state.spaces = [{ id: "s1", folder: "/w/a", active: true, tabs: [] }];
+  state.agents = [chat];
+  const window = await open();
+  kept.recheck.set({ path: "/w/a", at: now });
+  await window.pass(5000);
+  assert.equal(times("testing.py run"), 0, "it hasn't begun yet");
+  chat.status = "working";
+  await window.pass(4000);
+  chat.status = "done";
+  await window.pass(1500);
+  chat.status = "working"; // it only took a breath
+  await window.pass(4000);
+  assert.equal(times("testing.py run"), 0);
+  chat.status = "done";
+  await window.pass(6000);
+  assert.deepEqual([times("testing.py run"), kept.recheck.get()], [1, null]);
+  await window.pass(20000);
+  assert.equal(times("testing.py run"), 1);
+  kept.recheck.set({ path: "/w/a", at: now });
+  await window.pass(70000);
+  assert.deepEqual([times("testing.py run"), kept.recheck.get()], [1, null], "a chat that never begins doesn't keep it waiting");
+});
 test("what was asked for before the window opened isn't done now", async () => {
   kept.testAsk.set({ path: "/w/a", at: 1 });
   kept.stopAsk.set({ path: "/w/a", at: 1 });

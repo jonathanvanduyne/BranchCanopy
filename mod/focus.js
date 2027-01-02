@@ -4,8 +4,9 @@
 import { div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { agents, layout } from "herdr";
-import { GAP, foldsOf, hiding, shows, whereIs, widest } from "./arrange.js";
+import { EXTRA, GAP, foldsOf, hiding, shows, whereIs, widest } from "./arrange.js";
 import { iconButton } from "./button.js";
+import { brokenIn } from "./checking.js";
 import { badge } from "./chip.js";
 import { INK } from "./colors.js";
 import { current, isHome, openOn, prefers, prOf, showUpdates, spaceOf } from "./data.js";
@@ -14,6 +15,7 @@ import { ABOUT, arrangement, bring, crowded, fold, mend, openArranger, rearrange
 import { kept } from "./kept.js";
 import { HEIGHT, SPACE } from "./sizes.js";
 import { theme } from "./theme.js";
+import { many } from "./words.js";
 
 /** Are some hidden for a while? Not those that only wait for a wider window: nothing else brings them back. */
 const hiddenIn = now => {
@@ -86,6 +88,10 @@ export function waiting(id, t) {
     const asks = mine && agents().some(a => a.space === spaceOf(w)?.id && a.status === "blocked");
     return { n: asks || (mine && kept.turns.get()?.[w.path]) ? 1 : 0, color: asks ? t.negative : t.accent, words: asks ? "It needs you" : null };
   }
+  if (id === "checks") {
+    const n = mine ? brokenIn(w) : 0;
+    return { n, color: t.negative, words: n ? `${many(n, "thing")} to fix` : null };
+  }
   return { n: 0 };
 }
 
@@ -134,7 +140,9 @@ export class Rail {
     const t = theme(),
       w = current(),
       away = foldsOf(layout()),
-      there = ["chat", "summary", "plan", "files"].filter(id => away[id] && (id !== "plan" || (prefers("plan_board") && w && !isHome(w))));
+      there = ["chat", "summary", "plan", "checks", "files"].filter(
+        id => away[id] && (!EXTRA.includes(id) || (w && !isHome(w) && (id !== "plan" || prefers("plan_board")))),
+      );
     return v_flex()
       .id("canopy-rail")
       .size_full()

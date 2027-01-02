@@ -32,6 +32,7 @@ export const ABOUT = {
   summary: { name: "Summary", mark: "file-text", words: "The ticket, the pull request, its comments and errors" },
   chat: { name: "Chat", mark: "terminal", words: "Your AI tool, and the terminals" },
   plan: { name: "Plan", mark: "layers", words: "What is going to be built: steps, files and tables" },
+  checks: { name: "Checks", mark: "mods/canopy/flask.svg", words: "Does it work? Types, tests, the code host's checks, and your app" },
 };
 /** Which ones can be had now. */
 export const offered = () => Object.keys(ISLANDS).filter(id => id !== "plan" || prefers("plan_board"));

@@ -145,50 +145,29 @@ function openIn(pr, tickets, ticketUrl, t) {
 
 /** [words, theme color] for a worktree's last test run. `stamp` is how its files are now: another one than the run's means they changed since. */
 function testState(r, stamp) {
-  if (!r) return ["Not run yet", "neutral"];
-  if (r.running) return ["Running the tests…", "warning"];
-  if (r.state === "none") return ["No tests for what changed here", "neutral"];
+  if (!r?.state && !r?.running) return ["Not run yet", "neutral"];
+  if (r.running) return ["Checking…", "warning"];
+  if (r.state === "none") return ["Nothing to check in what changed here", "neutral"];
   if (r.state === "stopped") return ["Stopped before it was done", "neutral"];
   if (r.state === "late") return ["Stopped: it took too long", "negative"];
   const old = r.old || Boolean(stamp && r.stamp !== stamp),
-    said =
-      r.state === "failed"
-        ? r.failed
+    others = (r.failures ?? []).some(f => f.kind && f.kind !== "tests") || (r.ran ?? []).some(s => s.last && !s.ok),
+    n = (r.failures?.length ?? 0) + (r.more ?? 0);
+  const said =
+    r.state === "failed"
+      ? others
+        ? n
+          ? `${many(n, "thing")} to fix`
+          : "Something didn't get through"
+        : r.failed
           ? `${many(r.failed, "test")} failed`
           : "The tests failed"
+      : (r.ran ?? []).some(s => s.kind && s.kind !== "tests")
+        ? "Everything passed"
         : r.passed
           ? `${many(r.passed, "test")} passed`
           : "The tests passed";
   return old ? [`${said}, before your last changes`, "neutral"] : [said, r.state === "failed" ? "negative" : "positive"];
 }
 
-/** What to ask the AI tool after a failed run. What the tests printed is quoted, cut to its start. */
-function failedTests(r) {
-  const quote = (text, lines) =>
-    text
-      .split("\n")
-      .slice(0, lines)
-      .map(l => `> ${l.slice(0, 300)}`)
-      .join("\n");
-  const list = r.failures
-    .slice(0, 10)
-    .map(f => [`- ${f.name}${f.file ? ` (${f.file}${f.line ? `:${f.line}` : ""})` : ""}`, f.message && quote(f.message, 8)].filter(Boolean).join("\n"));
-  const rest = r.failures.length - list.length,
-    last = r.ran.filter(s => s.last).map(s => quote(s.last, 30));
-  return [
-    "These tests fail on this branch:",
-    ...list,
-    rest > 0 && `And ${rest} more.`,
-    ...last,
-    `This is what ran:\n${r.ran
-      .filter(s => !s.ok)
-      .map(s => `- ${s.command}${s.folder ? ` (in ${s.folder})` : ""}`)
-      .join("\n")}`,
-    "Find out why, and fix the cause here. If a test is wrong rather than the code, say so and why before you change it. Then run these tests again.",
-    HOLD,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-}
-
-export { failedTests, openIn, placeOf, promptFor, testState, todoColor };
+export { HOLD, openIn, placeOf, promptFor, testState, todoColor };

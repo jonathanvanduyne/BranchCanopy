@@ -134,7 +134,7 @@ test("while the AI tool starts, its own tab says so, and takes no room from the 
   Object.assign(chat, { closing: new Set(), since: new Map(), known: new Set(["s1"]), width: 370 });
   assert.match(texts(chat), /Starting Claude….*Terminal/s, "and not the one you went on to");
   assert.doesNotMatch(texts(chat), /Skills/, "words give way to the tab where there is little room");
-  chat.width = 700;
+  chat.width = 740;
   assert.match(texts(chat), /Starting Claude….*Skills/s);
   state.spaces = [];
   state.panes = [];

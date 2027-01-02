@@ -9,7 +9,7 @@
 
 canopy.json has under "tests", per repository, a list of suites (see suites.py). A command only comes from there, and only runs when you ask for it.
 
-What a run came to: {state, at, seconds, stamp, print, all, old, passed, failed, failures, fixed, elsewhere, alone, ran}. `failures`: [{kind, name, message, rule, file, line}], `fixed`:
+What a run came to: {state, at, seconds, stamp, print, all, old, passed, failed, failures, fixed, elsewhere, alone, untested, ran}. `failures`: [{kind, name, message, rule, file, line}], `fixed`:
 those of the run before that are gone, as long as not everything passed in between. `elsewhere`: problems in files that the branch didn't change, which it may not have caused.
 While it runs there are also `running`, `now` ({kind, at, about}: what runs since when, and how many seconds it took last time) and `before` (what was broken until then; `was`: "fixed" for what was fixed already).
 `more`: how many problems there are beyond those in `failures`.
@@ -83,6 +83,15 @@ def changed(path, base):
     """[(file, is it still there)]: everything that differs from the base, committed or not."""
     out = git(path, "diff", "--name-only", "--no-renames", "-z", base).split("\0") + git(path, "ls-files", "--others", "--exclude-standard", "-z").split("\0")
     return [(f, os.path.isfile(os.path.join(path, f))) for f in sorted({f for f in out if f})]
+
+
+# New files that nobody writes a test for.
+DULL = re.compile(r"(?:^|/)(?:index|__init__|main|types?)\.\w+$|\.d\.\w+$|\.config\.\w+$|(?:^|/)(?:migrations|scripts?|bin)/")
+
+
+def added(path, base):
+    """The files that weren't there before the branch."""
+    return set(git(path, "diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", base).split("\0") + git(path, "ls-files", "--others", "--exclude-standard", "-z").split("\0"))
 
 
 def fingerprint(path, base, files):
@@ -194,12 +203,12 @@ def run(cfg, state_dir, path, all_=None):
         os.remove(stop)
     began, base = time.time(), base_of(path)
     before = changed(path, base)
-    out = {"path": path, "at": int(began * 1000), "all": bool(all_), "stamp": stamp_of(path), "print": fingerprint(path, base, before), "failures": [], "passed": None, "failed": None, "alone": [], "ran": [], "elsewhere": 0, "state": "none"}
+    out = {"path": path, "at": int(began * 1000), "all": bool(all_), "stamp": stamp_of(path), "print": fingerprint(path, base, before), "failures": [], "passed": None, "failed": None, "alone": [], "ran": [], "elsewhere": 0, "untested": [], "state": "none"}
     last, part = load(result, None) or {}, so_far(state_dir, path)
     took = {(r["folder"], r["kind"]): r["seconds"] for r in last.get("ran") or [] if r.get("seconds") and r.get("kind")}
     # As long as not everything passed, what got fixed on the way stays in sight.
     was = [{"kind": "tests", **f} for f in (last.get("failures") or []) + ([{**f, "was": "fixed"} for f in last.get("fixed") or []] if last.get("state") == "failed" else [])]
-    mine = {f for f, _ in before}
+    mine, new = {f for f, _ in before}, added(path, base)
     everything = [f for f in git(path, "ls-files", "-co", "--exclude-standard", "-z").split("\0") if f]
     env = {**os.environ, "CI": "true", "NO_COLOR": "1", "FORCE_COLOR": "0", **values(path, repo["path"], ports(state_dir, [w["path"] for w in repo["worktrees"]])[path])}
     codes = []
@@ -225,8 +234,10 @@ def run(cfg, state_dir, path, all_=None):
             codes.append(code)
             got = read(text, endings(suite["command"]), kind)
             # Only what is named after the files leaves some without a test: the others find out for themselves, or run everything.
-            if kind == "tests" and re.search(r"\$\{?(?:FILES|MODULES|CHANGED)", suite["command"]) and what["changed"]:
+            if re.search(r"\$\{?(?:FILES|MODULES)", suite["command"]) and what["files"]:
                 out["alone"] += [os.path.join(suite["folder"], f) for f in what["alone"]]
+            if kind == "tests":
+                out["untested"] += [f for f in (system.tidy(os.path.join(suite["folder"], f)) for f in what["alone"]) if f in new and not DULL.search(f)]
             found = [{"kind": kind, "name": f["name"], "message": f["message"], "rule": f.get("rule"), **place(path, suite["folder"], f["at"])} for f in got["failures"]]
             for key in ("passed", "failed"):
                 if kind == "tests" and got[key] is not None:
@@ -248,6 +259,7 @@ def run(cfg, state_dir, path, all_=None):
     out["seconds"] = round(time.time() - began, 1)
     still, done = {same(f) for f in out["failures"]}, {r["kind"] for r in out["ran"]} if out["state"] in ("passed", "failed") else set()
     out["fixed"] = [f for f in was if f["kind"] in done and same(f) not in still][:50]
+    out["untested"] = list(dict.fromkeys(out["untested"]))[:20]
     out["more"] = max(0, len(out["failures"]) - 50)
     out["alone"], out["failures"] = list(dict.fromkeys(out["alone"]))[:20], out["failures"][:50]
     out["old"] = False

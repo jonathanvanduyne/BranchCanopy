@@ -7,10 +7,12 @@ import { Maps } from "./maps.js";
 import { Plans } from "./plans.js";
 import { Versions } from "./updates.js";
 import { Bell } from "./bell.js";
+import { shownInChecks } from "./checking.js";
 import {
   CONFIG,
   HERE,
   assignColors,
+  current,
   keepFonts,
   keepOwners,
   keepTheme,
@@ -31,8 +33,9 @@ import { mergeLook } from "./look.js";
 import { Requests } from "./past.js";
 import { forgetStops, readStacks, stopAndTell, stopOf } from "./stack.js";
 import { ticketMinutes } from "./start.js";
-import { testTool } from "./tests.js";
+import { ask, askAfter, testTool } from "./tests.js";
 import { testState } from "./todo.js";
+import { chatsOf } from "./work.js";
 
 export class Background {
   constructor() {
@@ -65,6 +68,7 @@ export class Background {
     every(200, cx => this.stop(cx));
     every(300, cx => this.again(cx));
     every(500, cx => this.tests(cx));
+    every(1000, () => this.recheck());
     every(1000, cx => this.stacks(cx));
     every(1000, cx => this.asks.look(cx));
     every(1000, cx => this.plans.look(cx));
@@ -261,13 +265,13 @@ export class Background {
       this.testAsked = asked.at;
       if (!this.testing.has(asked.path)) {
         this.testing.add(asked.path);
-        put(asked.path, { ...(testsOf(asked) ?? {}), path: asked.path, running: true, error: null });
+        put(asked.path, { ...(testsOf(asked) ?? {}), path: asked.path, running: true, auto: asked.auto, error: null });
         cx.spawn(async cx => {
           const branch = worktrees().find(w => w.path === asked.path)?.branch ?? asked.path;
           try {
             const r = await testTool("run", asked.path, ...(asked.all ? ["all"] : []));
             put(asked.path, r);
-            if (r.state === "failed" || r.state === "passed")
+            if ((r.state === "failed" || r.state === "passed") && !shownInChecks(asked))
               notify({ title: testState(r)[0], body: branch, level: r.state === "failed" ? "warning" : "success", timeout: 9000 });
           } catch (e) {
             await this.testsAre(asked.path);
@@ -282,6 +286,16 @@ export class Background {
           }
         });
       }
+    }
+    if (this.testing.size && Date.now() - (this.testSaid ?? 0) > 1200) {
+      // how far the one is that you look at
+      this.testSaid = Date.now();
+      const w = [...this.testing].find(path => path === current()?.path);
+      if (w)
+        testTool("state", w).then(
+          now => this.testing.has(w) && now[w]?.running && put(w, { ...now[w], auto: testsOf({ path: w })?.auto }),
+          () => {},
+        );
     }
     if (Date.now() - (this.testLook ?? 0) > 5000) {
       // a run that began before this window was reloaded
@@ -302,6 +316,28 @@ export class Background {
       await this.testsAre(due.path);
       cx.notify();
     });
+  }
+
+  /** Checks what the AI tool changed, once it has finished what it was asked to fix. */
+  recheck() {
+    const due = kept.recheck.get(),
+      w = worktrees().find(w => w.path === due?.path);
+    if (!due) return;
+    if (this.recheckOf !== due.at) {
+      this.recheckOf = due.at;
+      this.worked = this.rests = null;
+    }
+    const busy = w && chatsOf(w).some(a => a.status === "working" || a.status === "blocked");
+    if (!w || Date.now() - due.at > 3 * 3600 * 1000) return askAfter(null);
+    if (busy) {
+      this.worked = true;
+      this.rests = null;
+    } else if (this.worked) {
+      this.rests ??= Date.now();
+      if (Date.now() - this.rests < 3000) return; // between two steps it may look finished
+      askAfter(null);
+      ask(w, false, true);
+    } else if (Date.now() - due.at > 60000) askAfter(null); // it never began
   }
 
   /** Stops the app that somebody asked to stop. What goes wrong shows in its dialog, and is told where that may be closed. */

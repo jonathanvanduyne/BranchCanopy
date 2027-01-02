@@ -240,6 +240,10 @@ class Runs(unittest.TestCase):
         self.assertEqual((got["state"], [f["name"] for f in got["fixed"]], got["elsewhere"]), ("passed", ["Another", "test_add", "Wrong type"], 1), "what others left doesn't count")
         self.assertEqual(self.checks(types="")["fixed"], [], "the next time there is nothing to tell")
 
+    def test_new_files_without_a_test(self):
+        files(self.repo, {"fresh.py": "", "sub/__init__.py": "", "calc.py": "def add(a, b):\n    return b + a\n"})
+        self.assertEqual(self.checks(types="")["untested"], ["fresh.py"], "not one that was there before, nor one that is only there to be there")
+
     def test_how_far_it_is(self):
         Path(self.repo, "calc.py").write_text("def add(a, b):\n    return a - b\n", encoding="utf-8")
         self.checks(types="calc.py:2: error: Wrong type\n")

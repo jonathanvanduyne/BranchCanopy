@@ -123,6 +123,14 @@ export async function stopAndTell(w, pause) {
   }
 }
 
+/** Starts a worktree's app in a tab of its own. `focus`: whether to show that. */
+export async function startStack(w, cx, focus) {
+  const look = async () => (await readStacks()).stacks[w.path];
+  if ((await look())?.alive) throw new Error("It is already starting.");
+  await serve(w, stackTab(w), cx, focus);
+  await look();
+}
+
 export class Stack {
   init(_props, cx) {
     holdKeys(this, cx);
@@ -197,13 +205,7 @@ export class Stack {
     this.error = null;
     cx.spawn(async cx => {
       try {
-        const look = async () => (await readStacks()).stacks[w.path];
-        if ((await look())?.alive) {
-          this.error = "It is already starting.";
-          return;
-        }
-        await serve(w, stackTab(w), cx, true);
-        await look();
+        await startStack(w, cx, true);
         this.close();
       } catch (e) {
         this.error = String(e.message ?? e);

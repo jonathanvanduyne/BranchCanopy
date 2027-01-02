@@ -32,6 +32,8 @@ import {
 } from "./data.js";
 import { boardOf } from "./arrange.js";
 import { showBoard } from "./board.js";
+import { brokenIn, checksOpen, showChecks } from "./checking.js";
+import { badge } from "./chip.js";
 import { anyFolded, focus } from "./focus.js";
 import { grip } from "./grip.js";
 import { planOf } from "./plans.js";
@@ -41,6 +43,7 @@ import { homeSpace } from "./home.js";
 import { HEIGHT, ROUND, TEXT, circle } from "./sizes.js";
 import { CORNER, Drag, corner, cornerNow } from "./seam.js";
 import { theme } from "./theme.js";
+import { many } from "./words.js";
 
 const WORDS = { working: "Working", blocked: "Needs you", done: "Done" };
 
@@ -53,7 +56,7 @@ function startAgent(space) {
 }
 
 /** What the buttons at the right take with their words, and the space around them. */
-const ROOM = 379,
+const ROOM = 413,
   PLAN = 60; // and its word on the button for the plan, the first one to go
 
 export class Chat {
@@ -345,6 +348,30 @@ export class Chat {
                 ),
               ),
             )
+            .when(Boolean(w), el => {
+              const open = checksOpen(),
+                n = brokenIn(w);
+              return el.child(
+                div()
+                  .relative()
+                  .flex_none()
+                  .child(
+                    iconButton(
+                      "chat-checks",
+                      "mods/canopy/flask.svg",
+                      n ? `Checks: ${many(n, "thing")} to fix` : "Checks: does it work?",
+                      t,
+                      () => showChecks(),
+                      {
+                        size: HEIGHT.compact,
+                        color: open ? t.accent : t.muted,
+                        over: t.hover,
+                      },
+                    ).when(open, el => el.bg(t.selected)),
+                  )
+                  .children(n && !open ? [badge(n, t.negative, t.chrome, t)] : []),
+              );
+            })
             .child(button("chat-new-agent", agentName(), agentOf().icon, agentOf().color, `New ${agentName()} chat in this worktree`, () => startAgent(space)))
             .child(
               button("chat-new-terminal", "Terminal", "icons/shell.svg", INK.shell, "New plain terminal in this worktree", () => {

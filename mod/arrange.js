@@ -11,7 +11,10 @@ export const ISLANDS = {
   summary: { node: "updates-island", wide: 320, high: 120 },
   chat: { node: "chat-column", wide: 320, high: 160 },
   plan: { node: "board", wide: 300, high: 160 },
+  checks: { node: "checks", wide: 320, high: 200 },
 };
+/** Those that have a button over the chat. While they are put away they need no bar at the edge, but they are on it when there is one. */
+export const EXTRA = ["plan", "checks"];
 const CATCH = 8, // so close to one of its marks, a line stays on it
   MOVES = 3; // fewer pixels are a click
 export const GAP = 10, // between two islands, and around all of them
@@ -252,13 +255,19 @@ export function spotOf(arr, id, wide, high) {
   return at ? { col: at.col, row: at.row, alone: at.c.places.length === 1, w: Math.round(r?.w ?? 0), h: Math.round(r?.h ?? 0) } : null;
 }
 /** Where each goes that never was anywhere. */
-const FIRST = { files: { col: 9, alone: true, w: 700 }, chat: { col: 0, alone: true }, summary: { col: 0, row: 0 }, plan: { col: 9, alone: true, w: 390 } };
+const FIRST = {
+  files: { col: 9, alone: true, w: 700 },
+  chat: { col: 0, alone: true },
+  summary: { col: 0, row: 0 },
+  plan: { col: 9, alone: true, w: 390 },
+  checks: { under: "files", row: 9, h: 370 },
+};
 /** Back from being put away, to the `spot` where it was if there is room, or else to the first place that has some. */
 export function added(arr, id, wide, high, spot = null) {
   if (whereIs(arr, id)) return arr;
   const at = spot ?? FIRST[id],
     n = arr.columns.length,
-    near = Math.min(at.col, n);
+    near = at.under ? (whereIs(arr, at.under)?.col ?? n) : Math.min(at.col, n);
   const tries = [
     ...(at.alone ? [{ kind: "column", col: near }] : []),
     ...(near < n ? [{ kind: "row", col: near, row: Math.min(at.row ?? 9, arr.columns[near].places.length) }] : []),
@@ -394,17 +403,17 @@ export function cornerOf(arr) {
 
 // --- the bar at the edge ---------------------------------------------------------------------
 
-/** The side of the window that the bar is on with this arrangement, or null without one. It has a place for what is hidden and for what you put away, except the
- * plan, which has a button over the chat instead. It is where the chat isn't. */
+/** The side of the window that the bar is on with this arrangement, or null without one. It has a place for what is hidden and for what you put away, except those
+ * that have a button over the chat instead. It is where the chat isn't. */
 export function barOf(arr) {
-  if (!arr.away.some(id => id !== "plan") && !placesOf(arr).some(({ p }) => p.hidden)) return null;
+  if (!arr.away.some(id => !EXTRA.includes(id)) && !placesOf(arr).some(({ p }) => p.hidden)) return null;
   const at = whereIs(arr, "chat");
   return at && at.col > 0 && at.col === arr.columns.length - 1 ? "left" : "right";
 }
-/** Which islands you can't see now: { files, summary, chat, plan }. */
+/** Which islands you can't see now: { files, summary, chat, … }. */
 export function foldsOf(tree) {
   const arr = arrangementOf(tree);
-  return Object.fromEntries(Object.keys(ISLANDS).map(id => [id, arr ? !visible(arr, id) : id === "plan"]));
+  return Object.fromEntries(Object.keys(ISLANDS).map(id => [id, arr ? !visible(arr, id) : EXTRA.includes(id)]));
 }
 /** Is the plan board there? */
 export const boardOf = tree => !foldsOf(tree).plan;
