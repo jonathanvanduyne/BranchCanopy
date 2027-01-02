@@ -193,14 +193,16 @@ export class Tabs {
               .child(ABOUT[id].name)
               // Only what shows can be put away. Its button has the room that the number had, so nothing moves under the mouse, and the second of two clicks isn't for it.
               .child(
-                on
-                  ? iconButton(`tab-away-${id}`, "minus", `Put ${ABOUT[id].name} away`, t, () => Date.now() - (this.came ?? 0) > SOON / 2 && putAway([id]), {
-                      size: SPACE.page,
-                      over: t.hover,
-                    })
-                  : n
-                    ? number(n, color, t.chrome)
-                    : div().w(SPACE.page),
+                h_flex()
+                  .min_w(HEIGHT.small)
+                  .justify_center()
+                  .children(
+                    on
+                      ? [iconButton(`tab-away-${id}`, "minus", `Put ${ABOUT[id].name} away`, t, () => Date.now() - (this.came ?? 0) > SOON / 2 && putAway([id]), { size: SPACE.page, over: t.hover })] // prettier-ignore
+                      : n
+                        ? [number(n, color, t.chrome)]
+                        : [],
+                  ),
               )
           );
         }),
