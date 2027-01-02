@@ -171,6 +171,7 @@ export class Checks {
         }
         if (list.length > fresh.now.length) await saveChecks(w, list);
         await readSettings();
+        this.found.set(w.path, { ...fresh, key: this.keyOf(w), now: list }); // known already: what you see stays while it starts
         ask(w, all);
       } catch (e) {
         this.fail(w, e);

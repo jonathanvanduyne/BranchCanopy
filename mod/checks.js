@@ -172,7 +172,7 @@ export function headOf({ rows, r = null, pr = null, commands = null, fixing = nu
         commands ? (theirs ?? "Nothing was checked here yet") : `${host} found ${n === 1 ? "it" : "them"}`,
         "negative",
         "x",
-        commands ? "check" : "fix",
+        commands === null ? null : commands ? "check" : "fix", // a button that turns into another one under your hand is worse than none
       );
     if (commands === null) return say("Looking at this project", "How it is checked", "accent", "spinner");
     return commands

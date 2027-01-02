@@ -85,6 +85,11 @@ test("the title is the answer", () => {
     return [h.title, h.about, h.act];
   };
   assert.deepEqual(say(null, { commands: null })[0], "Looking at this project");
+  assert.deepEqual(
+    [null, 0, 2].map(commands => say(null, { commands, pr })[2]),
+    [null, "fix", "check"],
+    "no button before it is known which",
+  );
   assert.equal(say(null, { commands: 2, owner: "pia" })[1], "This runs pia's code on your computer");
   assert.deepEqual(say(null), ["Not checked yet", "Nothing runs before you say so", "check"]);
   assert.deepEqual(say(null, { commands: 0 })[2], "set-up");
@@ -277,6 +282,7 @@ test("before anything ran it shows what would run, and nothing does until you sa
   const set = o.called.find(c => c[0] === "testing.py set");
   assert.deepEqual(JSON.parse(set.at(-1)), SUITES.map(({ folder, command }) => ({ folder, command }))); // prettier-ignore
   assert.deepEqual([kept.testAsk.get().path, kept.testAsk.get().auto], ["/w/a", false]);
+  assert.deepEqual(o.view.found.get("/w/a").now, SUITES, "it doesn't forget them and look again");
 });
 test("a project that says nothing about its checks can be given a command", async () => {
   const o = await island({ options: [] });
