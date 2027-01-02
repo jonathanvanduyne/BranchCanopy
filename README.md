@@ -36,7 +36,7 @@ It runs on macOS, Linux and Windows. You need the Herdr app (start it once), git
 
 This also opens it, if Herdr is running. With `--no-switch` your window stays as it is, and you choose the layout `BranchCanopy` in Herdr when you want it.
 
-**To update:** open the settings, `About`, and press `Update`. It takes a few seconds, and your chats and terminals go on. A dot on the gear says when there is something new. The same page goes back to the version before, and has a pull request's branch run in your window before you merge it. See [updating](#updating).
+**To update:** open the settings, `Releases`, and press `Update`. It takes a few seconds, and your chats and terminals go on. A dot on the gear says when there is something new. The same page has a timeline: go back to an earlier version there, or have a pull request run in your window before you merge it. See [updating](#updating).
 
 The first time, or when you have removed or moved the Python it was installed with, update by hand: `git pull`, then install again the same way. Your settings are kept, and files that are no longer needed are deleted. If you changed one of BranchCanopy's own files, the installer keeps a copy of yours and tells you where.
 
@@ -340,13 +340,15 @@ The commands are `canopy.new`, `next` (the next worktree that needs you), `revie
 
 ## Updating
 
-`About`, in the settings, says which version you have and what is new, in the words of [CHANGELOG.md](CHANGELOG.md).
+`Releases`, in the settings, shows everything that was new, in the words of [CHANGELOG.md](CHANGELOG.md). The logo on the line is your window. A click on a stop shows all of it.
 
-- **Update** installs what `main` has now. If that doesn't work, your version stays. After it, `What's new` shows once
-- **Go back** installs the version you had before. It was kept on your computer, also with changes that you made to it yourself
-- **Try out a branch** installs that branch, so that you can look at a pull request in your own window. The dot on the gear is yellow until you are back on `main`. Its code then runs on your computer. Only branches of this repository are listed, never a fork's
+- **Update** installs what `main` has now, and your window moves up the line. If that doesn't work, your version stays
+- **Try it** puts a pull request in your window before it is merged. Those are at the top, where the line is dashed: the branches that say something new in `CHANGELOG.md`. The dot on the gear is yellow until you are back on `main`. Only branches of this repository are there, never a fork's
+- **Go back here** shows once you click an earlier version, and installs it, from the first one on that can update itself
 
-BranchCanopy asks GitHub once a day whether there is something new. It never installs anything by itself, and you can turn the asking off on the same page. For all this it keeps a clone of this repository and a copy of your last two versions in `canopy-data/update`, in Herdr's folder. A version that Herdr finds a mistake in isn't installed.
+The last two ask before they change anything, because the code then runs on your computer.
+
+BranchCanopy asks GitHub once a day whether there is something new. It never installs anything by itself. With `look_for_updates` off in `canopy.json` it asks only when you open the page or press `Check for new releases`. For all this it keeps a clone of this repository and a copy of your last two versions in `canopy-data/update`, in Herdr's folder, also with changes that you made yourself. To get the one before without the timeline, run `install.py` in `before` there. A version that Herdr finds a mistake in isn't installed.
 
 ## The plan board
 

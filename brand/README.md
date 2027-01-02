@@ -41,7 +41,7 @@ An awning over a terminal's prompt. Every stripe is a worktree, and all of them 
 - **Colors:** the stripes are `#44E1F9` `#BDDA49` `#EC8EF4` `#F0772D` on dark, and `#22B8D1` `#8DB520` `#C95BD3` `#F0772D` on light. The rest is `#F4F6FA` on dark and `#15171C` on light.
 - **Leave it as it is:** no other colors or order of stripes, no shadow, no turning or stretching, no outline, and not on a busy picture.
 
-In the window the full logo stands in the top left corner, drawn by `mod/logo.js`, and only the awning when the window is narrower than 900 px. It keeps these colors in every theme and palette, and can be turned off in the settings, under Look. The picture in Herdr's list of layouts is [`layout.svg`](../layout.svg).
+In the window the full logo stands in the top left corner, drawn by `mod/logo.js`, and only the awning when the window is narrower than 900 px. It keeps these colors in every theme and palette, and can be turned off in the settings, under Look. The timeline in the settings borrows its four colors: an awning along the top, and one color for every stop. The picture in Herdr's list of layouts is [`layout.svg`](../layout.svg).
 
 ## The voice
 

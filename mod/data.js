@@ -8,14 +8,14 @@ import { kept, once } from "./kept.js";
 import { trouble, withError } from "./mistakes.js";
 import { ordered } from "./order.js";
 import { themeWith, worktreeColors } from "./palette.js";
-import { ago, checksOf, forGitSh, holding, prPage, programName, reviewOf, scriptWith, stateOf, ticketName } from "./pulls.js";
+import { ago, checksOf, forGitSh, holding, prPage, programName, reviewOf, scriptWith, since, stateOf, ticketName } from "./pulls.js";
 import { PYTHON, SH } from "./runtime.js";
 import { trackerOf } from "./start.js";
 import { decide, isAside, pruned, signs } from "./stuck.js";
 import { HEIGHT } from "./sizes.js";
 import { openIn } from "./todo.js";
 
-export { ago, checksOf, holding, prPage, programName, reviewOf, stateOf, ticketName };
+export { ago, checksOf, holding, prPage, programName, reviewOf, since, stateOf, ticketName };
 
 export const HERE = () => `${appHome()}/mods/canopy`;
 export const DATA = () => `${appHome()}/canopy-data`;

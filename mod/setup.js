@@ -25,7 +25,7 @@ import {
   tool,
   tracker,
 } from "./data.js";
-import { aboutTab, askNow } from "./about.js";
+import { aboutFoot, aboutTab, askNow } from "./about.js";
 import { backdrop, sheet } from "./dialog.js";
 import { holdKeys } from "./keys.js";
 import { field } from "./field.js";
@@ -36,14 +36,14 @@ import { wrong } from "./notice.js";
 import { ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { chosen as trackerChosen, claudeReads, progress, ticketMinutes, trackersFor } from "./start.js";
 import { theme } from "./theme.js";
-import { toldOf, versionNow } from "./updates.js";
+import { nobodyWaits, toldOf, versionNow } from "./updates.js";
 import { tick } from "./toggle.js";
 
 const TABS = [
   ["connect", "Connections"],
   ["look", "Look"],
   ["notices", "Notifications"],
-  ["about", "About"],
+  ["about", "Releases"],
 ];
 const LOOK = 620; // as high as the dialog can get
 const TRACKERS = { jira: "Jira", github: "GitHub Issues", azure: "Azure DevOps", none: "None" };
@@ -133,6 +133,7 @@ export class Setup {
       return;
     }
     lookAgain();
+    nobodyWaits();
     closeOverlay(props().overlay);
   }
 
@@ -1078,7 +1079,7 @@ export class Setup {
         ),
       );
   }
-  render() {
+  render(cx) {
     const t = theme(),
       s = this.state;
     this.done = s ? progress(s, kept.config.get()) : {};
@@ -1098,14 +1099,14 @@ export class Setup {
           bar: true,
           rows: v_flex()
             .gap(20)
-            .when(this.tab === "look", el => el.min_h(LOOK)) // or the pages' names would move from under the pointer
+            .when(this.tab === "look" || this.tab === "about", el => el.min_h(LOOK)) // or the pages' names would move from under the pointer
             .children(
               this.tab === "look"
                 ? lookTab(this, t)
                 : this.tab === "notices"
                   ? noticesTab(this, t)
                   : this.tab === "about"
-                    ? aboutTab(this, t)
+                    ? aboutTab(this, t, cx)
                     : [this.repos(s, t), this.agent(s, t), this.hosts(s, t), this.tickets(s, t)],
             ),
           foot: h_flex()
@@ -1122,7 +1123,7 @@ export class Setup {
                     (this.tab === "connect"
                       ? "Sign-ins happen in a terminal window. BranchCanopy never sees your passwords."
                       : this.tab === "about"
-                        ? "Updates come from BranchCanopy's own repository on GitHub, and only when you click."
+                        ? aboutFoot(this, t)
                         : "Changes show and save right away."),
                 ),
             )

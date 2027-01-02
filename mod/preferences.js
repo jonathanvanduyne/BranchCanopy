@@ -80,7 +80,7 @@ function group(title, note, t, ...all) {
 
 /** One setting: what it does on the left, what changes it on the right. `more`: other words to find it by. */
 const row = (words, note, t, control, more = "") => known(line(words, note, t, control), words, note, more);
-export const line = (words, note, t, control) =>
+const line = (words, note, t, control) =>
   h_flex()
     .min_h(32)
     .gap(14)
@@ -104,9 +104,6 @@ function setting(dialog, key, words, note, t) {
     note,
   );
 }
-
-/** The same for another page. */
-export const toggled = (...what) => setting(...what).el;
 
 /** The palettes you brought in. The one in use is always among them, also when it came with canopy.json. */
 export function ownPalettes() {

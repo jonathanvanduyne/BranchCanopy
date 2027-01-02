@@ -27,7 +27,7 @@ Do you use Claude Code? In this repository it opens a pull request only after th
 
 - Under today's date, at the top. Add the date if it isn't there
 - In one of three groups: `New`, `Better`, `Fixed`
-- Something large has a short name in bold, and then a sentence or two: `- **Focus.** The arrows give the chat the whole window.` Anything else is one sentence
+- Something large has a short name in bold, and then a sentence or two. It gets a stop of its own on the timeline in the settings, with the first sentence below its name, so say the most important thing there: `- **Focus.** The arrows give the chat the whole window.` Anything else is one sentence
 - No line for what nobody can see, like a test or tidier code
 
 ## What the tests insist on

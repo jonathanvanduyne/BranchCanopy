@@ -7,7 +7,7 @@ import { chip } from "./chip.js";
 import { INK, RAINBOW, TINT } from "./colors.js";
 import {
   MARK,
-  ago,
+  since,
   closeFile,
   current,
   drafts,
@@ -52,11 +52,7 @@ const MAX_CHARS = 400000,
   MAX_COMMITS = 300;
 /** "3d ago", and the date of what is older than a month. */
 const when = at =>
-  Date.now() - at > 30 * 86400000
-    ? new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
-    : ago(at) === "now"
-      ? "just now"
-      : `${ago(at)} ago`;
+  Date.now() - at > 30 * 86400000 ? new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : since(at);
 
 /** Can you work, with what is set up and what you skipped? */
 const able = now => ready(now, kept.skipped.get() === true);

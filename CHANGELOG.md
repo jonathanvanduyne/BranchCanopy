@@ -1,11 +1,12 @@
 # What is new
 
-For whoever uses BranchCanopy: what you can do now, in a sentence or two. The newest is at the top. BranchCanopy shows this file in the settings under `About`. How to add to it is in [CONTRIBUTING.md](CONTRIBUTING.md).
+For whoever uses BranchCanopy: what you can do now, in a sentence or two. The newest is at the top. BranchCanopy shows this file in the settings under `Releases`. How to add to it is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## 1 January 2027
 
 ### New
 
+- **A timeline of everything new.** `Releases`, in the settings, shows where your window is, what came after it, and what isn't merged yet. Try one before it is in, or go back to an earlier one. It asks before it changes your window.
 - **Put the islands where you want them.** Drag one by the handle at its top: it hangs on your mouse, a dotted place shows where it will land, and the others flow around that. Drag the gap between two to resize them: the line stays where both are the same size. Put some away, let two share a place with `Shift`, and keep your layouts under a name. Every step can be undone. Click a handle twice to arrange all of them.
 - **Checks: does it work?** The flask above the chat opens one list of all that is broken: types, lint, tests, and GitHub's checks. Click one to go to its line, or hand them to Claude: when it is done, they are checked again and you see what got fixed. Your app is there too. While Checks is open, Summary and the notices leave all of this to it.
 
@@ -17,7 +18,7 @@ For whoever uses BranchCanopy: what you can do now, in a sentence or two. The ne
 
 ### New
 
-- **Update from the settings.** `About` says which version you have and what is new, updates with one click, and goes back if you don't like it.
+- **Update from the settings.** The page `Releases` says which version you have and what is new, updates with one click, and goes back if you don't like it.
 - **Try out a branch.** Look at a pull request in your own window before you merge it, and go back with one click.
 - **Focus.** The arrows at the end of the chat's tabs give the chat the whole window. The rest waits in a thin bar at the edge.
 - **See how a branch fits together.** Source Control shows the changed files as a tree of what uses what, or in the best order to read them. It says which changes reach beyond the branch, and the plan board has the same tree.

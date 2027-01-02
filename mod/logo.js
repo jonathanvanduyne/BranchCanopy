@@ -10,10 +10,12 @@ const ALL = 96,
   WORD = [112 / ALL, 368 / ALL]; // as parts of its height: from one stripe to the next, and where the name starts and how wide it is
 /** How much room it takes, `size` pixels high. */
 export const logoWidth = (size, words) => Math.ceil(words ? size * (WORD[0] + WORD[1]) : size);
+/** Its colors on a dark ground, or on a light one. */
+export const logoColors = () => LOGO[themeOf(kept.config.get()).light ? "light" : "dark"];
 /** The logo, `size` pixels high, with its name or without. An icon has one color, so it is put together from its frame, four times the same stripe, and the
  * name. */
 export function logo(size, t, words = false) {
-  const { stripes, ink } = LOGO[themeOf(kept.config.get()).light ? "light" : "dark"],
+  const { stripes, ink } = logoColors(),
     at = (left, el) => div().absolute().top(0).left(left).child(el);
   return div()
     .id("canopy-logo")
