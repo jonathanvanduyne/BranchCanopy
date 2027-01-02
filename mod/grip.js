@@ -5,7 +5,7 @@ import { h_flex } from "gpui-base";
 import { layout, props, run } from "herdr";
 import { ISLANDS, nameOf } from "./arrange.js";
 import { iconButton } from "./button.js";
-import { badge } from "./chip.js";
+import { number } from "./chip.js";
 import { icon, press } from "./data.js";
 import { waiting } from "./focus.js";
 import { ABOUT, arrangement, openArranger, putAway, startDrag, undo, undoable } from "./islands.js";
@@ -18,7 +18,7 @@ const FAR = 5, // so many pixels, and it isn't a click anymore
   TWICE = 700, // two drags right after each other are no double click
   SOON = 1000, // until then the cards are there, and hear it themselves
   DWELL = 120, // the mouse stays for a moment before the handle opens: what is below it can be reached past it
-  OPEN = 22;
+  OPEN = HEIGHT.compact; // as high as a row of tabs, so that no half of its words shows below it
 /** Makes `el` what an island is dragged by. `self` remembers where the button went down. `twice`: does a double click arrange all of them? */
 export function holds(self, id, el, twice = true) {
   const since = () => Date.now() - (self.dragged ?? 0),
@@ -95,7 +95,14 @@ export function grip(self, id, t) {
       .items_center()
       .justify_center()
       .rounded_b(ROUND.item)
-      .when(over, el => el.bg(t.raised).border_1().border_t(0).border_color(t.input))
+      .when(over, el =>
+        el
+          .bg(t.popover ?? t.raised)
+          .border_1()
+          .border_t(0)
+          .border_color(t.outline)
+          .shadow_lg(),
+      )
       .on_hover((now, cx) => {
         g.near = now;
         if (!now) g.over = false;
@@ -128,7 +135,8 @@ export function grip(self, id, t) {
             .h_full()
             .items_center()
             .justify_center()
-            .cursor_grab(),
+            .cursor_grab()
+            .tooltip(`Drag ${ABOUT[id].name} to another place\nClick twice to arrange all islands`),
         ).child(
           div()
             .w(over ? 28 : 36)
@@ -163,30 +171,36 @@ export class Tabs {
         p.islands.map(id => {
           const on = p.shown === id,
             { n = 0, color } = on ? {} : waiting(id, t);
-          return holds(
-            this,
-            id,
-            press(
-              h_flex()
-                .id(`tab-${id}`)
-                .relative()
-                .h_full()
-                .px(SPACE.roomy)
-                .gap(SPACE.close)
-                .items_center()
-                .rounded(ROUND.item)
-                .text_size(TEXT.body)
-                .text_color(on ? t.foreground : t.muted)
-                .bg(on ? t.selected : t.background)
-                .hover(s => s.bg(t.hover))
-                .tooltip(`${ABOUT[id].words}\nDrag it out to give it a place of its own`),
-              () => run("layout.select", { stack, child: ISLANDS[id].node }),
-            ),
-          )
-            .child(icon(ABOUT[id].mark, ICON.small, on ? t.accent : t.muted))
-            .child(ABOUT[id].name)
-            .child(iconButton(`tab-away-${id}`, "minus", `Put ${ABOUT[id].name} away`, t, () => putAway([id]), { size: HEIGHT.chip - 2, over: t.hover }))
-            .children(n ? [badge(n, color, t.chrome, t)] : []);
+          return (
+            holds(
+              this,
+              id,
+              press(
+                h_flex()
+                  .id(`tab-${id}`)
+                  .h_full()
+                  .px(SPACE.roomy)
+                  .gap(SPACE.close)
+                  .items_center()
+                  .rounded(ROUND.item)
+                  .text_size(TEXT.body)
+                  .text_color(on ? t.foreground : t.muted)
+                  .bg(on ? t.selected : t.background)
+                  .hover(s => s.bg(t.hover))
+                  .tooltip(`${ABOUT[id].words}\nDrag it out to give it a place of its own`),
+                () => run("layout.select", { stack, child: ISLANDS[id].node }),
+              ),
+            )
+              .child(icon(ABOUT[id].mark, ICON.small, on ? t.accent : t.muted))
+              .child(ABOUT[id].name)
+              .children(n ? [number(n, color, t.chrome)] : [])
+              // Only what shows can be put away, as with an island that has its place for itself.
+              .children(
+                on
+                  ? [iconButton(`tab-away-${id}`, "minus", `Put ${ABOUT[id].name} away`, t, () => putAway([id]), { size: HEIGHT.chip - 2, over: t.hover })]
+                  : [],
+              )
+          );
         }),
       );
   }

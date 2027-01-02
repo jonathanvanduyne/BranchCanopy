@@ -458,7 +458,9 @@ export class Arranger {
                 .top(SPACE.normal)
                 .right(SPACE.normal)
                 .rounded(ROUND.item)
-                .bg(t.background)
+                .border_1()
+                .border_color(t.outline)
+                .bg(t.popover ?? t.raised)
                 .child(
                   iconButton(`card-away-${id}`, "minus", `Put ${ABOUT[id].name} away`, t, () => this.change(withoutIsland(this.now, id)), {
                     size: HEIGHT.small,
@@ -472,15 +474,18 @@ export class Arranger {
   }
   /** What an island is called, in the middle of its card. */
   label(id, on, t) {
-    return v_flex()
+    return h_flex()
       .relative()
       .px(SPACE.page)
-      .py(SPACE.roomy)
-      .gap(SPACE.tight)
+      .py(SPACE.normal)
+      .gap(SPACE.roomy)
       .items_center()
       .rounded(ROUND.dialog)
-      .bg(t.background)
-      .child(icon(ABOUT[id].mark, 24, on ? t.accent : t.muted))
+      .border_1()
+      .border_color(on ? t.accent : t.outline)
+      .bg(t.popover ?? t.raised)
+      .shadow_lg()
+      .child(icon(ABOUT[id].mark, ICON.large, on ? t.accent : t.muted))
       .child(div().text_size(TEXT.heading).font_semibold().text_color(t.foreground).child(ABOUT[id].name));
   }
   cards(f, t) {
@@ -883,7 +888,7 @@ export class Arranger {
             el
               .bg(t.popover ?? t.raised)
               .border_1()
-              .border_color(t.input)
+              .border_color(t.outline)
               .shadow_lg(),
           )
           .text_color(this.off ? legible(t.warning, t, null, { ground: t.chrome }) : legible(t.muted, t, null, { ground: t.chrome }))

@@ -12,6 +12,7 @@ import { takesBack, writes } from "./keys.js";
 import { ancestors, find } from "./parse.js";
 import { parts } from "./pulls.js";
 import { Search } from "./search.js";
+import { number } from "./chip.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
 import { pathRow, rowHigh } from "./source-view.js";
 import { Source } from "./source.js";
@@ -482,25 +483,10 @@ export class Explorer {
                   if (id === "search") this.search.input.focus();
                 },
               )
-                .tooltip(label)
                 .child(icon(name, 14, tab === id ? t.accent : t.dim))
                 .when(tab === id || (this.width ?? 300) >= 290, el => el.child(label))
-                .when(id === "changes" && count > 0, el =>
-                  el.child(
-                    h_flex()
-                      .h(15)
-                      .min_w(15)
-                      .px(4)
-                      .items_center()
-                      .justify_center()
-                      .rounded(circle(15))
-                      .bg(t.solid)
-                      .text_size(TEXT.mini)
-                      .font_semibold()
-                      .text_color(t.solid_foreground)
-                      .child(count > 99 ? "99+" : String(count)),
-                  ),
-                ),
+                .when(tab !== id && (this.width ?? 300) < 290, el => el.tooltip(label))
+                .when(id === "changes" && count > 0, el => el.child(number(count, t.solid, t.solid_foreground))),
             ),
           ),
       )
