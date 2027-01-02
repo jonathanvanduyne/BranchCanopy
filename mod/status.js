@@ -54,7 +54,7 @@ import { legible } from "./palette.js";
 import { bareTitle } from "./pulls.js";
 import { ROUND, TEXT, circle } from "./sizes.js";
 import { theme } from "./theme.js";
-import { promptFor, todoColor } from "./todo.js";
+import { promptFor, quote, todoColor } from "./todo.js";
 import { many } from "./words.js";
 import { askAgent, fixConflicts, openPr } from "./work.js";
 
@@ -178,19 +178,7 @@ export class Status {
           sent = true;
         } else {
           const log = n.check && this.logs.get(`${w.path} ${n.url}`)?.text;
-          sent = await askAgent(
-            w,
-            [
-              promptFor(n, pr),
-              log &&
-                `The end of its log, as the check printed it:\n${log
-                  .split("\n")
-                  .map(l => `> ${l}`)
-                  .join("\n")}`,
-            ]
-              .filter(Boolean)
-              .join("\n\n"),
-          );
+          sent = await askAgent(w, [promptFor(n, pr), log && `The end of its log, as the check printed it:\n${quote(log)}`].filter(Boolean).join("\n\n"));
         }
       } catch (e) {
         report("Couldn't merge", e, w);

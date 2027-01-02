@@ -20,15 +20,14 @@ import {
   openStack,
   openTests,
   openUrl,
-  ownerOf,
   press,
   prs,
   readSettings,
   spaceOf,
   stackOf,
   tool,
-  unsure,
   waitsForYou,
+  whoseIs,
   worktrees,
   zoomed,
 } from "./data.js";
@@ -40,7 +39,7 @@ import { legible } from "./palette.js";
 import { tile } from "./row.js";
 import { HEIGHT, ICON, ROUND, SPACE, TEXT, circle } from "./sizes.js";
 import { askStop, stackState, stackTab, startStack, stopOf } from "./stack.js";
-import { againAll, ask, askAfter, suggest, testTool } from "./tests.js";
+import { againAll, ask, askAfter, saveChecks, suggest, testTool } from "./tests.js";
 import { theme } from "./theme.js";
 import { askAgent } from "./work.js";
 
@@ -73,10 +72,17 @@ export class Checks {
     return at && !isHome(at) ? at : null;
   }
 
-  /** Finds that out, now and then again, and reads why the code host's checks failed. Nothing of the project runs for that. */
+  /** What it was found out for: somebody may have changed the commands, have another branch there, or it turned out whose work it is. */
+  keyOf = w => JSON.stringify([kept.config.get()?.tests ?? null, w.branch, waitsForYou(w)]);
+  /** What is known about it that still holds. */
+  have(w) {
+    const have = this.found.get(w.path);
+    return have?.key === this.keyOf(w) ? have : null;
+  }
+  /** Finds out what there is to check it with, now and then again, and reads why the code host's checks failed. Nothing of the project runs for that. */
   look(w, cx) {
     const { r, pr } = known(w),
-      key = JSON.stringify(kept.config.get()?.tests ?? null), // somebody may have changed the commands
+      key = this.keyOf(w),
       have = this.found.get(w.path),
       failed = pr?.checks?.failed ?? [];
     if ((have?.key !== key || Date.now() - have.at > AGAIN) && !this.looking && Date.now() > (this.lookDue ?? 0)) {
@@ -150,16 +156,20 @@ export class Checks {
 
   /** Runs them. What was only found in the project's files is saved first: from now on it is what this project is checked with. */
   check(w, cx, { all = againAll(w), more = [] } = {}) {
-    const have = this.found.get(w.path);
+    const have = this.have(w);
     if (this.busy || !have) return;
     this.trouble.delete(w.path);
     if (have.now.length && !more.length) return ask(w, all);
     this.busy = true;
     cx.spawn(async cx => {
       try {
-        const { now } = await suggest(w), // they may have been saved somewhere else in the meantime
-          list = [...(now.length ? now : have.options), ...more];
-        if (list.length > now.length) await testTool("set", w.path, JSON.stringify(list.map(({ folder, command }) => ({ folder, command }))));
+        const fresh = { key: this.keyOf(w), at: Date.now(), ...(await suggest(w)) }, // they may have been saved somewhere else in the meantime
+          list = [...(fresh.now.length ? fresh.now : fresh.options), ...more];
+        if (!this.have(w) || (!fresh.now.length && JSON.stringify(fresh.options) !== JSON.stringify(have.options))) {
+          this.found.set(w.path, fresh); // you pressed the button for what was there, and not for this
+          throw new Error("What would run has just changed. Have a look, then press again");
+        }
+        if (list.length > fresh.now.length) await saveChecks(w, list);
         await readSettings();
         ask(w, all);
       } catch (e) {
@@ -171,7 +181,7 @@ export class Checks {
   }
   /** Is there anything to check again by itself once the chat is done? In a teammate's worktree nothing runs by itself: it is their code. */
   follows(w) {
-    return Boolean(this.found.get(w.path)?.now.length && known(w).r && !waitsForYou(w));
+    return Boolean(this.have(w)?.now.length && known(w).r && !waitsForYou(w));
   }
   /** Hands some of the rows to the chat. Once it is done with them, they are checked again. */
   hand(w, rows, id, pr, cx) {
@@ -447,16 +457,12 @@ export class Checks {
       .flex_none()
       .px(SPACE.roomy)
       .gap(SPACE.close)
-      .children(
-        list.length
-          ? [
-              h_flex()
-                .gap(SPACE.normal)
-                .items_center()
-                .child(words(says.filter(Boolean).join(" "), TEXT.small, legible(t.muted, t)).flex_1())
-                .child(button("checks-change", "Change", "quiet", t, () => openTests(w, { show: "commands" }), { size: "inset" })),
-            ]
-          : [],
+      .child(
+        h_flex()
+          .gap(SPACE.normal)
+          .items_center()
+          .child(words(says.filter(Boolean).join(" "), TEXT.small, legible(t.muted, t)).flex_1())
+          .child(button("checks-change", "Change", "quiet", t, () => openTests(w, { show: "commands" }), { size: "inset" })),
       )
       .children(
         list.map(s =>
@@ -592,7 +598,7 @@ export class Checks {
         )
         .child(grip(this, "checks", t));
     const now = known(w),
-      have = this.found.get(w.path) ?? null,
+      have = this.have(w),
       commands = have && (have.now.length || have.options.length),
       rows = rowsOf({ ...now, logs: this.logs, gone: this.gone(w, now.pr), others: this.others === w.path }),
       waits = rows.some(x => x.now === "waits");
@@ -603,9 +609,9 @@ export class Checks {
         r: now.r,
         pr: now.pr,
         commands,
-        fixing: now.fixing ? agentName() : null,
+        fixing: now.fixing && { name: agentName(), asks: now.fixing === "asks" },
         host: hostName(w.repo),
-        owner: ownerOf(w) ?? (unsure(w) ? "somebody" : null),
+        owner: whoseIs(w),
       }),
       kinds = (have?.now ?? []).map(s => s.kind),
       offers = ran && !now.r.running && have?.now.length ? have.options.filter(s => ["types", "lint"].includes(s.kind) && !kinds.includes(s.kind)) : [];

@@ -197,6 +197,25 @@ test("a test run that is asked for runs once, and says how it went", async () =>
     ["1 test failed"],
   );
 });
+test("a run that couldn't start leaves the last result, and no first run stays on for good", async () => {
+  answers["testing.py run"] = new Error("no python");
+  const window = await open();
+  const run = async path => {
+    kept.testAsk.set({ path, all: false, at: now });
+    await window.pass(3000);
+    return kept.tests.get()[path];
+  };
+  const first = await run("/w/a");
+  assert.deepEqual([first.state, first.running, first.error], ["stopped", false, "no python"]);
+  kept.tests.set({ "/w/a": { path: "/w/a", running: true, failures: [], ran: [] } });
+  await window.pass(11000);
+  assert.equal(kept.tests.get()["/w/a"], undefined, "it was cut off, as when the computer went off");
+  answers["testing.py state"] = { "/w/b": { path: "/w/b", state: "passed", failures: [], ran: [], stamp: "1" } };
+  assert.deepEqual([(await run("/w/b")).state, kept.tests.get()["/w/b"].error], ["passed", "no python"]);
+  answers["testing.py state"] = { "/w/b": { path: "/w/b", running: true, failures: [], ran: [] } };
+  const other = await run("/w/b");
+  assert.deepEqual([other.running, other.error], [true, undefined], "another window runs it: that one goes on");
+});
 test("no notice comes for a run that the island Checks shows", async () => {
   const was = state.layout;
   state.layout = JSON.parse(JSON.stringify(was));

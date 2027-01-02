@@ -11,6 +11,7 @@ import {
   agentOf,
   colorOf,
   icon,
+  isHome,
   mono,
   openFile,
   openStack,
@@ -23,6 +24,7 @@ import {
   testsOf,
   tool,
   waitsForYou,
+  whoseIs,
   worktrees,
 } from "./data.js";
 import { backdrop, gone, sheet } from "./dialog.js";
@@ -42,10 +44,18 @@ export const ask = (w, all = false, auto = false) => kept.testAsk.set({ path: w.
 export const askHere = w => {
   // canopy.json may name the folder in another way, like ~/code: what the island asked testing.py is right then.
   const now = kept.checked.get()?.found?.[w.path]?.now ?? kept.config.get()?.tests?.[w.repo];
-  if (now?.length && !waitsForYou(w)) ask(w, againAll(w));
+  if (now?.length && !waitsForYou(w) && !testsOf(w)?.running) ask(w, againAll(w));
 };
 /** What there is to check it with. In somebody else's work the commands come from your own checkout of the project: what their branch says is not for you to run. */
-export const suggest = w => testTool("suggest", waitsForYou(w) ? w.repo : w.path);
+export async function suggest(w) {
+  if (!waitsForYou(w)) return testTool("suggest", w.path);
+  const home = worktrees().find(h => h.path === w.repo),
+    { now, options } = await testTool("suggest", w.repo);
+  return { now, options: isHome(home) && !waitsForYou(home) ? options : [] }; // while that one is on another branch, its files say what that branch wants
+}
+/** Saves them, for all of the repository. */
+export const saveChecks = (w, list) =>
+  testTool("set", waitsForYou(w) ? w.repo : w.path, JSON.stringify(list.map(({ folder, command }) => ({ folder, command }))));
 /** Has the next look to be at everything? What a look at all of it found can only be fixed for another one. */
 export const againAll = w => Boolean(testsOf(w)?.all && testsOf(w).state !== "passed");
 /** Checks a worktree once by itself, when its chat is done with what it was asked to fix. Or not anymore. */
@@ -78,11 +88,12 @@ export class Tests {
   look(cx) {
     cx.spawn(async cx => {
       try {
-        const { now, options } = await suggest(worktrees().find(w => w.path === props().path) ?? { path: props().path });
+        const here = () => worktrees().find(w => w.path === props().path),
+          { now, options } = await suggest(here() ?? { path: props().path }),
+          w = here(); // whose work it is may have become known meanwhile
         this.now = now;
         this.options = options;
-        const w = props().go && worktrees().find(w => w.path === props().path);
-        if (now.length && w && !testsOf(w)) ask(w);
+        if (props().go && now.length && w && !testsOf(w) && !waitsForYou(w)) ask(w);
         this.rows = (now.length ? now : options.length ? options : [{ folder: "", command: "" }]).map(s => this.row(s));
       } catch (e) {
         this.lost = true; // nothing can be saved then: it would take away what was saved before
@@ -116,7 +127,7 @@ export class Tests {
     cx.spawn(async cx => {
       try {
         const given = this.rows.map(r => ({ folder: r.folder.value(), command: r.command.value() })).filter(s => s.command.trim());
-        await testTool("set", w.path, JSON.stringify(given));
+        await saveChecks(w, given);
         await readSettings();
         this.now = given;
         this.editing = false;
@@ -350,9 +361,9 @@ export class Tests {
     const r = testsOf(w),
       [words, tone] = testState(r, w.stamp),
       closed = !spaceOf(w),
-      only = this.show === "output" || this.lost,
-      form = !only && this.options !== null && (!this.now.length || this.editing) && !r?.running,
-      loading = !only && this.options === null,
+      only = this.show === "output",
+      form = !only && !this.lost && this.options !== null && (!this.now.length || this.editing) && !r?.running,
+      loading = !only && !this.lost && this.options === null,
       done = r && !r.running;
     const failed = done && r.state === "failed",
       error = this.error ?? r?.error;
@@ -411,6 +422,14 @@ export class Tests {
                   .line_height("16px")
                   .text_color(t.muted)
                   .child(this.output),
+              ),
+            )
+            .when(!only && !r?.running && waitsForYou(w), el =>
+              el.child(
+                div()
+                  .text_size(TEXT.small)
+                  .text_color(t.muted)
+                  .child(`This runs ${whoseIs(w)}'s code on your computer.`),
               ),
             )
             .when(Boolean(error), el => el.child(wrong(error, t))),

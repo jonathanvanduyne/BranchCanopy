@@ -1,5 +1,7 @@
 // The list of what went wrong, newest first, for the Errors tab. Without Herdr's modules, so that Node can test it.
 
+import { quote } from "./todo.js";
+
 const MOST = 50,
   LONGEST = 4000;
 
@@ -69,8 +71,5 @@ export const errorPrompt = e =>
   [
     "BranchCanopy, the app I work in, showed me this error. Find out what caused it and tell me how to fix it. Ask before you change anything outside this folder.",
     `${e.title}:`,
-    (e.text || "(it gave no reason)")
-      .split("\n")
-      .map(l => `> ${l}`)
-      .join("\n"),
+    quote(e.text || "(it gave no reason)"),
   ].join("\n\n");

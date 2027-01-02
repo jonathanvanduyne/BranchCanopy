@@ -254,7 +254,9 @@ export class Background {
   async testsAre(path) {
     try {
       const now = await testTool("state", ...(path ? [path] : []));
-      kept.tests.set({ ...(path ? kept.tests.get() : {}), ...now });
+      const all = { ...(path ? kept.tests.get() : {}), ...now };
+      if (all[path]?.running && !now[path]) delete all[path]; // one that was cut off at its first run has left nothing
+      kept.tests.set(all);
     } catch {
       /* the last known results stay */
     }
@@ -265,7 +267,8 @@ export class Background {
       put = (path, result) => kept.tests.set({ ...(kept.tests.get() ?? {}), [path]: result });
     if (asked && asked.at !== this.testAsked) {
       this.testAsked = asked.at;
-      if (!this.testing.has(asked.path)) {
+      const theirs = asked.auto && waitsForYou(worktrees().find(w => w.path === asked.path));
+      if (!this.testing.has(asked.path) && !theirs) {
         this.testing.add(asked.path);
         const last = testsOf(asked),
           { failures = [], fixed = [], state, stamp } = last ?? {},
@@ -280,13 +283,15 @@ export class Background {
             if ((r.state === "failed" || r.state === "passed") && !shownInChecks(asked))
               notify({ title: testState(r)[0], body: branch, level: r.state === "failed" ? "warning" : "success", timeout: 9000 });
           } catch (e) {
-            put(asked.path, last ?? { failures: [], ran: [], alone: [], state: "stopped" });
+            put(asked.path, last);
             await this.testsAre(asked.path);
-            put(asked.path, {
-              ...(testsOf(asked)?.state ? testsOf(asked) : { failures: [], ran: [], alone: [], state: "stopped" }),
-              running: false,
-              error: String(e.message ?? e),
-            });
+            const now = testsOf(asked);
+            if (!now?.running)
+              put(asked.path, {
+                ...(now?.state ? now : { failures: [], ran: [], alone: [], state: "stopped" }),
+                running: false,
+                error: String(e.message ?? e),
+              });
           } finally {
             this.testing.delete(asked.path);
             cx.notify();

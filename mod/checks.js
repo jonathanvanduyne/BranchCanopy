@@ -1,24 +1,26 @@
 // What the island Checks says: one list of what is broken, whatever found it. testing.py runs what there is to run here, and the code host has its own checks.
 // Only about what is known, so that Node can test it: it is drawn in checks-view.js.
-import { HOLD, promptFor } from "./todo.js";
+import { since } from "./pulls.js";
+import { HOLD, promptFor, quote } from "./todo.js";
 import { many } from "./words.js";
 
 /** In the order of the list: what is quick, and often why the rest fails, comes first. */
 const KINDS = ["types", "lint", "tests", "own", "host"];
 export const NAMES = { types: "Types", lint: "Lint", tests: "Tests", own: "Yours" };
 const FROM = { ...NAMES, tests: "Test" };
+const NAMED = 200; // names in a log that are looked up: this is asked at every drawing
 const FEW = 5; // rows of what is fixed, before the rest folds
 const same = f => `${f.kind ?? "tests"}\n${f.name}\n${f.file ?? ""}`;
 const ERROR = /error|fail|cannot|can't|couldn't|not found|no such|unable|unexpected|missing|undefined|denied|panic|exception/i;
 
 /** The lines of a long output that say why, two at most: the last ones that sound like it. */
-export function gist(text, most = 2) {
+export function gist(text) {
   const lines = (text ?? "")
     .split("\n")
     .map(l => l.trim())
     .filter(Boolean);
   const loud = lines.filter(l => ERROR.test(l) && !/\bexit(?:ed)? (?:with )?(?:exit )?code\b/i.test(l)); // that it ended is no news
-  return (loud.length ? loud.slice(-most) : lines.slice(-1)).map(l => (l.length > 200 ? `${l.slice(0, 200)}…` : l)).join("\n");
+  return (loud.length ? loud.slice(-2) : lines.slice(-1)).map(l => (l.length > 200 ? `${l.slice(0, 200)}…` : l)).join("\n");
 }
 
 /** A file that a check elsewhere didn't find, and that is here but in no commit: its path, or null. `files`: what git says has changed here. */
@@ -30,14 +32,14 @@ export function uncommitted(text, files) {
           l,
         ),
       ),
-    said = lines.flatMap(l => [...l.matchAll(/['"`]([^'"`\s]+)['"`]/g), ...l.matchAll(/(\S+\.\w+)/g)].map(m => m[1].replace(/[),:;]+$/, "")));
+    said = lines.flatMap(l => [...l.matchAll(/['"`]([^'"`\s]+)['"`]/g), ...l.matchAll(/(\S+\.\w+)/g)].map(m => m[1].replace(/[),:;]+$/, ""))).slice(0, NAMED);
   const stem = path =>
     path
       .split(/[\\/]/)
       .pop()
       .replace(/\.\w+$/, "");
-  const fresh = files.filter(f => f.status === "A" && !["index", "__init__", "main", "mod"].includes(stem(f.path)));
-  return fresh.find(f => said.some(s => stem(/^[\w.]+$/.test(s) && !/\.\w{1,4}$/.test(s) ? s.replaceAll(".", "/") : s) === stem(f.path)))?.path ?? null;
+  const stems = new Set(said.map(s => stem(/^[\w.]+$/.test(s) && !/\.\w{1,4}$/.test(s) ? s.replaceAll(".", "/") : s)));
+  return files.find(f => f.status === "A" && stems.has(stem(f.path)) && !["index", "__init__", "main", "mod"].includes(stem(f.path)))?.path ?? null;
 }
 
 const WHY = {
@@ -136,28 +138,16 @@ export const readable = command =>
       (_all, name) => ({ CHANGED: "‹changed files›", FOLDERS: "‹changed folders›" })[name] ?? "‹their tests›",
     );
 
-/** How long ago, in words. */
-function ago(at, now) {
-  const m = Math.max(0, (now - at) / 60000);
-  return m < 1
-    ? "just now"
-    : m < 60
-      ? `${many(Math.floor(m), "minute")} ago`
-      : m < 1440
-        ? `${many(Math.floor(m / 60), "hour")} ago`
-        : `${many(Math.floor(m / 1440), "day")} ago`;
-}
-
 /** The answer to "does it work?": { title, about, tone, mark, act }. `act`: "fix", "check", "everything", "set-up" or null, the one thing to do next. `commands`: how
- * many there are to run, or null while that isn't known. `fixing`: the name of the AI tool, while it works on what is broken. `owner`: whose work it is, when it isn't yours. */
-export function headOf({ rows, r = null, pr = null, commands = null, fixing = null, host = "the remote", owner = null, now = Date.now() }) {
+ * many there are to run, or null while that isn't known. `fixing`: { name, asks }: the AI tool, while it works on what is broken or asks you something about it. `owner`: whose work it is, when it isn't yours. */
+export function headOf({ rows, r = null, pr = null, commands = null, fixing = null, host = "the remote", owner = null }) {
   // Whoever presses the button runs that code.
   const theirs = owner && `This runs ${owner}'s code on your computer`;
   const count = state => rows.filter(x => x.now === state).length,
     n = count("broken") + (r?.more ?? 0),
     say = (title, about, tone, mark, act = null) => ({ title, about, tone, mark, act });
   const things = `${many(n, "thing")} to fix`,
-    when = r?.at ? `Checked ${ago(r.at + 1000 * (r.seconds ?? 0), now)}${r.all ? ", all of it" : ", for what you changed"}` : null;
+    when = r?.at ? `Checked ${since(r.at + 1000 * (r.seconds ?? 0))}${r.all ? ", all of it" : ", for what you changed"}` : null;
   if (r?.running) {
     const was = (r.before ?? []).length;
     return say(
@@ -173,7 +163,8 @@ export function headOf({ rows, r = null, pr = null, commands = null, fixing = nu
       "spinner",
     );
   }
-  if (n && fixing) return say(things, `${fixing} is on it. Then it is checked again`, "accent", "spinner");
+  if (n && fixing?.asks) return say(things, `${fixing.name} waits for your answer in the chat`, "warning", "x");
+  if (n && fixing) return say(things, `${fixing.name} is on it. Then it is checked again`, "accent", "spinner");
   if (!r?.state) {
     if (n)
       return say(
@@ -186,16 +177,25 @@ export function headOf({ rows, r = null, pr = null, commands = null, fixing = nu
     if (commands === null) return say("Looking at this project", "How it is checked", "accent", "spinner");
     return commands
       ? say("Not checked yet", theirs ?? "Nothing runs before you say so", "neutral", "flask", "check")
-      : say("Nothing to run yet", "This project's files don't say how it is checked", "neutral", "flask", "set-up");
+      : say(
+          "Nothing to run yet",
+          owner
+            ? `Say how it is checked: nothing is taken from ${owner === "somebody" ? "somebody else" : owner}'s files`
+            : "This project's files don't say how it is checked",
+          "neutral",
+          "flask",
+          "set-up",
+        );
   }
   if (r.state === "stopped") return say("Stopped before it was done", theirs ?? (n ? `${things} so far` : when), "neutral", "flask", "check");
-  if (r.state === "late") return say("It took too long", "Nothing is checked for more than 45 minutes", "negative", "x", "check");
-  const since = theirs ?? (owner ? "Files changed since it was checked" : "You changed files since it was checked"),
+  if (r.state === "late")
+    return say("It took too long", theirs ?? "A check is ended after 45 minutes, or when it prints more than 200 MB", "negative", "x", "check");
+  const newer = theirs ?? (owner ? "Files changed since it was checked" : "You changed files since it was checked"),
     well = r.elsewhere ? "What you changed passes" : "Everything passes";
-  if (n) return say(things, r.old ? since : when, "negative", "x", r.old ? "check" : "fix");
-  if (r.state === "failed") return say("Something failed", "The full output says more", "negative", "x", "check");
-  if (r.old) return say("Everything passed", since, "neutral", "flask", "check");
-  if (r.state === "none") return say("Nothing to check", "No check belongs to the files that you changed", "neutral", "flask", "everything");
+  if (n) return say(things, r.old ? newer : when, "negative", "x", r.old ? "check" : "fix");
+  if (r.state === "failed") return say("Something failed", theirs ?? "The full output says more", "negative", "x", "check");
+  if (r.old) return say("Everything passed", newer, "neutral", "flask", "check");
+  if (r.state === "none") return say("Nothing to check", theirs ?? "No check belongs to the files that you changed", "neutral", "flask", "everything");
   if (count("waits")) return say(`${well} here`, `${host} checks it again when you push`, "positive", "check");
   if (pr?.checks?.running) return say(`${well} here`, `${host} is still checking`, "positive", "check");
   return say(well, r.elsewhere ? `${many(r.elsewhere, "problem")} in other files` : when, "positive", "check");
@@ -270,11 +270,6 @@ export function partsOf({ r = null, pr = null, kinds = [], waits = false, now = 
 }
 
 const MOST = 20; // problems in one message: with the rest it starts again, and a command has no room for more on Windows
-const quote = text =>
-  text
-    .split("\n")
-    .map(l => `> ${l}`)
-    .join("\n");
 /** What to ask the AI tool about some of the rows. What the tools print is quoted, and names are in quotation marks: both may say anything. `suites`: how it is checked,
  * `all`: how many problems there are, `theirs`: it is somebody else's work. */
 export function askAbout(all_, pr = null, suites = [], { all = all_.length, theirs = false } = {}) {

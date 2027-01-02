@@ -5,6 +5,7 @@ import { rowsOf } from "./checks.js";
 import { current, prOf, testsOf } from "./data.js";
 import { show } from "./islands.js";
 import { kept } from "./kept.js";
+import { chatsOf } from "./work.js";
 
 /** Is the island there? */
 export const checksOpen = () => !foldsOf(layout()).checks;
@@ -16,12 +17,13 @@ export const showChecks = on => show("checks", on);
 /** What is known about a worktree, for `rowsOf` and its like. */
 export function known(w) {
   const git = kept.git.get(),
-    here = git?.root === w?.path ? git : null;
+    here = git?.root === w.path ? git : null,
+    fixing = Boolean(kept.recheck.get()?.[w.path]);
   return {
     r: testsOf(w),
     pr: prOf(w),
     files: here?.files ?? [],
-    fixing: Boolean(kept.recheck.get()?.[w?.path]),
+    fixing: fixing && (chatsOf(w).some(a => a.status === "blocked") ? "asks" : "works"),
     unpushed: Boolean(here && (here.files.length || here.ahead === null || here.ahead > 0)),
   };
 }

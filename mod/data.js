@@ -110,6 +110,8 @@ export function ownerOf(w) {
 export const unsure = w => Boolean(w && !w.branch && !headOf(w) && kept.local.get()?.repos?.find(r => r.path === w.repo)?.slug);
 /** Does the AI tool wait there for you to say so? */
 export const waitsForYou = w => Boolean(ownerOf(w)) || unsure(w);
+/** Whose work it is when it isn't yours, in words, or null. */
+export const whoseIs = w => ownerOf(w) ?? (unsure(w) ? "somebody" : null);
 /** Remembers the owners, since a merged pull request is no longer in the answer. */
 export function keepOwners(all) {
   const before = kept.owners.get() ?? {},
