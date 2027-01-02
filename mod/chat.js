@@ -32,7 +32,9 @@ import {
 } from "./data.js";
 import { boardOf } from "./arrange.js";
 import { showBoard } from "./board.js";
-import { anyFolded, focus } from "./focus.js";
+import { checksOpen, showChecks } from "./checking.js";
+import { badge } from "./chip.js";
+import { anyFolded, focus, waiting } from "./focus.js";
 import { grip } from "./grip.js";
 import { planOf } from "./plans.js";
 import { kept } from "./kept.js";
@@ -53,7 +55,7 @@ function startAgent(space) {
 }
 
 /** What the buttons at the right take with their words, and the space around them. */
-const ROOM = 379,
+const ROOM = 413,
   PLAN = 60; // and its word on the button for the plan, the first one to go
 
 export class Chat {
@@ -345,6 +347,23 @@ export class Chat {
                 ),
               ),
             )
+            .when(Boolean(w), el => {
+              const open = checksOpen(),
+                { n, color, words } = waiting("checks", t);
+              return el.child(
+                div()
+                  .relative()
+                  .flex_none()
+                  .child(
+                    iconButton("chat-checks", "mods/canopy/flask.svg", words ? `Checks: ${words}` : "Checks: does it work?", t, () => showChecks(), {
+                      size: HEIGHT.compact,
+                      color: open ? t.accent : t.muted,
+                      over: t.hover,
+                    }).when(open, el => el.bg(t.selected)),
+                  )
+                  .children(n && !open ? [badge(n, color, t.chrome, t)] : []),
+              );
+            })
             .child(button("chat-new-agent", agentName(), agentOf().icon, agentOf().color, `New ${agentName()} chat in this worktree`, () => startAgent(space)))
             .child(
               button("chat-new-terminal", "Terminal", "icons/shell.svg", INK.shell, "New plain terminal in this worktree", () => {

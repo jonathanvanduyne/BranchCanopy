@@ -1,17 +1,21 @@
-"""Reads what test programs print: which tests failed, where, and with what message. Python 3.9 stdlib only.
+"""Reads what test programs, type checks and linters print: what is wrong, where, and with what message. Python 3.9 stdlib only.
 
 Each reader returns [{name, message, at}], `at` being "file:line", "file" or None, as the program wrote it. They only have to know the plain output that
 every one of these programs has by default, so that no project needs to change its settings.
 """
 import re
+import time
 
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\r(?!\n)")
-LINE = r"[^\s()'\":]+\.\w+:\d+"
+LINE = r"(?<![^\s()'\":])[^\s()'\":]+\.\w+:\d+"  # from the beginning of a word, and not tried at each of its letters
+CODES = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069]")
 MOST, LONG = 50, 1200
+WIDE, MANY, LONGEST = 1000, MOST + 1, 20  # characters of a line, failures (one more than is shown, to know that there are more), and seconds that are looked at
 
 
 def plain(text):
-    return ANSI.sub("", text).replace("\r\n", "\n")
+    """Without colors and any other code: some of this is handed to a terminal later. And without long gaps, in which a pattern would look for very long."""
+    return re.sub(r"\n{4,}", "\n\n\n", "\n".join(line[:WIDE].rstrip() for line in CODES.sub("", ANSI.sub("", text.replace("\r\n", "\n"))).split("\n")))
 
 
 def fail(name, message="", at=None):
@@ -24,12 +28,28 @@ def dedent(lines):
     return "\n".join(l[left:] for l in lines)
 
 
+class TooMuch(Exception):
+    """There is so much of it that reading it takes too long."""
+
+
+def lines_of(text):
+    """Its lines, as long as there is time. What looks at one line at a time comes to an end, whatever is in it."""
+    until = time.monotonic() + LONGEST
+    for i, line in enumerate(text.split("\n")):
+        if not i % 200 and time.monotonic() > until:
+            raise TooMuch
+        yield line
+
+
 def blocks(text, start, stop=None):
     """[(the match that starts it, its lines)]: from each line that matches `start` to the next one, or one that matches `stop`."""
-    out = []
-    for line in text.split("\n"):
+    out, n = [], 0
+    for line in lines_of(text):
         m = re.match(start, line)
         if m:
+            if n == MANY:
+                break
+            n += 1
             out.append((m, []))
         elif stop and re.match(stop, line):
             out.append((None, []))
@@ -44,16 +64,19 @@ def find(pattern, text):
 
 
 def pytest(text):
-    out = []
-    for kind, where, said in re.findall(r"^(FAILED|ERROR) ([^\s\[]+(?:\[.*?\])?)(?: - (.*))?$", text, re.M):
+    out, parts = [], {}
+    for m, lines in blocks(text, r"^_+ (?:ERROR at \w+ of )?(.+?) _+$", r"^(?:_{3,} |={3,} )"):  # the traceback of each test, under its own title
+        parts.setdefault(m[1], []).append("\n".join(lines))
+    for kind, where, said in re.findall(r"^(FAILED|ERROR) ([^\s\[]+(?:\[.*?\])?)(?: - (.*))?$", text, re.M)[:MANY]:
         file, _, name = where.partition("::")
         if "." not in file:
             continue
-        at = find(rf"^((?:\S*/)?{re.escape(file)}:\d+): (?!in )\S", text) if text.count(file + ":") < 2 else None
-        if not at and name:  # the traceback of this very test, under its own title
-            title = re.escape(re.sub(r"::", ".", name))
-            part = re.search(rf"^_+ (?:ERROR at \w+ of )?{title} _+$(.*?)(?=^_{{3,}} |^={{3,}} )", text, re.M | re.S)
-            at = (find(rf"^((?:\S*/)?{re.escape(file)}:\d+): ", part[1]) or find(rf"^({LINE}): ", part[1])) if part else None
+        here = rf"^((?:\S*/)?{re.escape(file)}:\d+):(?: (?!in )|$)"
+        mine = parts.get(name.replace("::", ".")) or []
+        # Another file may have a test with this name: then only the traceback that leads through this one is its own.
+        at = next(filter(None, (find(here, part) for part in mine)), None) or (find(rf"^({LINE}):(?: |$)", mine[0]) if len(mine) == 1 else None)
+        if not at and text.count(file + ":") < 2:
+            at = find(here, text)
         out.append(fail((name or file).replace("::", " › "), said or ("It couldn't be loaded" if kind == "ERROR" else ""), at or file))
     return out
 
@@ -69,7 +92,7 @@ def unittest(text):
 
 def jest(text):
     out = []
-    for m, lines in blocks(text.split("\nSummary of all failing tests")[0], r"^  ● (.+?)\s*$", r"^(?: ?(?:PASS|FAIL) |Test Suites:)"):
+    for m, lines in blocks(text.split("\nSummary of all failing tests")[0], r"^  ● (.+)$", r"^(?: ?(?:PASS|FAIL) |Test Suites:)"):
         body = "\n".join(lines)
         said = dedent(re.split(r"^\s+(?:at .*|\d+ \||> \d+ \|).*$", body, maxsplit=1, flags=re.M)[0].split("\n"))
         out.append(fail(m[1], said, next((p for p in re.findall(rf"\(?({LINE}):\d+\)?$", body, re.M) if "node_modules" not in p), None)))
@@ -78,7 +101,7 @@ def jest(text):
 
 def vitest(text):
     out = []
-    for m, lines in blocks(text, r"^ *FAIL +(?:\|[^|]+\| )?(\S+)(?: \[.*\])?(?: > (.+?))?\s*$", r"^⎯+(?:\[|$)|^ *Test Files "):
+    for m, lines in blocks(text, r"^ *FAIL +(?:\|[^|]+\| )?(\S+)(?: \[[^\]]*\])?(?: > (.+))?$", r"^⎯+(?:\[|$)|^ *Test Files "):
         body = "\n".join(lines)
         said = re.split(r"^\s*❯ ", body, maxsplit=1, flags=re.M)[0]
         out.append(fail((m[2] or m[1]).replace(" > ", " › "), said, next((p for p in re.findall(rf"^\s*❯ (?:.* )?({LINE}):\d+", body, re.M) if "node_modules" not in p), m[1])))
@@ -102,23 +125,29 @@ def node(text):
 
 
 def go(text):
-    out, all_ = [], blocks(text, r"^\s*--- FAIL: (\S+)", r"^(?:\s*--- (?:PASS|SKIP)|FAIL\b|ok\s|=== )")
-    for m, lines in all_:
-        if any(other[1].startswith(m[1] + "/") for other, _ in all_):
-            continue  # its parts say why
+    names = re.findall(r"^\s*--- FAIL: (\S+)", text, re.M)
+    parts = [after.startswith(name + "/") for name, after in zip(names, names[1:] + [""])]  # then the ones below it say why
+    done, out = 0, []
+    for done, (m, lines) in enumerate(blocks(text, r"^\s*--- FAIL: (\S+)", r"^(?:\s*--- (?:PASS|SKIP)|FAIL\b|ok\s|=== )"), 1):
+        if parts[done - 1]:
+            continue
         at = re.match(r"\s*(\S+_test\.go:\d+): ?(.*)", lines[0]) if lines else None
         out.append(fail(m[1].replace("/", " › "), "\n".join([at[2], *lines[1:]]) if at else dedent(lines), at and at[1]))
-    out += [fail("It doesn't compile", said, at) for at, said in re.findall(r"^(?:\./)?(\S+\.go:\d+):\d+: (.+)$", text, re.M)]
-    return out
+    out += [fail(name.replace("/", " › ")) for name, more in zip(names[done:], parts[done:]) if not more]  # beyond the ones that are read
+    return out + [fail("It doesn't compile", said, at) for at, said in re.findall(r"^(?:\./)?(\S+\.go:\d+):\d+: (.+)$", text, re.M)[:MANY]]
 
 
 def cargo(text):
-    out = []
-    for name in dict.fromkeys(re.findall(r"^test (\S+)(?: - .*)? \.\.\. FAILED$", text, re.M)):
-        m = re.search(rf"thread '{re.escape(name)}'(?: \(\d+\))? panicked at (?:'(.*?)', )?(\S+?:\d+):\d+:?\n?(.*?)(?=^note: |^$|^---- |\Z)", text, re.M | re.S)
-        out.append(fail(name.replace("::", " › "), (m[1] or m[3]) if m else "", m and m[2]))
-    out += [fail("It doesn't compile", said, at) for said, at in re.findall(r"^error(?:\[\w+\])?: (.+)\n\s*--> (\S+:\d+):\d+", text, re.M)]
-    return out
+    out, said = [], {}
+    for m, lines in blocks(text, r"^thread '(.+?)'(?: \(\d+\))? panicked at (.+)$", r"^(?:note: |$|---- )"):
+        now = re.match(r"(\S+?:\d+):\d+:$", m[2])  # since Rust 1.73 the place comes first, before that it was at the end of what it says
+        was = None if now else re.match(r"(?s)'(.*?)', (\S+?:\d+):\d+(?:\n|$)", "\n".join([m[2], *lines[:60]]))
+        if now or was:
+            said.setdefault(m[1], ("\n".join(lines), now[1]) if now else (was[1], was[2]))
+    for name in list(dict.fromkeys(re.findall(r"^test (\S+)(?: - .*)? \.\.\. FAILED$", text, re.M)))[:MANY]:
+        words, at = said.get(name, ("", None))
+        out.append(fail(name.replace("::", " › "), words, at))
+    return out + [fail("It doesn't compile", said, at) for said, at in re.findall(r"^error(?:\[\w+\])?: (.+)\n\s*--> (\S+:\d+):\d+", text, re.M)[:MANY]]
 
 
 def rspec(text):
@@ -135,7 +164,7 @@ def minitest(text):
     for m, lines in blocks(text, r"^\s*(?:\d+\) )?(?:Failure|Error):$", r"^\d+ runs, "):
         head = re.match(r"(\S+?)(?: \[(\S+?:\d+)\])?:?$", lines[0].strip()) if lines else None
         if head:
-            out.append(fail(head[1], dedent(lines[1:8]), head[2] or find(r"(\S+_test\.rb:\d+)", "\n".join(lines))))
+            out.append(fail(head[1], dedent(lines[1:8]), head[2] or find(r"(?<!\S)(\S+_test\.rb:\d+)", "\n".join(lines))))
     return out
 
 
@@ -153,7 +182,7 @@ def mix(text):
 
 def jvm(text):
     out = [fail(name, said, f"{name.split('.')[0]}.java:{line}") for name, line, said in re.findall(r"^\[ERROR\]\s+(\w+\.\w+)(?:\(.*?\))?:(\d+)(?:->\S+)? (.*)$", text, re.M)]
-    for m, lines in blocks(text, r"^(\S+(?: > .+)+) FAILED$", r"^\d+ tests completed"):
+    for m, lines in blocks(text, r"^(\S+ > .+) FAILED$", r"^\d+ tests completed"):
         body = "\n".join(lines)
         out.append(fail(m[1].replace(" > ", " › "), lines[0].strip() if lines else "", find(r"at (?:.*\()?(\w+\.(?:java|kt|groovy|scala):\d+)\)?", body)))
     return out
@@ -178,7 +207,7 @@ def counts(text):
     def add(p, f):
         nonlocal passed, failed
         passed, failed = (passed or 0) + int(p or 0), (failed or 0) + int(f or 0)
-    for line in text.split("\n"):
+    for line in lines_of(text):
         if re.match(r"=+ .*\b(?:passed|failed|errors?)\b.* in [\d.]+", line) or re.match(r"(?:\d+ \w+, )*\d+ (?:passed|failed)\b.* in [\d.]+s", line) or re.match(r"\s*Tests:?\s+\d+ (?:failed|passed|skipped|todo)\b", line):
             n = lambda word: sum(int(x) for x in re.findall(rf"(\d+) {word}", line))
             add(n("passed"), n("failed") + n("errors?"))
@@ -209,9 +238,26 @@ def counts(text):
     return passed, failed
 
 
-def read(text, ends=None):
-    """{failures, passed, failed} from a test program's output. `ends`: what its files end in, when that is known."""
+def read(text, ends=None, kind="tests"):
+    """{failures, passed, failed, cut} from a program's output. `ends`: what its files end in, when that is known. `cut`: it didn't look at everything, or not all that it
+    found was read, so nothing can be said about what isn't in there."""
     text = plain(text)
+    try:
+        got, found = looked_at(text, ends, kind)
+    except TooMuch:
+        return {"failures": [], "passed": None, "failed": None, "cut": True}
+    return {**got, "cut": bool(re.search(EARLY, text, re.M)) or (got["failed"] or 0) > found}
+
+
+# A tool that stops at the first thing of a kind, like a syntax error, and then says nothing about the rest.
+EARLY = r"error TS(?:10(?:0[235]|10|11)|11(?:09|10|2[4-9]|3[0-9]|4[1456]|6[01]|7[789]|8[01]|9[89])|1351|1357|138[12]|143[456]|1440|1700[28]|1701[45]): |^error TS\d+: |\[syntax\]$|errors prevented further checking|Parsing error: |^ERROR \S+|Interrupted: |stopping after \d+ fail|couldn't be loaded|Test suite failed to run|Failed Suites \d|_FailedTest|Failed to import test module|^error(?:\[\w+\])?: .+\n\s*--> |\[(?:build|setup) failed\]|[Bb]ailing out|[Bb]ailed out"
+
+
+def looked_at(text, ends, kind):
+    """(the result, how many of its failures the output was read for: one that is there twice counts twice, as it does in the summary)."""
+    if kind in ("types", "lint"):  # all of them: who asks leaves out those in other files first
+        found = list({(f["name"], f["at"]): f for f in problems(text)}.values())
+        return {"failures": found, "passed": None, "failed": len(found)}, len(found)
     readers = [r for end, all_ in READERS.items() if ends is None or end in ends for r in all_]
     failures = next((found for found in (r(text) for r in readers) if found), [])
     seen, out = set(), []
@@ -219,13 +265,68 @@ def read(text, ends=None):
         if (f["name"], f["at"]) not in seen:
             seen.add((f["name"], f["at"]))
             out.append(f)
+    if kind == "own" and not out:  # one of your own may print anything: a line for each problem is enough
+        out = problems(text)
     passed, failed = counts(text)
-    return {"failures": out[:MOST], "passed": passed, "failed": max(failed or 0, len(out)) if out or failed is not None else None}
+    return {"failures": out[:MOST], "passed": passed, "failed": max(failed or 0, len(out)) if out or failed is not None else None}, min(MOST, len(out)) if len(out) > MOST else max(len(failures), len(out))
+
+
+# A folder may be called (auth), or Ann's. A bracket that doesn't close belongs to the text around the path.
+INSIDE = r"\([^:()\n'\"]*\)"
+FILE = rf"(?:[A-Za-z]:[\\/])?(?:{INSIDE}|[^\s:()'\"])(?:[^:()\n'\"]|{INSIDE}|(?<=\w)'(?=\w))*\.\w+"
+SAYS = (  # one line for each problem. What only warns is no problem
+    re.compile(rf"^(?P<file>{FILE})\((?P<line>\d+),\d+\): (?P<level>error|warning) (?P<rule>\w+): (?P<said>.+)$"),  # tsc
+    re.compile(rf"^\s*(?P<file>{FILE}):(?P<line>\d+)(?::\d+)?:?(?: -)? (?:(?P<level>error|warning|note|information|info|hint)\b:? ?)?(?P<rule>TS\d+(?=: )|[A-Z]+\d+(?= ))?:? ?(?:\[\*\] )?(?P<said>\S.*)$"),
+)
+
+
+def problems(text):
+    """[{name, message, at, rule}]: what type checks and linters found, in their own words."""
+    out, file, head = [], None, None
+    for line in lines_of(text):
+        line = re.sub(r"^vet: ", "", line).rstrip()  # go vet, about what doesn't compile
+        row = re.match(r"^\s+(\d+):\d+\s+(error|warning)\s+(\S.*)$", line) if file else None
+        if row:  # eslint: the file has a line of its own, above its problems, and the rule is at the end, apart
+            said, _, rule = row[3].rpartition("  ")
+            said, rule = (said, rule) if said and " " not in rule else (row[3], None)
+            if row[2] == "error":
+                out.append({**fail(said, "", f"{file}:{row[1]}"), "rule": rule})
+            continue
+        if re.match(rf"^{FILE}$", line):
+            file = line.strip()
+            continue
+        if line and line[0] not in " \t":
+            file = None  # what follows isn't about that file anymore
+        biome = re.match(rf"^({FILE}):(\d+):\d+ ((?:lint|parse|suppressions)\S*)", line)
+        if biome:
+            head = biome
+            continue
+        if head:
+            said = re.match(r"^\s*[×✖✘] (.+)$", line)
+            if said:
+                out.append({**fail(said[1], "", f"{head[1]}:{head[2]}"), "rule": head[3]})
+                head = None
+            continue
+        nowhere = re.match(r"^error (TS\d+): (.+)$", line)
+        if nowhere:  # about the project as a whole
+            out.append({**fail(nowhere[2]), "rule": nowhere[1]})
+            continue
+        m = next((m for m in (r.match(line) for r in SAYS) if m), None)
+        if not m:
+            continue
+        said, level, rule = m["said"], m["level"], m["rule"]
+        end = re.search(r"\[(Error|Warning)/([^\[\]]+)\]$", said) or re.search(r"[\[(]()([\w/-]+)[\])]$", said)
+        if end and said[:end.start()].endswith(" "):
+            said, level, rule = said[:end.start()].rstrip(), end[1].lower() or level, rule or end[2]
+        if level in (None, "error"):
+            out.append({**fail(said, "", f"{m['file']}:{m['line']}"), "rule": rule})
+    # rustc, and so clippy
+    return out + [{**fail(said, "", at), "rule": rule or None} for rule, said, at in re.findall(r"^error(?:\[(\w+)\])?: (.+)\n\s*--> (\S+:\d+):\d+", text, re.M)]
 
 
 HINTS = (
     ("stack", r"ECONNREFUSED|[Cc]onnection refused|[Cc]ould not (?:connect|translate host)|Cannot connect to the Docker daemon|docker daemon|getaddrinfo (?:ENOTFOUND|EAI_AGAIN)|Name or service not known|service \"\S+\" is not running|dial tcp .*connect:"),
-    ("missing", r"command not found|not recognized as an internal|No such file or directory: |No module named (?:pytest|django|'(?:pytest|django)')|Cannot find (?:module|package) '[^./]|ERR_PNPM_RECURSIVE_EXEC|Could not find gem|bundler: command|cannot find package|: No such file or directory$"),
+    ("missing", r"command not found|not recognized as an internal|No such file or directory: |No module named (?:pytest|django|'(?:pytest|django)')|Cannot find (?:module|package) '[^./]|ERR_PNPM_RECURSIVE_EXEC|Could not find gem|canceled due to missing packages|bundler: command|cannot find package|: No such file or directory$"),
 )
 
 

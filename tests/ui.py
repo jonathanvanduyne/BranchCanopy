@@ -79,7 +79,8 @@ class Window:
         # It notes where it was started, and then waits like a chat does.
         self.tool("claude", f'case "$*" in *--version*) echo "2.1.0 (Claude Code)"; exit;; *status*) echo "{{}}"; exit;; esac\n[ -t 1 ] || exit 0\npwd >> "{self.home}/started"\necho "Moon Zoo"; exec sleep 600')
         self.tool("hc", f'exec "{os.environ["CANOPY_HC"]}" "$@"')
-        self.app.joinpath("canopy.json").write_text(json.dumps({"repos": [str(code)], "agent": ["claude"], "tickets": "none", "host": "github"}))
+        self.app.joinpath("canopy.json").write_text(json.dumps({"repos": [str(code)], "agent": ["claude"], "tickets": "none", "host": "github",
+            "tests": {str(code): [{"folder": "", "command": "echo 'notes.md:1:1: error: too quiet for a zoo'; exit 1"}]}}))
         held = str(self.trees["whale-karaoke"])
         self.app.joinpath("shared.json").write_text(json.dumps({"frame.welcomed": "skipped", "canopy.aside": {held: {"branch": "whale-karaoke", "aside": True}}}))
 
@@ -216,6 +217,17 @@ def used(w):
     if (w.home / "started").read_text() != chats:
         raise SystemExit("FAILED: the chat started again when an island moved")
     said("an island goes where you drag it, and the chat goes on")
+
+    command = lambda words: (w.key("ctrl+shift+p"), time.sleep(1), w.do("xdotool", "type", words), time.sleep(1), w.key("Return"))
+    command("Show or hide Checks")
+    until("the checks are below the files", lambda: places() == [["chat-column"], ["updates-island", "code-island", "checks"]])
+    command("Check this worktree")
+    ran = lambda: (w.kept("canopy.tests") or {}).get(str(w.trees["penguin-disco"])) or {}
+    until("the checks ran", lambda: ran().get("state") == "failed")
+    if [(f["file"], f["line"]) for f in ran()["failures"]] != [("notes.md", 1)]:
+        raise SystemExit(f"FAILED: the checks found {ran()['failures']}")
+    w.look("checks")
+    said("the checks say what is wrong, and where")
 
     wrong = w.kept("canopy.errors")
     if wrong:

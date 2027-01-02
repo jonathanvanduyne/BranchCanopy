@@ -56,7 +56,8 @@ def nodes(node):
 
 
 # Every island, and the smallest size in which it can be used. mod/arrange.js has the same, and builds the same tree when you move them: tests/arrange.test.mjs compares the two.
-ISLANDS = {"code-island": (420, 160), "updates-island": (320, 120), "chat-column": (320, 160), "board": (300, 160)}
+ISLANDS = {"code-island": (420, 160), "updates-island": (320, 120), "chat-column": (320, 160), "board": (300, 160), "checks": (320, 200)}
+EXTRA = ("board", "checks")  # those with a button over the chat: they need no bar at the edge
 GAP, TABS, RAIL = 10, 30, 44
 
 
@@ -135,7 +136,7 @@ def two_columns(before, clicked):
     columns = [(size("left-side", {"weight": 2}), left), (size("right-side", {"weight": 3}), [({"weight": 1}, False, ["code-island"], "code-island")])]
     if first("islands", "left-side", "right-side") == "right-side":
         columns.reverse()
-    return columns, ["board"], 1
+    return columns, [*EXTRA], 1
 
 
 def arranged(here, columns, away, n):
@@ -164,7 +165,7 @@ def arranged(here, columns, away, n):
             inside.append((wrap(f"place-{name}", children, size=high, min=least), hidden))
         column = lined(inside, lambda j: edge(f"seam-{n}-{i}-{j}", side="rows", col=i, row=j))
         row.append((wrap(f"col-{n}-{i}", column, size=wide, min=max(ISLANDS[x][0] for p in places for x in p[2])), all(p[1] for p in places)))
-    rail = [edge(f"rail-{n}", RAIL, part="rail")] if any(x != "board" for x in away) or any(p[1] for _, places in columns for p in places) else []
+    rail = [edge(f"rail-{n}", RAIL, part="rail")] if any(x not in EXTRA for x in away) or any(p[1] for _, places in columns for p in places) else []
     chat = next((i for i, (_, places) in enumerate(columns) if any("chat-column" in p[2] for p in places)), 0)
     on_left = 0 < chat == len(columns) - 1
     shelf = [island(x) for x in away]

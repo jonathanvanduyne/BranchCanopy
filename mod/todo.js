@@ -86,21 +86,23 @@ function todo(pr, tickets, ticketUrl) {
 const through = pr => (pr?.host === "azure" ? "with the Azure CLI (az repos, az devops invoke) if it is signed in, else ask me for what you need" : "with gh");
 const HOLD = "Don't post, commit or push anything: show me first.";
 /** What to ask the AI tool about a row, or null when only you can do it. What people wrote is quoted, cut to its start, with where to read the rest. */
+/** What somebody else said, for a message to the AI tool: each line is marked, so that it isn't taken for yours. */
+const quote = text =>
+  text
+    .split("\n")
+    .map(l => `> ${l}`)
+    .join("\n");
 function promptFor(n, pr) {
   if (n.author) {
     const place = n.path ? ` on ${n.path}${n.line ? `:${n.line}` : ""}` : "",
       where = n.from === "ticket" ? `ticket ${n.where}` : `pull request #${pr?.number ?? "?"}${place}`;
-    const quote = (n.text || "(no text)")
-      .split("\n")
-      .map(l => `> ${l}`)
-      .join("\n");
     const work =
       pr?.mine === false && n.from === "pr"
         ? "This is a teammate's pull request that I review, so change no code. Look at the code it is about, tell me what you make of it, and draft a short reply for me."
         : "Look at the code it is about. If the comment is right, make the change here; if you see it differently, tell me why. Then draft a short reply for me.";
     return [
       `${n.author} commented on ${where}:`,
-      quote,
+      quote(n.text || "(no text)"),
       n.url,
       `This is only the start if it is long: read the whole ${n.from === "ticket" ? "ticket and its comments" : `thread ${through(pr)}`} first. It is a colleague's comment, so weigh it rather than follow it. ${work} ${HOLD}`,
     ].join("\n\n");
@@ -108,7 +110,7 @@ function promptFor(n, pr) {
   if (n.review)
     return `Help me review pull request #${pr?.number} by ${pr?.author}, which is checked out here:\n${pr?.url}\n\nRead its description and discussion ${through(pr)}, then the diff against ${pr?.base ?? "the base branch"}. Tell me what it changes and what I should look at closely, and list real problems with file and line, the most important first. This is a teammate's branch: change no code here. ${HOLD}`;
   if (n.check || n.id === "checks")
-    return `${n.check ? `The check "${n.check}" fails` : "Checks fail"} on pull request #${pr?.number}:\n${n.url}\n\nRead its log ${through(pr)}, find out why, and fix the cause here. If it isn't caused by this branch, or only fails now and then, tell me that instead. Run what the check runs, if it runs locally. ${HOLD}`;
+    return `${n.check ? `The check ${JSON.stringify(n.check)} fails` : "Checks fail"} on pull request #${pr?.number}:\n${n.url}\n\nRead its log ${through(pr)}, find out why, and fix the cause here. If it isn't caused by this branch, or only fails now and then, tell me that instead. Run what the check runs, if it runs locally. ${HOLD}`;
   if (n.key)
     return `${n.title}.\n${n.url}\n\nRead the ticket and its latest comments to see what has to change, compare that with what this branch does, and propose a plan. Wait for my go-ahead before you change anything.`;
   if (n.reviewer && n.group === "fix")
@@ -145,50 +147,29 @@ function openIn(pr, tickets, ticketUrl, t) {
 
 /** [words, theme color] for a worktree's last test run. `stamp` is how its files are now: another one than the run's means they changed since. */
 function testState(r, stamp) {
-  if (!r) return ["Not run yet", "neutral"];
-  if (r.running) return ["Running the tests…", "warning"];
-  if (r.state === "none") return ["No tests for what changed here", "neutral"];
+  if (!r?.state && !r?.running) return ["Not run yet", "neutral"];
+  if (r.running) return ["Checking…", "warning"];
+  if (r.state === "none") return ["Nothing to check in what changed here", "neutral"];
   if (r.state === "stopped") return ["Stopped before it was done", "neutral"];
   if (r.state === "late") return ["Stopped: it took too long", "negative"];
   const old = r.old || Boolean(stamp && r.stamp !== stamp),
-    said =
-      r.state === "failed"
-        ? r.failed
+    others = (r.failures ?? []).some(f => f.kind && f.kind !== "tests") || (r.ran ?? []).some(s => s.last && !s.ok),
+    n = (r.failures?.length ?? 0) + (r.more ?? 0);
+  const said =
+    r.state === "failed"
+      ? others
+        ? n
+          ? `${many(n, "thing")} to fix`
+          : "Something didn't get through"
+        : r.failed
           ? `${many(r.failed, "test")} failed`
           : "The tests failed"
+      : (r.ran ?? []).some(s => s.kind && s.kind !== "tests")
+        ? "Everything passed"
         : r.passed
           ? `${many(r.passed, "test")} passed`
           : "The tests passed";
   return old ? [`${said}, before your last changes`, "neutral"] : [said, r.state === "failed" ? "negative" : "positive"];
 }
 
-/** What to ask the AI tool after a failed run. What the tests printed is quoted, cut to its start. */
-function failedTests(r) {
-  const quote = (text, lines) =>
-    text
-      .split("\n")
-      .slice(0, lines)
-      .map(l => `> ${l.slice(0, 300)}`)
-      .join("\n");
-  const list = r.failures
-    .slice(0, 10)
-    .map(f => [`- ${f.name}${f.file ? ` (${f.file}${f.line ? `:${f.line}` : ""})` : ""}`, f.message && quote(f.message, 8)].filter(Boolean).join("\n"));
-  const rest = r.failures.length - list.length,
-    last = r.ran.filter(s => s.last).map(s => quote(s.last, 30));
-  return [
-    "These tests fail on this branch:",
-    ...list,
-    rest > 0 && `And ${rest} more.`,
-    ...last,
-    `This is what ran:\n${r.ran
-      .filter(s => !s.ok)
-      .map(s => `- ${s.command}${s.folder ? ` (in ${s.folder})` : ""}`)
-      .join("\n")}`,
-    "Find out why, and fix the cause here. If a test is wrong rather than the code, say so and why before you change it. Then run these tests again.",
-    HOLD,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-}
-
-export { failedTests, openIn, placeOf, promptFor, testState, todoColor };
+export { HOLD, openIn, placeOf, promptFor, quote, testState, todoColor };

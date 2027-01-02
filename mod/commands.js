@@ -3,8 +3,10 @@
 import { nextCommand, run } from "herdr";
 import { asideOf, busy, current, goTo, isHome, needsYou, newWorktree, openReviews, openSetup, openStack, openStuck, openTests, worktrees } from "./data.js";
 import { showBoard } from "./board.js";
+import { checksOpen, showChecks } from "./checking.js";
 import { focus } from "./focus.js";
 import { nextLayout, openArranger, undo } from "./islands.js";
+import { askHere } from "./tests.js";
 
 /** Does something in the worktree you are in. */
 const here = fn => {
@@ -23,7 +25,8 @@ export const COMMANDS = {
   reviews: () => openReviews(),
   hold: () => openStuck(),
   app: () => here(w => openStack(w, true)),
-  tests: () => here(w => openTests(w, true)),
+  tests: () => here(w => (checksOpen() ? askHere(w) : openTests(w, { go: true }))),
+  checks: () => showChecks(),
   settings: () => openSetup(),
   focus: () => focus(),
   plan: () => showBoard(),

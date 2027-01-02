@@ -115,8 +115,8 @@ class Install(unittest.TestCase):
         self.assertEqual(install.as_arranged(b"{}", self.app / "none.json"), b"{}")  # the first time
         layout = json.loads(new)
         by = {n["id"]: n for n in install.nodes(layout)}
-        plan = by["shelf"]["children"][0]
-        install.arranged(by, [({"weight": 7}, [({"weight": 1}, False, ["code-island"], "code-island")]), ({"px": 444}, [({"px": 111}, True, ["updates-island", "board"], "board"), ({"weight": 1}, False, ["chat-column"], "chat-column")])], [], 5)
+        plan, checks = by["shelf"]["children"]
+        install.arranged(by, [({"weight": 7}, [({"weight": 1}, False, ["code-island"], "code-island")]), ({"px": 444}, [({"px": 111}, True, ["updates-island", "board"], "board"), ({"weight": 1}, False, ["chat-column"], "chat-column")])], ["checks"], 5)
         by["explorer"]["size"] = {"px": 222}
         want = json.loads(json.dumps(layout))
         self.assertEqual(json.loads(self.updated(layout)), want)
@@ -128,7 +128,7 @@ class Install(unittest.TestCase):
         self.assertEqual(json.loads(self.updated(layout)), want, "and nothing else comes along")
         by["stack-5-1-0"]["children"] = [c for c in by["stack-5-1-0"]["children"] if c["id"] != "board"]
         got = {n["id"]: n for n in install.nodes(json.loads(self.updated(layout)))}
-        self.assertEqual(got["shelf"]["children"], [plan], "an island that the old one doesn't have waits to be added")
+        self.assertEqual(got["shelf"]["children"], [checks, plan], "an island that the old one doesn't have waits to be added")
         self.assertEqual(self.copies(), [])
 
     def test_a_broken_layout_ends_with_the_first_places_and_a_copy_of_it(self):

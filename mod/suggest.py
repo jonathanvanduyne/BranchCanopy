@@ -22,8 +22,12 @@ MOST = 6
 
 
 def text(*path):
+    """What a file says, as far as anybody needs it. A branch may bring a link to something endless, so only a real file is read."""
     try:
-        return Path(*path).read_text(encoding="utf-8", errors="replace")[:400000]
+        if not Path(*path).is_file():
+            return ""
+        with open(Path(*path), encoding="utf-8", errors="replace") as file:
+            return file.read(400000)
     except OSError:
         return ""
 

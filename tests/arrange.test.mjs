@@ -23,7 +23,7 @@ const go = (arr, id, to) => lie.moved(arr, id, to, W, H);
 
 test("the layout that comes with it is the one that Standard goes back to", () => {
   assert.equal(short(first), "summary / chat | files");
-  assert.deepEqual(first.away, ["plan"]);
+  assert.deepEqual(first.away, ["plan", "checks"]);
   assert.ok(lie.alike(first, READY[0].arr));
   assert.deepEqual(lie.sound(first), READY[0].arr, "with the same sizes");
   assert.deepEqual(READY.map(r => short(r.arr)), ["summary / chat | files", "chat | plan", "chat | files", "files | summary / chat"]); // prettier-ignore
@@ -101,6 +101,9 @@ test("what is put away comes back where it was, and the last one stays", () => {
     assert.ok(Math.abs(was.w - is.w) < 3 && Math.abs(was.h - is.h) < 3, `${id} is as large as before`);
   }
   assert.equal(short(lie.added(first, "plan", W, H)), "summary / chat | files | plan");
+  assert.equal(short(lie.added(first, "checks", W, H)), "summary / chat | files / checks", "the checks go below the files");
+  assert.equal(short(lie.added(go(first, "files", { kind: "column", col: 0 }), "checks", W, H)), "files / checks | summary / chat");
+  assert.equal(short(lie.added(lie.removed(first, "files", W, H), "checks", W, H)), "summary / chat | checks", "or where there is room");
   assert.equal(short(lie.added(first, "plan", 760, 300)), "summary / chat | files+plan*", "without any room it shares a place, and not the chat's");
   const one = ["summary", "files"].reduce((arr, id) => lie.removed(arr, id, W, H), first);
   assert.equal(short(lie.removed(one, "chat", W, H)), "chat");
@@ -182,7 +185,7 @@ test("the chat's corner is where two lines meet, and there is none without both"
 });
 test("a file of somebody else can't bring anything in but islands", () => {
   const odd = { columns: [{ size: { px: 1e9 }, places: [{ islands: ["chat", "chat", "evil", 3, "__proto__", "toString"], shown: "evil" }, { islands: ["chat"] }, null] }, { places: "x" }, 7] }; // prettier-ignore
-  assert.deepEqual(lie.sound(odd), { columns: [{ size: { weight: 1 }, places: [{ size: { weight: 1 }, islands: ["chat"], shown: "chat" }] }], away: ["files", "summary", "plan"] }); // prettier-ignore
+  assert.deepEqual(lie.sound(odd), { columns: [{ size: { weight: 1 }, places: [{ size: { weight: 1 }, islands: ["chat"], shown: "chat" }] }], away: ["files", "summary", "plan", "checks"] }); // prettier-ignore
   for (const bad of [null, 3, {}, { columns: [] }, { columns: [{ places: [] }] }, { columns: Array(10).fill({}) }]) assert.equal(lie.sound(bad), null);
 });
 test("the tree has every island once, in names of its own, with the same in them", () => {
@@ -228,7 +231,7 @@ test("whatever you do, nothing gets lost, and everything has its size", () => {
     tree = lie.treeWith(tree, arr);
     const now = lie.arrangementOf(tree),
       there = now.columns.flatMap(c => c.places.flatMap(p => p.islands));
-    assert.deepEqual([...there, ...now.away].sort(), ["chat", "files", "plan", "summary"]);
+    assert.deepEqual([...there, ...now.away].sort(), ["chat", "checks", "files", "plan", "summary"]);
     assert.ok(there.length && now.columns.every(c => c.places.every(p => p.islands.includes(p.shown))));
     for (const r of lie.rectsOf(now, wide, high)) assert.ok([r.x, r.y, r.w, r.h].every(Number.isFinite) && r.w > 0 && r.h > 0);
     for (const s of now.columns.flatMap(c => [c.size, ...c.places.map(p => p.size)])) assert.ok(Object.values(s)[0] > 0);
@@ -243,7 +246,7 @@ test("install.py builds the same tree, so an update changes nothing", () => {
   for (let i = 0; i < 40; i++) {
     const places = lie.placesFor(arr, random(Object.keys(lie.ISLANDS), i * 7), W, H, i % 4 === 3);
     if (places.length) arr = lie.nearest(places, (i * 389) % W, (i * 211) % H).arr;
-    if (i % 5 === 4) arr = lie.removed(arr, random(["files", "summary", "plan"], i), W, H);
+    if (i % 5 === 4) arr = lie.removed(arr, random(["files", "summary", "plan", "checks"], i), W, H);
     trees.push(lie.treeWith(trees.at(-1), i % 3 ? arr : lie.hiding(arr, p => !p.islands.includes("chat") && lie.whereIs(arr, "chat"))));
   }
   const script = `import json, sys, tempfile, pathlib

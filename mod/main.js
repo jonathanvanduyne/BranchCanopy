@@ -6,6 +6,7 @@ import { Again } from "./again.js";
 import { Allow } from "./allow.js";
 import { Board } from "./board.js";
 import { Chat } from "./chat.js";
+import { Checks } from "./checks-view.js";
 import { wear } from "./colors.js";
 import { busy, showProgress } from "./data.js";
 import { drawing, kept } from "./kept.js";
@@ -51,6 +52,7 @@ const PARTS = {
   tabs: Tabs,
   arranger: Arranger,
   board: Board,
+  checks: Checks,
   pr: Pull,
   stack: Stack,
   tests: Tests,

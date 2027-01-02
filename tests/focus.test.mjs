@@ -30,7 +30,7 @@ test("focus leaves only the chat, and once more brings everything back as it was
     focus();
     await herdr();
     assert.equal(now(), turned ? "(files) | (summary) / chat" : "(summary) / chat | (files)");
-    assert.deepEqual(foldsOf(state.layout), { files: true, summary: true, chat: false, plan: true });
+    assert.deepEqual(foldsOf(state.layout), { files: true, summary: true, chat: false, plan: true, checks: true });
     assert.equal(railOf(state.layout), turned ? "left" : "right", "the bar is where the chat isn't");
     assert.ok(anyFolded());
     focus();
@@ -78,7 +78,7 @@ test("of two that share a place, the other one comes to the front", async () => 
   bring("files");
   await herdr();
   assert.equal(now(), "chat+files*");
-  assert.deepEqual(foldsOf(state.layout), { files: false, summary: true, chat: true, plan: true });
+  assert.deepEqual(foldsOf(state.layout), { files: false, summary: true, chat: true, plan: true, checks: true });
 });
 test("a file that you open brings the files back, one that opens by itself doesn't", async () => {
   start();

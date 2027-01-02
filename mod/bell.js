@@ -2,6 +2,7 @@
 import { agents, notify, playSound, window } from "herdr";
 import * as herdr from "herdr";
 import { agentName, dropTurn, fullName, onWindows, prefers, repoOf, spaceOf, tool, turnOf, worktrees } from "./data.js";
+import { shownInChecks } from "./checking.js";
 import { kept } from "./kept.js";
 
 const short = text => (text.length > 160 ? text.slice(0, 160).replace(/\s+\S*$/, "") + "…" : text);
@@ -63,8 +64,9 @@ export class Bell {
       const old = before.find(p => p.url === pr.url);
       if (!old || pr.mine === false || !pr.checks?.bad || old.checks?.bad) continue;
       const w = worktrees().find(w => w.repo === pr.repo && w.branch === pr.branch),
-        space = w && spaceOf(w),
-        title = `Checks fail on #${pr.number}`,
+        space = w && spaceOf(w);
+      if (w && shownInChecks(w) && window()?.active) continue; // you are looking at it
+      const title = `Checks fail on #${pr.number}`,
         body = placed(pr);
       notify({ title, body, level: "error", timeout: 15000, ...(space ? { action: { name: "space.select", args: { id: space.id } } } : {}) });
       this.banner(title, body, true);

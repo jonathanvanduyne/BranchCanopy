@@ -4,6 +4,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { state } from "../design/draw.mjs";
 
 const { Background } = await import("../mod/background.js"),
+  lie = await import("../mod/arrange.js"),
   { kept } = await import("../mod/kept.js");
 const real = Date.now,
   tree = (branch, more) => ({ path: `/w/${branch}`, branch, tickets: [], dirty: 0, stamp: "1", ...more });
@@ -195,6 +196,118 @@ test("a test run that is asked for runs once, and says how it went", async () =>
     state.told.map(n => n.title),
     ["1 test failed"],
   );
+});
+test("a run that couldn't start leaves the last result, and no first run stays on for good", async () => {
+  answers["testing.py run"] = new Error("no python");
+  const window = await open();
+  const run = async path => {
+    kept.testAsk.set({ path, all: false, at: now });
+    await window.pass(3000);
+    return kept.tests.get()[path];
+  };
+  const first = await run("/w/a");
+  assert.deepEqual([first.state, first.running, first.error], ["stopped", false, "no python"]);
+  kept.tests.set({ "/w/a": { path: "/w/a", running: true, failures: [], ran: [] } });
+  await window.pass(11000);
+  assert.equal(kept.tests.get()["/w/a"], undefined, "it was cut off, as when the computer went off");
+  answers["testing.py state"] = { "/w/b": { path: "/w/b", state: "passed", failures: [], ran: [], stamp: "1" } };
+  assert.deepEqual([(await run("/w/b")).state, kept.tests.get()["/w/b"].error], ["passed", "no python"]);
+  answers["testing.py state"] = { "/w/b": { path: "/w/b", running: true, failures: [], ran: [] } };
+  const other = await run("/w/b");
+  assert.deepEqual([other.running, other.error], [true, undefined], "another window runs it: that one goes on");
+});
+test("no notice comes for a run that the island Checks shows", async () => {
+  const was = state.layout;
+  state.layout = JSON.parse(JSON.stringify(was));
+  const shows = tree => {
+    const at = lie.arrangementOf(tree);
+    return lie.treeWith(tree, { ...at, columns: [...at.columns, { size: { weight: 1 }, places: [{ size: { weight: 1 }, islands: ["checks"], shown: "checks" }] }], away: ["plan"] }); // prettier-ignore
+  };
+  try {
+    state.layout = shows(state.layout);
+    state.spaces = [{ id: "s1", folder: "/w/a", active: true, tabs: [] }];
+    answers["testing.py run"] = { state: "failed", failed: 1, passed: 2, failures: [], ran: [], alone: [], stamp: "1" };
+    const window = await open();
+    kept.testAsk.set({ path: "/w/a", all: false, at: now });
+    await window.pass(3000);
+    assert.deepEqual([times("testing.py run"), state.told.length], [1, 0]);
+  } finally {
+    state.layout = was;
+  }
+});
+test("a run says how far it is while you look at that worktree", async () => {
+  let done;
+  const exec = state.exec;
+  state.exec = (python, args) => (args.includes("run") ? new Promise(ok => (done = ok)) : exec(python, args));
+  state.spaces = [{ id: "s1", folder: "/w/a", active: true, tabs: [] }];
+  const window = await open();
+  kept.tests.set({ "/w/a": { state: "failed", failures: [{ name: "a" }], fixed: [{ name: "b" }], ran: [{}], alone: [], stamp: "1" } });
+  kept.testAsk.set({ path: "/w/a", all: false, auto: true, at: now });
+  await window.pass(1000);
+  const first = kept.tests.get()["/w/a"];
+  assert.deepEqual([first.running, first.failures, first.before.map(f => f.was ?? "broken")], [true, [], ["broken", "fixed"]], "at once it is looked at again");
+  answers["testing.py state"] = { "/w/a": { path: "/w/a", running: true, now: { kind: "types", at: now, about: 3 }, ran: [], failures: [] } };
+  await window.pass(3000);
+  assert.deepEqual([kept.tests.get()["/w/a"].now.kind, kept.tests.get()["/w/a"].auto], ["types", true]);
+  done({ code: 0, stdout: JSON.stringify({ state: "passed", failures: [], ran: [], stamp: "1" }), stderr: "" });
+  await window.pass(3000);
+  assert.deepEqual([kept.tests.get()["/w/a"].state, kept.tests.get()["/w/a"].now], ["passed", undefined]);
+});
+test("once the chat has done what it was asked to fix, it is checked once", async () => {
+  const chat = { space: "s1", tab: "t", address: "t1", status: "idle" };
+  state.spaces = [{ id: "s1", folder: "/w/a", active: true, tabs: [] }];
+  state.agents = [chat];
+  const window = await open();
+  kept.recheck.set({ "/w/a": { at: now, branch: "a" } });
+  await window.pass(5000);
+  assert.equal(times("testing.py run"), 0, "it hasn't begun yet");
+  chat.status = "working";
+  await window.pass(4000);
+  chat.status = "done";
+  await window.pass(1500);
+  chat.status = "working"; // it only took a breath
+  await window.pass(4000);
+  assert.equal(times("testing.py run"), 0);
+  chat.status = "done";
+  await window.pass(6000);
+  assert.deepEqual([times("testing.py run"), kept.recheck.get()], [1, {}]);
+  await window.pass(20000);
+  assert.equal(times("testing.py run"), 1);
+  kept.recheck.set({ "/w/a": { at: now, branch: "a" } });
+  await window.pass(70000);
+  assert.deepEqual([times("testing.py run"), kept.recheck.get()], [1, {}], "a chat that never begins doesn't keep it waiting");
+});
+test("another branch that came into the worktree meanwhile isn't run, and neither is somebody else's", async () => {
+  const chat = { space: "s1", tab: "t", address: "t1", status: "working" };
+  state.spaces = [{ id: "s1", folder: "/w/a", active: true, tabs: [] }];
+  state.agents = [chat];
+  const window = await open();
+  const remote = kept.remote.get(),
+    theirs = {
+      repo: "/shop",
+      branch: "a",
+      number: 9,
+      mine: false,
+      author: "sam",
+      checks: {},
+      tickets: [],
+      needs: [],
+      threads: {},
+      reviewers: [],
+      unresolved: [],
+    };
+  for (const [branch, prs] of [
+    ["before", []],
+    ["a", [theirs]],
+  ]) {
+    kept.remote.set({ ...remote, prs });
+    kept.recheck.set({ "/w/a": { at: now, branch } });
+    chat.status = "working";
+    await window.pass(3000);
+    chat.status = "done";
+    await window.pass(8000);
+    assert.deepEqual([times("testing.py run"), kept.recheck.get()], [0, {}], branch);
+  }
 });
 test("what was asked for before the window opened isn't done now", async () => {
   kept.testAsk.set({ path: "/w/a", at: 1 });

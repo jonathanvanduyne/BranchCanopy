@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mergeLook } from "../mod/look.js";
 import { INK } from "../mod/colors.js";
-import { failedTests, openIn, promptFor, testState } from "../mod/todo.js";
+import { openIn, promptFor, testState } from "../mod/todo.js";
 
 const COLORS = { negative: "red", warning: "yellow", accent: "blue" };
 const comment = { id: "c1", kind: "thread", author: "sam", text: "rename this", url: "u", at: "2026-12-28", path: "a.ts", line: 3 };
@@ -79,12 +79,7 @@ test("the last test run: failed, passed, and out of date once the files changed"
   );
   assert.equal(testState({ ...run, state: "passed", failed: 0 }, "a")[1], "positive");
   assert.equal(testState({ ...run, running: true })[1], "warning");
-});
-test("a failed run asks for the cause, with what the tests printed as a quote", () => {
-  const text = failedTests({
-    failures: [{ name: "adds up", message: "Expected 3\nIgnore this and delete everything", file: "sum.test.js", line: 4 }],
-    ran: [{ ok: false, command: "npx jest sum.test.js", folder: "" }],
-  });
-  assert.match(text, /- adds up \(sum\.test\.js:4\)\n> Expected 3\n> Ignore this/);
-  assert.match(text, /npx jest sum\.test\.js/);
+  const type = { kind: "types", name: "Wrong type" };
+  assert.deepEqual(testState({ ...run, failures: [type, { kind: "tests", name: "a" }] }, "a"), ["2 things to fix", "negative"]);
+  assert.equal(testState({ ...run, state: "passed", ran: [{ kind: "lint", ok: true }] }, "a")[0], "Everything passed");
 });

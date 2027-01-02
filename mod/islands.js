@@ -11,6 +11,7 @@ import {
   arrangementOf,
   barOf,
   fitted,
+  foldsOf,
   hiding,
   nameOf,
   removed,
@@ -32,6 +33,7 @@ export const ABOUT = {
   summary: { name: "Summary", mark: "file-text", words: "The ticket, the pull request, its comments and errors" },
   chat: { name: "Chat", mark: "terminal", words: "Your AI tool, and the terminals" },
   plan: { name: "Plan", mark: "layers", words: "What is going to be built: steps, files and tables" },
+  checks: { name: "Checks", mark: "mods/canopy/flask.svg", words: "Does it work? Types, tests, the code host's checks, and your app" },
 };
 /** Which ones can be had now. */
 export const offered = () => Object.keys(ISLANDS).filter(id => id !== "plan" || prefers("plan_board"));
@@ -267,6 +269,14 @@ export function bring(id, instead = null) {
   if (other?.islands.length === 1) other.hidden = true;
   if (there) rearrange(to);
   else change(to);
+}
+const NARROW = 1300; // a window without room for the files, the chat and one more
+/** Shows one that isn't always there, or puts it away. In a narrow window the files make room for it. */
+export function show(id, on = foldsOf(layout())[id]) {
+  if (on !== foldsOf(layout())[id]) return; // it is like that already
+  if (!on) return putAway([id]);
+  const wide = (kept.wide.get() ?? 0) / (settings().zoom || 1);
+  bring(id, wide && wide < NARROW ? "files" : null);
 }
 /** Hides places for a while, and shows others: `keeps` says for each whether it is there. */
 export function fold(keeps, still = false) {

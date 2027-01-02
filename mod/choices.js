@@ -83,8 +83,8 @@ export function choices({
       id: "tests",
       icon: "mods/canopy/flask.svg",
       tone: tone === "neutral" ? null : tone,
-      title: tests ? "See the tests" : "Run the tests",
-      about: tests ? words : "Only those that belong to what changed here",
+      title: tests ? "See the checks" : "Check it",
+      about: tests ? words : "Types, lint and tests, for what changed here",
       go: !tests,
     });
   }
@@ -108,6 +108,6 @@ const told = doing => doing.join(", ").replace(/^./, c => c.toUpperCase());
 /** What the dots on a card tell before you open them: [theme color, words], the most pressing first, or null. */
 export function hint({ on, stack, tests, stamp }) {
   const [words, tone] = on.includes("tests") && tests ? testState(tests, stamp) : [null, "neutral"];
-  if (tone === "warning" || tone === "negative") return [tone, `Tests: ${words}`];
+  if (tone === "warning" || tone === "negative") return [tone, `Checks: ${words}`];
   return on.includes("stack") && stack && stack[1] !== "neutral" ? [stack[1], `App: ${stack[0]}`] : null;
 }
