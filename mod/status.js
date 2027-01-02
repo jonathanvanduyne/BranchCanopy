@@ -2,6 +2,7 @@
 // Two tiles say it at a glance and open their pages; below them, the details, what to do, the unresolved comments and the errors.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
+import { number } from "./chip.js";
 import { notify } from "herdr";
 import { button } from "./button.js";
 import { INK, TINT } from "./colors.js";
@@ -45,6 +46,7 @@ import {
 } from "./data.js";
 import { Errors, howMany } from "./errors.js";
 import { trouble } from "./mistakes.js";
+import { grip } from "./grip.js";
 import { kept } from "./kept.js";
 import { endOf } from "./order.js";
 import { legible } from "./palette.js";
@@ -736,6 +738,9 @@ export class Status {
   }
 
   render() {
+    return this.draw().child(grip(this, "summary", theme()));
+  }
+  draw() {
     const t = theme(),
       sel = current(),
       data = kept.remote.get(),
@@ -747,6 +752,7 @@ export class Status {
       { tickets, rows, open } = openOn(pr, sel?.tickets ?? [], t);
     const root = v_flex()
       .id("canopy-status")
+      .relative()
       .size_full()
       .min_h(0)
       .overflow_hidden()
@@ -782,22 +788,7 @@ export class Status {
           .text_color(tab === id ? t.foreground : t.dim)
           .hover(s => s.bg(t.hover))
           .child(label)
-          .when(count > 0, el =>
-            el.child(
-              h_flex()
-                .h(15)
-                .min_w(15)
-                .px(4)
-                .items_center()
-                .justify_center()
-                .rounded(circle(15))
-                .bg(color)
-                .text_size(TEXT.mini)
-                .font_semibold()
-                .text_color(t.chrome)
-                .child(String(count)),
-            ),
-          ),
+          .when(count > 0, el => el.child(number(count, color, t.chrome))),
         () => showUpdates(id),
       );
     const owner = ownerOf(sel);

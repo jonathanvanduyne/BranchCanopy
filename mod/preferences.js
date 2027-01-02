@@ -5,6 +5,7 @@ import { Popover, h_flex, v_flex } from "gpui-base";
 import { fonts, playSound, settings } from "herdr";
 
 import { button, closeX, tab } from "./button.js";
+import { openArranger } from "./islands.js";
 import { THEMES, TINT, themeOf } from "./colors.js";
 import { agentName, icon, inNoteFont, prefers, press } from "./data.js";
 import {
@@ -586,7 +587,14 @@ const pages = (dialog, t) => ({
       "",
       t,
       row("When BranchCanopy opens, show", "The islands beside the chat", t, choice(dialog, "open_with", OPEN_WITH, t), "islands focus summary files"),
-      row("What moves", "Menus that slide, dots that glide", t, choice(dialog, "motion", MOTION, t), "motion animation less"),
+      row(
+        "Where the islands are",
+        "Move them, add more, and keep layouts under a name",
+        t,
+        button("arrange-islands", "Arrange", "quiet", t, () => (dialog.close(), openArranger()), { size: "compact", mark: "mods/canopy/islands.svg" }),
+        "layout drag resize columns hide show panel order",
+      ),
+      row("What moves", "Menus that slide, dots that glide, islands that find their place", t, choice(dialog, "motion", MOTION, t), "motion animation less"),
       setting(dialog, "logo", "Logo in the corner", "Off, your worktrees get its room", t),
       setting(dialog, "colored_frames", "Frames in the worktree's color", "Shows at a glance which worktree you are in", t),
       setting(

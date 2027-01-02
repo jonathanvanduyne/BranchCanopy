@@ -38,6 +38,7 @@ import { CodeEditor } from "./editor.js";
 import { git } from "./git.js";
 import { indentOf, stepOf } from "./indent.js";
 import { kept } from "./kept.js";
+import { takesBack } from "./keys.js";
 import { legible } from "./palette.js";
 import { anythingNext, nextPage } from "./next.js";
 import { LOG, compare, diffRows, parseBlame, parseLog } from "./parse.js";
@@ -72,6 +73,7 @@ export class Viewer {
       this.check(cx);
       if (this.unkept && Date.now() - this.unkept > 800) this.keep();
     });
+    takesBack(cx);
     cx.timer.every(40, cx => this.editor.follow(cx));
     cx.timer.every(400, cx => this.blame(cx));
   }

@@ -8,6 +8,7 @@ import { INK, RAINBOW, TINT } from "./colors.js";
 import { PAD, TAB, carry, drawable, tabbed } from "./columns.js";
 import { mono, prefers, zoomed } from "./data.js";
 import { indentOf, stepOf } from "./indent.js";
+import { writes } from "./keys.js";
 import { ROUND } from "./sizes.js";
 import { colors, editorSyntax, highlightJob, highlightStep, renderLine } from "./syntax.js";
 import { theme } from "./theme.js";
@@ -70,10 +71,13 @@ export class CodeEditor {
       this.changed(cx);
       cx.notify();
     });
+    const { code } = this;
+    for (const event of ["focus", "blur"]) code.on(event, () => writes("editor", code, event === "focus"));
     this.lines = null;
     this.take(text, cx);
   }
   close() {
+    if (this.code) writes("editor", this.code, false);
     this.code?.release();
     this.code = null;
     this.lines = null;

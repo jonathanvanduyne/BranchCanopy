@@ -7,6 +7,11 @@ For whoever uses BranchCanopy: what you can do now, in a sentence or two. The ne
 ### New
 
 - **A timeline of everything new.** `Releases`, in the settings, shows where your window is, what came after it, and what isn't merged yet. Try one before it is in, or go back to an earlier one. It asks before it changes your window.
+- **Put the islands where you want them.** Drag one by the handle at its top: it hangs on your mouse, a dotted place shows where it will land, and the others flow around that. Drag the gap between two to resize them: the line stays where both are the same size. Put some away, let two share a place with `Shift`, and keep your layouts under a name. Every step can be undone. Click a handle twice to arrange all of them.
+
+### Better
+
+- The plan board is an island like the others: move it, resize it, or give it a place next to the chat.
 
 ## 31 December 2026
 

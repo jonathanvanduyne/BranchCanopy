@@ -55,7 +55,8 @@ import {
 import { COMMANDS, listen } from "./commands.js";
 import { dots } from "./dots.js";
 import { SLIM, alone, folded, oneByOne, planned, showing, tabs } from "./fold.js";
-import { fold } from "./focus.js";
+import { crowd, open } from "./focus.js";
+import { openArranger } from "./islands.js";
 import { busyHomes } from "./home.js";
 import { kept } from "./kept.js";
 import { gearDot, gearTip } from "./about.js";
@@ -82,6 +83,7 @@ const LIGHTS = 78,
   ASKED = 104,
   STUCK = 92,
   GEAR = 30,
+  ISLANDS = 1600 /* the narrowest header with the button to arrange them beside the gear: in a smaller one a card needs the room */,
   LOGO = 28.8 /* so that its stripes are whole pixels apart */,
   WORDS = 900 /* the narrowest header with its name in it */,
   AMPLE = 1200 /* and the narrowest one with words around the branch at its start */,
@@ -138,9 +140,10 @@ export class Strip {
     cx.timer.every(60, cx => this.menus(cx));
     cx.timer.every(1000, () => lineUp());
     cx.timer.every(250, () => this.fit());
+    cx.timer.every(500, crowd);
     listen(cx, COMMANDS);
     const how = kept.config.get() && prefers("open_with");
-    if (how && how !== "last") cx.timer.after(400, () => fold({ files: how === "focus", summary: how === "focus" }));
+    if (how && how !== "last") cx.timer.after(400, () => open(how));
   }
 
   /** Gives the header the height that its rows need: see `headerHeight`. */
@@ -608,7 +611,8 @@ export class Strip {
       several = Boolean(style),
       words = this.width >= (several ? ROOMY : WORDS),
       START = Math.ceil(AT) + (branded ? logoWidth(LOGO, words) + 14 : 0),
-      side = buttons ? 3 * BUTTON : 0;
+      side = buttons ? 3 * BUTTON : 0,
+      end = this.width >= ISLANDS ? 2 * GEAR : GEAR;
     const t = theme(),
       every = worktrees(),
       sel = current(every),
@@ -629,7 +633,7 @@ export class Strip {
     const now = busy() ? job() : null,
       coming = now?.kind === "create" && !every.some(w => w.repo === now.repo && w.branch === now.branch) ? now : null;
     const loose = loosePrs(every).filter(p => !(coming?.repo === p.repo && coming.branch === p.branch));
-    const room = Math.max(0, this.width - side - LEFT - GEAR - GAP - (asked ? ASKED + GAP : 0) - (hold ? STUCK + GAP : 0) - 10 - GAP);
+    const room = Math.max(0, this.width - side - LEFT - end - GAP - (asked ? ASKED + GAP : 0) - (hold ? STUCK + GAP : 0) - 10 - GAP);
     // The row, from left to right. `want`: how wide a card would like to be, `fixed`: how wide a bracket is, `draw`: at which place, and how wide.
     const candidates = [
       ...all.map(w => ({
@@ -824,7 +828,7 @@ export class Strip {
       .when(asked > 0, el =>
         el.child(
           this.counted(
-            side + 10 + GEAR + GAP + (hold ? STUCK + GAP : 0),
+            side + 10 + end + GAP + (hold ? STUCK + GAP : 0),
             ASKED,
             now,
             openReviews,
@@ -856,7 +860,7 @@ export class Strip {
       .when(hold > 0, el =>
         el.child(
           this.counted(
-            side + 10 + GEAR + GAP,
+            side + 10 + end + GAP,
             STUCK,
             now,
             openStuck,
@@ -865,6 +869,26 @@ export class Strip {
               size: "header",
               tip: [`${many(hold, "worktree")} on hold`, calling && `${calling} of them ${calling === 1 ? "needs" : "need"} you`].filter(Boolean).join("\n"),
             }).size_full(),
+          ),
+        ),
+      )
+      .when(end > GEAR, el =>
+        el.child(
+          press(
+            h_flex()
+              .id("strip-islands")
+              .absolute()
+              .right(side + 10 + GEAR)
+              .top(TOP)
+              .w(GEAR)
+              .h(CARD)
+              .items_center()
+              .justify_center()
+              .rounded(ROUND.card)
+              .hover(s => s.bg(t.hover))
+              .tooltip("Arrange the islands: move, add and put away")
+              .child(icon("mods/canopy/islands.svg", 15, legible(t.dim, t, null, { ground: INK.header, least: 3 }))),
+            () => openArranger(),
           ),
         ),
       )

@@ -3,7 +3,7 @@ import { svg } from "gpui-kit";
 import { appHome, exec, notify, openOverlay, panes, readTextFile, run, settings, spaces, window, writeTextFile } from "herdr";
 import { INK, themeOf } from "./colors.js";
 import { DEFAULTS, DENSITY, NOTE_FONTS } from "./defaults.js";
-import { bring } from "./focus.js";
+import { bring } from "./islands.js";
 import { kept, once } from "./kept.js";
 import { trouble, withError } from "./mistakes.js";
 import { ordered } from "./order.js";

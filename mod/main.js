@@ -13,7 +13,9 @@ import { dress } from "./palette.js";
 import { theme } from "./theme.js";
 import { Edge } from "./edge.js";
 import { Explorer } from "./explorer.js";
+import { Arranger } from "./arranger.js";
 import { Rail } from "./focus.js";
+import { Tabs } from "./grip.js";
 import { Idle } from "./idle.js";
 import { Menu } from "./menu.js";
 import { New } from "./new.js";
@@ -46,6 +48,8 @@ const PARTS = {
   progress: Progress,
   edge: Edge,
   rail: Rail,
+  tabs: Tabs,
+  arranger: Arranger,
   board: Board,
   pr: Pull,
   stack: Stack,
