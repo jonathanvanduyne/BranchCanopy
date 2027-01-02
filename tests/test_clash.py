@@ -75,7 +75,7 @@ class Clash(unittest.TestCase):
         self.write(self.b, "new.txt", "theirs\n")
         self.write(self.a, "map.txt", self.text(n5="mine"))
         os.remove(self.b / "map.txt")
-        self.assertEqual(self.look(), [("new.txt", 1)], "it could be new.txt now: that isn't told before it is added")
+        self.assertEqual(self.look(), [], "it could be one of the new ones now: that isn't told before it is added")
         self.git(self.b, "rm", "-q", "--cached", "map.txt")
         self.write(self.a, "a.png", b"\0mine")
         self.write(self.b, "a.png", b"\0theirs")
@@ -139,6 +139,26 @@ class Clash(unittest.TestCase):
         self.write(self.a, "moon.txt", self.text(n5="mine"))
         self.assertEqual(self.look(), [("moon.txt", 5)], "where it is now")
         self.assertFalse(self.merges())
+
+    def test_what_may_have_moved_isnt_told(self):
+        (self.a / "lib").mkdir()
+        os.rename(self.a / "map.txt", self.a / "lib" / "moon.txt")
+        self.write(self.b, "map.txt", self.text(n5="theirs"))
+        self.assertEqual(self.look(), [])
+        self.assertEqual(clash.look(str(self.b), "main", [str(self.a)]), [])
+        self.assertTrue(self.merges())
+
+    def test_moved_by_both_and_not_added(self):
+        for path, word in ((self.a, "n3"), (self.b, "n15")):
+            os.rename(path / "map.txt", path / "moon.txt")
+            self.write(path, "moon.txt", self.text(**{word: "new"}))
+        self.assertEqual(self.look(), [])
+        self.assertTrue(self.merges())
+
+    def test_an_empty_new_file(self):
+        self.both("pkg/__init__.py", "", "import moon\n")
+        self.assertEqual(self.look(), [])
+        self.assertTrue(self.merges())
 
     def test_moved_by_both(self):
         for path, word in ((self.a, "n3"), (self.b, "n15")):

@@ -249,6 +249,17 @@ test("what can't be shown goes, and code stays as it is", () => {
   same("~~~~\n```\n<br>\n~~~\n[a](#b)\n~~~~");
   assert.deepEqual(["a.md", "A.MARKDOWN", "a.mdx", "md"].map(isMarkdown), [true, true, false, false]);
 });
+test("what you wrote never goes without a word", () => {
+  const same = text => assert.equal(forReading(text), text);
+  same("# A\n<!-- TODO\nAll of this\n\n## More");
+  assert.equal(forReading("<!--> a\n<!---> b\n-->"), " a\n b\n-->");
+  same("a `b\n<b> c` d");
+  same("```rust\n#![allow(x)]\n```\n\nif (![1].length)");
+  assert.equal(forReading("a\rb\r\nc"), "a\nb\nc");
+  const bold = "- **one**: _two_\n".repeat(400);
+  same(bold);
+  same(`\`\`\`c\n${"some_long_name = 1;\n".repeat(400)}\`\`\``);
+});
 test("nothing in a page can be a picture that is loaded", () => {
   const at = "https://evil.example/p.png";
   for (const text of [
@@ -282,29 +293,53 @@ test("a file in which too much is inside of something else isn't drawn", () => {
     ">".repeat(400),
     "- ".repeat(400),
     "> 1. ".repeat(50),
-    `${"*".repeat(3000)}a`,
-    "*a ".repeat(3000),
     "[".repeat(3000),
     `${" ".repeat(400)}- a`,
+    `<b>${"> ".repeat(2000)}`,
+    `<!-- x -->${"> ".repeat(2000)}`,
+    `[>](#a)${"> ".repeat(2000)}`,
+    Array.from({ length: 12 }, (_, k) => `> ${" ".repeat(76 * k)}${"- ".repeat(25)}a`).join("\n"),
+    "[^a]:".repeat(1000),
+    "[^a\\]b]:".repeat(1000),
+    "-\t".repeat(30),
+    "- ```\n".repeat(600),
+    "1. ~~~ js\n\n".repeat(600),
+    "* > <pre>\n".repeat(600),
+    "- $$\n".repeat(600),
+    "- \n  $$\n".repeat(600),
+    "\t~~~1. \n1.     \n".repeat(600),
   ])
-    assert.ok(tooDeep(bad), bad.slice(0, 20));
+    assert.ok(tooDeep(forReading(bad)), bad.slice(0, 20));
+  // Stars are kept from making anything bold instead: with a space after them, they can't begin it.
+  for (const bad of [
+    `${"*".repeat(3000)}a`,
+    "*a ".repeat(600) + "b* ".repeat(600),
+    "*\ufeffa ".repeat(600),
+    "\\\\*a *a\n".repeat(600),
+    "~~a ".repeat(600),
+    "__a ".repeat(600),
+  ])
+    assert.doesNotMatch(forReading(bad), /(?:[*_]|(?<!~)~)(?![*_~\u200a])/, bad.slice(0, 20));
   for (const fine of [
     "> > quoted\n\n- a\n  - b\n    - c",
     "| *a* | snake_case_name | [b](c) |\n".repeat(600),
-    "**bold** and *italic*\n\n".repeat(2000),
+    "**bold** and *italic*\r\n\r\n".repeat(2000),
     "a".repeat(50000),
+    "- <https://x.y/z>\n".repeat(300),
+    "- a\n\n  ```\n  b\n  ```\n".repeat(90),
     `${" ".repeat(300)}art`,
   ])
-    assert.ok(!tooDeep(fine), fine.slice(0, 20));
-  for (const name of ["README.md", "CHANGELOG.md", "design/README.md", "brand/README.md"])
-    assert.ok(!tooDeep(readFileSync(new URL(`../${name}`, import.meta.url), "utf8")), name);
+    assert.ok(!tooDeep(forReading(fine)), fine.slice(0, 20));
+  for (const name of ["README.md", "CHANGELOG.md", "design/README.md", "brand/README.md"]) {
+    const page = forReading(readFileSync(new URL(`../${name}`, import.meta.url), "utf8"));
+    assert.ok(!tooDeep(page) && !page.includes("\u200a"), name);
+  }
 });
 test("any text is read in time", () => {
   for (const some of ["<!--", "![", "[![a](", "`", "```\n", "---\n", "[a](#", "![a](b", "![a](", "<!-- -->", "<!--\n```\n", "<p ", "<img ", "> ", "*a "]) {
     const at = Date.now();
     const text = some.repeat(200000 / some.length);
-    tooDeep(text);
-    forReading(text);
+    tooDeep(forReading(text));
     assert.ok(Date.now() - at < 400, `${some} took ${Date.now() - at} ms`);
   }
 });

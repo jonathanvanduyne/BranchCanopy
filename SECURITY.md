@@ -14,5 +14,6 @@ Only the newest `main` gets fixes. To update: settings, `Releases`, `Update`. Or
 
 - A Jira or Azure DevOps token that ends up in a file, a log, an error message or at the wrong site
 - Text from a ticket, a pull request, a comment or a branch name that runs as a command
+- A file of a branch that loads something from the web, runs something, or ends the app, only because you opened it to read
 - An update that installs anything else than a branch of this repository, or without a click
 - Anything that deletes or pushes work without being asked

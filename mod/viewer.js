@@ -232,9 +232,9 @@ export class Viewer {
     if (text === this.text && this.page !== null) return;
     this.text = text;
     this.cut = text.length > MAX_PAGE;
-    const page = text.slice(0, MAX_PAGE);
+    const page = forReading(text.slice(0, MAX_PAGE));
     if (tooDeep(page)) throw new Error("No preview: too much in this file is inside of something else. Switch to File to read it");
-    this.page = forReading(page);
+    this.page = page;
     this.note = null;
   }
   /** That page. */

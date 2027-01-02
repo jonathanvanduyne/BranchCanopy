@@ -48,6 +48,12 @@ def moved(path, base):
     return dict(zip(parts[1::3], parts[2::3]))
 
 
+@lru_cache(None)
+def lost(path):
+    """The files that were deleted without telling git. Any new one could be one of these, at another place: that can't be told before it is added."""
+    return names(git(path, "ls-files", "--deleted", "-z"))
+
+
 def own(path, default, new):
     """What a worktree's branch changes itself, or None if that can't be told. What it merged in from the default branch isn't from here."""
     try:
@@ -83,15 +89,16 @@ def changes(path, base, f, new):
     to compare. `new`: git doesn't know it yet."""
     if new:
         text = read(path, f)
+        if text == b"" or lost(path):
+            return [], f
         return (None if text is None or b"\0" in text else [(1, 1, [line.split(b"\r")[0] for line in text.split(b"\n")], 1)]), f  # without line ends, as git's answer comes
     now = f
     if large(path, f):
         return None, f
     if changed(path, base).get(f) == "D":
         now = moved(path, base).get(f, f)
-        near = (n for n in fresh(path) if os.path.basename(n) == os.path.basename(f) or os.path.dirname(n) == os.path.dirname(f))
-        if now == f and next(near, None) and git(path, "ls-files", "--", f):
-            return [], f  # it may have moved there: git tells only once that is added
+        if now == f and f in lost(path) and fresh(path):
+            return [], f
     out, lines = [], git(path, *DIFF, "--find-renames", "--unified=0", base, "--", *dict.fromkeys([f, now])).split("\n")
     for line in lines:
         m = HUNK.match(line)
@@ -134,9 +141,9 @@ def pair(mine, default, here, theirs):
     both -= {*moved(mine, base).values(), *moved(theirs, base).values()} if both else set()  # these are looked at under their old name
     files = []
     for f in sorted(both)[:MOST]:
-        (a, name), (b, _) = changes(mine, base, f, f in new), changes(theirs, base, f, f in other)
+        (a, name), (b, other_name) = changes(mine, base, f, f in new), changes(theirs, base, f, f in other)
         if a is None or b is None:  # a picture, say: then it is the same or it isn't
-            line = 1 if (a is None) == (b is None) and read(mine, f) != read(theirs, f) else None
+            line = 1 if (a is None) == (b is None) and read(mine, name) != read(theirs, other_name) else None
         else:
             line = clash(a, b)
         if line is not None:
@@ -145,7 +152,7 @@ def pair(mine, default, here, theirs):
 
 
 def look(mine, default, others):
-    for kept in (fresh, changed, moved, changes):
+    for kept in (fresh, lost, changed, moved, changes):
         kept.cache_clear()
     here = own(mine, default, fresh(mine))
     found = system.together([partial(pair, mine, default, here, other) for other in others])
