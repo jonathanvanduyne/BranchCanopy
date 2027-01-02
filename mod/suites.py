@@ -1,4 +1,4 @@
-"""Which tests a project has, and which of them belong to the files that changed: read from the project itself, for any language.
+"""Which checks a project has (types, lint and tests), and which of them belong to the files that changed: read from the project itself, for any language.
 
 A suite is {folder, command}, as `tests` in canopy.json holds it. In its command BranchCanopy fills in, from the suite's folder:
   $FILES    the test files that belong to the changes      $MODULES  the same as Python modules (a.b.test_c)
@@ -16,8 +16,8 @@ from suggest import LOCKS, SKIPPED, text, there
 
 DEEP, MOST = 3, 8  # folders down, suites
 LANGUAGES = {  # words in a command -> what the files it is about end in
-    r"vitest|jest|mocha|ava|node|npm|npx|pnpm|yarn|bunx?|deno|playwright|react-scripts|tsx": "js jsx ts tsx mjs cjs mts cts vue svelte",
-    r"pytest|python3?|unittest|django|manage\.py|tox|nox": "py",
+    r"vitest|jest|mocha|ava|node|npm|npx|pnpm|yarn|bunx?|deno|playwright|react-scripts|tsx|tsc|vue-tsc|eslint|biome|oxlint": "js jsx ts tsx mjs cjs mts cts vue svelte",
+    r"pytest|python3?|unittest|django|manage\.py|tox|nox|ruff|mypy|pyright|flake8": "py",
     r"go": "go", r"cargo|nextest": "rs", r"rspec|rails|rake|ruby": "rb", r"phpunit|pest|php|artisan": "php",
     r"mvnw?|gradlew?": "java kt kts groovy scala", r"dotnet": "cs fs vb razor", r"mix": "ex exs", r"swift|xcodebuild": "swift", r"dart|flutter": "dart",
 }
@@ -26,6 +26,20 @@ PROSE = re.compile(r"(?:^|/)(?:docs?|\.github|\.vscode|\.idea)/|\.(?:md|mdx|rst|
 TEST = re.compile(r"(?:^|/)(?:test_[^/]+|[^/]+[._-](?:test|spec)s?|[^/]*[a-z0-9](?:Tests?|Spec|TestCase)|tests)\.[a-z]+$|(?:^|/)__tests__/[^/]+$")
 COMMON = {"index", "utils", "util", "helpers", "models", "views", "main", "mod", "lib", "types", "__init__", "constants", "config", "app", "urls", "admin", "serializers", "tasks", "forms", "page", "route", "layout"}
 SLOT = re.compile(r"\$\{(FILES|MODULES|CHANGED|FOLDERS)(?::([-+])((?:[^{}]|\$\{\w+\})*))?\}|\$(FILES|MODULES|CHANGED|FOLDERS)\b")
+
+
+KINDS = ("types", "lint", "tests", "own")  # in the order they run: what is quick and explains the others comes first
+KNOWN = (  # words in a command -> what it checks
+    ("types", r"(?:vue-)?tsc|type-?check|check-types|svelte-check|mypy|pyright"),
+    ("lint", r"eslint|biome|oxlint|stylelint|ruff|flake8|pylint|rubocop|golangci-lint|clippy|lint"),
+    ("tests", r"vitest|jest|mocha|ava|playwright|cypress|karma|pytest|unittest|tox|nox|rspec|phpunit|pest|nextest|tests?|--test"),
+)
+
+
+def kind_of(command):
+    """What a command checks: "types", "lint", "tests", or "own" for one that is known only to you."""
+    said = re.sub(r"\$\{?\w+", " ", command)
+    return next((kind for kind, words in KNOWN if re.search(rf"(?<![\w./-])(?:{words})(?![\w-])", said)), "own")
 
 
 # --- what a project has ---------------------------------------------------------------
@@ -63,6 +77,39 @@ def package(root, folder):
     if simple and node:
         return f"{script[:len(script) - len(node[1])]} ${{FILES:-{node[1].strip()}}}", False
     return f"{npm} test", False
+
+
+def beside(root, folder):
+    """The type check and the linter of a folder, as commands. Only those that the project has set up, and none that could change a file."""
+    at, out = os.path.join(root, folder), []
+    try:
+        data = json.loads(text(at, "package.json"))
+        scripts, tools = data.get("scripts") or {}, {**(data.get("devDependencies") or {}), **(data.get("dependencies") or {})}
+    except (ValueError, AttributeError, TypeError):
+        scripts, tools = {}, {}
+    npm, execute = manager(root, folder)
+    script = next((n for n in ("typecheck", "type-check", "check-types", "check:types", "types") if re.search(r"\btsc\b|\btypecheck\b|svelte-check|astro check", str(scripts.get(n) or ""))), None)
+    if script:
+        out.append(f"{npm} run {script}")
+    elif "typescript" in tools and there(at, "tsconfig.json") and '"references"' not in text(at, "tsconfig.json"):  # with those, this would look at nothing, and find nothing wrong
+        out.append(f"{execute} {'nuxi typecheck' if 'nuxt' in tools else ('vue-tsc' if 'vue-tsc' in tools else 'tsc') + ' --noEmit'}")
+    if "eslint" in tools and (there(at, *(f"eslint.config.{e}" for e in ("js", "mjs", "cjs", "ts", "mts")), *(f".eslintrc{e}" for e in ("", ".js", ".cjs", ".json", ".yml", ".yaml")))
+                              or there(root, *(f"eslint.config.{e}" for e in ("js", "mjs", "cjs", "ts", "mts")))):
+        out.append(f"{execute} eslint ${{CHANGED:-.}}")
+    elif "@biomejs/biome" in tools and there(at, "biome.json", "biome.jsonc"):
+        out.append(f"{execute} biome lint ${{CHANGED:-.}}")
+    elif "oxlint" in tools:
+        out.append(f"{execute} oxlint --format=unix ${{CHANGED:-.}}")
+    said = text(at, "pyproject.toml") + text(at, "setup.cfg")
+    lock = lambda name: there(at, name) or there(root, name)
+    start = "uv run " if lock("uv.lock") else "poetry run " if lock("poetry.lock") else "pipenv run " if lock("Pipfile.lock") else ""
+    if there(at, "mypy.ini") or "[tool.mypy" in said or "[mypy]" in said:
+        out.append(f"{start}mypy ${{CHANGED:-.}}")
+    elif there(at, "pyrightconfig.json") or "[tool.pyright" in said:
+        out.append(f"{start}pyright ${{CHANGED:-.}}")
+    if there(at, "ruff.toml", ".ruff.toml") or "[tool.ruff" in said:
+        out.append(f"{start}ruff check --output-format=concise ${{CHANGED:-.}}")
+    return out
 
 
 def has_unittests(at):
@@ -165,6 +212,12 @@ def detect(root):
     if not found:
         found = [(f, "", c) for f, c in ((f, runner(root, f)) for f in folders(root)[:60]) if c][:1]
     return [{"folder": f, "command": c} for f, _, c in found[:MOST]]
+
+
+def suggest(root):
+    """All that a project is checked with, as far as its files tell: [{folder, command, kind}], in the order to run it."""
+    seen = [{"folder": f, "command": c} for f in folders(root)[:60] for c in beside(root, f)][:MOST] + detect(root)
+    return sorted(({**s, "kind": kind_of(s["command"])} for s in seen), key=lambda s: KINDS.index(s["kind"]))
 
 
 # --- which of them the changes are about ------------------------------------------------

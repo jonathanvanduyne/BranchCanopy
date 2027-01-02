@@ -1,4 +1,4 @@
-"""Reads what test programs print: which tests failed, where, and with what message. Python 3.9 stdlib only.
+"""Reads what test programs, type checks and linters print: what is wrong, where, and with what message. Python 3.9 stdlib only.
 
 Each reader returns [{name, message, at}], `at` being "file:line", "file" or None, as the program wrote it. They only have to know the plain output that
 every one of these programs has by default, so that no project needs to change its settings.
@@ -209,9 +209,12 @@ def counts(text):
     return passed, failed
 
 
-def read(text, ends=None):
-    """{failures, passed, failed} from a test program's output. `ends`: what its files end in, when that is known."""
+def read(text, ends=None, kind="tests"):
+    """{failures, passed, failed} from a program's output. `ends`: what its files end in, when that is known."""
     text = plain(text)
+    if kind in ("types", "lint"):  # all of them: who asks leaves out those in other files first
+        found = list({(f["name"], f["at"]): f for f in problems(text)}.values())
+        return {"failures": found[:1000], "passed": None, "failed": len(found)}
     readers = [r for end, all_ in READERS.items() if ends is None or end in ends for r in all_]
     failures = next((found for found in (r(text) for r in readers) if found), [])
     seen, out = set(), []
@@ -219,8 +222,46 @@ def read(text, ends=None):
         if (f["name"], f["at"]) not in seen:
             seen.add((f["name"], f["at"]))
             out.append(f)
+    if kind == "own" and not out:  # one of your own may print anything: a line for each problem is enough
+        out = problems(text)
     passed, failed = counts(text)
     return {"failures": out[:MOST], "passed": passed, "failed": max(failed or 0, len(out)) if out or failed is not None else None}
+
+
+FILE = r"(?:[A-Za-z]:[\\/])?[^\s:()'\"][^:()\n'\"]*\.\w+"
+SAYS = (  # one line for each problem. What only warns is no problem
+    re.compile(rf"^(?P<file>{FILE})\((?P<line>\d+),\d+\): (?P<level>error|warning) (?P<rule>\w+): (?P<said>.+)$"),  # tsc
+    re.compile(rf"^\s*(?P<file>{FILE}):(?P<line>\d+)(?::\d+)?:?(?: -)? (?:(?P<level>error|warning|note|info|hint)\b:? ?)?(?P<rule>TS\d+(?=: )|[A-Z]+\d+(?= ))?:? ?(?:\[\*\] )?(?P<said>\S.*)$"),
+)
+
+
+def problems(text):
+    """[{name, message, at, rule}]: what type checks and linters found, in their own words."""
+    out, file, head = [], None, None
+    for line in plain(text).split("\n"):
+        row = re.match(r"^\s+(\d+):\d+\s+(error|warning)\s+(.+?)(?:\s{2,}(\S+))?\s*$", line) if file else None
+        if row:  # eslint: the file has a line of its own, above its problems
+            if row[2] == "error":
+                out.append({**fail(row[3], "", f"{file}:{row[1]}"), "rule": row[4]})
+            continue
+        if re.match(rf"^{FILE}$", line):
+            file = line.strip()
+            continue
+        biome = re.match(rf"^({FILE}):(\d+):\d+ ((?:lint|parse|suppressions)\S*)", line)
+        if biome:
+            head = biome
+            continue
+        if head:
+            said = re.match(r"^\s*[×✖✘] (.+)$", line)
+            if said:
+                out.append({**fail(said[1], "", f"{head[1]}:{head[2]}"), "rule": head[3]})
+                head = None
+            continue
+        m = next((m for m in (r.match(line) for r in SAYS) if m), None)
+        if m and m["level"] in (None, "error"):
+            rule = m["rule"] or (re.search(r"\s+[\[(]([\w/-]+)[\])]$", m["said"]) or [None, None])[1]
+            out.append({**fail(re.sub(r"\s+[\[(][\w/-]+[\])]$", "", m["said"]), "", f"{m['file']}:{m['line']}"), "rule": rule})
+    return out
 
 
 HINTS = (

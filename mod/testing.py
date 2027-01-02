@@ -1,4 +1,4 @@
-"""Runs the tests that belong to what a branch changed, and remembers how they went. Python 3.9 stdlib only.
+"""Runs the checks that belong to what a branch changed (types, lint, tests and commands of your own), and remembers how they went. Python 3.9 stdlib only.
 
   testing.py state   canopy.json data [path]  how the last run of each worktree went, and whether files changed since
   testing.py suggest canopy.json data path    the commands in use, and the ones the project's files suggest
@@ -8,6 +8,11 @@
   testing.py output  canopy.json data path    where the whole output of the last run is
 
 canopy.json has under "tests", per repository, a list of suites (see suites.py). A command only comes from there, and only runs when you ask for it.
+
+What a run came to: {state, at, seconds, stamp, print, all, old, passed, failed, failures, fixed, elsewhere, alone, ran}. `failures`: [{kind, name, message, rule, file, line}], `fixed`:
+those of the run before that are gone, as long as not everything passed in between. `elsewhere`: problems in files that the branch didn't change, which it may not have caused.
+While it runs there are also `running`, `now` ({kind, at, about}: what runs since when, and how many seconds it took last time) and `before` (what was broken until then; `was`: "fixed" for what was fixed already).
+`more`: how many problems there are beyond those in `failures`.
 """
 import hashlib
 import json
@@ -44,6 +49,16 @@ def files_of(state_dir, path):
     """(what the last run came to, its output, held while it runs, there when it should stop)."""
     base = os.path.join(state_dir, "tests", name_of(path))
     return base + ".json", base + ".log", base + ".run", base + ".stop"
+
+
+def so_far(state_dir, path):
+    """Where a run writes how far it is."""
+    return files_of(state_dir, path)[0][:-5] + ".part"
+
+
+def same(f):
+    """What makes two problems the same one. Not its line: that moves while you fix others."""
+    return f.get("kind") or "tests", f["name"], f.get("file")
 
 
 def git(path, *args):
@@ -114,6 +129,11 @@ def state(state_dir, only=None):
                 r["stamp"] = now
                 save(file, r)
         out[r["path"]] = {**r, "running": system.held(file[:-5] + ".run")}
+    for name in (n for n in os.listdir(os.path.join(state_dir, "tests")) if n.endswith(".part")):  # of the first run there is nothing else yet
+        file = os.path.join(state_dir, "tests", name)
+        r = load(file, None) if system.held(file[:-5] + ".run") else None
+        if r and (not only or r["path"] == only) and os.path.isdir(r["path"]):
+            out[r["path"]] = {**r, "running": True}
     return out
 
 
@@ -161,20 +181,25 @@ def launch(command, cwd, env, log, stop):
 
 def run(cfg, state_dir, path, all_=None):
     from reports import hint, plain, read
-    from suites import endings, fill, plan
+    from suites import KINDS, endings, fill, kind_of, plan
     repo = repo_of(cfg, path)
-    suites = commands(cfg, repo["path"])
+    suites = sorted(({**s, "kind": kind_of(s["command"])} for s in commands(cfg, repo["path"])), key=lambda s: KINDS.index(s["kind"]))
     if not suites:
-        raise SystemExit("Say first how this project's tests run")
+        raise SystemExit("Say first how this project is checked")
     result, log, mark, stop = files_of(state_dir, path)
     held = system.hold(mark, 0.5)
     if held is None:
-        raise SystemExit("Its tests are running already")
+        raise SystemExit("It is being checked already")
     if os.path.exists(stop):
         os.remove(stop)
     began, base = time.time(), base_of(path)
     before = changed(path, base)
-    out = {"path": path, "at": int(began * 1000), "all": bool(all_), "stamp": stamp_of(path), "print": fingerprint(path, base, before), "failures": [], "passed": None, "failed": None, "alone": [], "ran": [], "state": "none"}
+    out = {"path": path, "at": int(began * 1000), "all": bool(all_), "stamp": stamp_of(path), "print": fingerprint(path, base, before), "failures": [], "passed": None, "failed": None, "alone": [], "ran": [], "elsewhere": 0, "state": "none"}
+    last, part = load(result, None) or {}, so_far(state_dir, path)
+    took = {(r["folder"], r["kind"]): r["seconds"] for r in last.get("ran") or [] if r.get("seconds") and r.get("kind")}
+    # As long as not everything passed, what got fixed on the way stays in sight.
+    was = [{"kind": "tests", **f} for f in (last.get("failures") or []) + ([{**f, "was": "fixed"} for f in last.get("fixed") or []] if last.get("state") == "failed" else [])]
+    mine = {f for f, _ in before}
     everything = [f for f in git(path, "ls-files", "-co", "--exclude-standard", "-z").split("\0") if f]
     env = {**os.environ, "CI": "true", "NO_COLOR": "1", "FORCE_COLOR": "0", **values(path, repo["path"], ports(state_dir, [w["path"] for w in repo["worktrees"]])[path])}
     codes = []
@@ -185,6 +210,8 @@ def run(cfg, state_dir, path, all_=None):
             if what is None or not os.path.isdir(cwd):
                 continue
             command = fill(suite["command"], what["files"], what["changed"])
+            kind, since = suite["kind"], time.time()
+            save(part, {**out, "before": was, "now": {"kind": kind, "at": int(since * 1000), "about": took.get((suite["folder"], kind))}})
             to.write(f"$ {suite['folder'] + ': ' if suite['folder'] else ''}{command}\n".encode())
             to.flush()
             start = to.tell()
@@ -196,15 +223,20 @@ def run(cfg, state_dir, path, all_=None):
             to.write(b"\n")
             to.flush()
             codes.append(code)
-            got = read(text, endings(suite["command"]))
+            got = read(text, endings(suite["command"]), kind)
             # Only what is named after the files leaves some without a test: the others find out for themselves, or run everything.
-            if re.search(r"\$\{?(?:FILES|MODULES)", suite["command"]) and what["files"]:
+            if kind == "tests" and re.search(r"\$\{?(?:FILES|MODULES|CHANGED)", suite["command"]) and what["changed"]:
                 out["alone"] += [os.path.join(suite["folder"], f) for f in what["alone"]]
+            found = [{"kind": kind, "name": f["name"], "message": f["message"], "rule": f.get("rule"), **place(path, suite["folder"], f["at"])} for f in got["failures"]]
             for key in ("passed", "failed"):
-                if got[key] is not None:
+                if kind == "tests" and got[key] is not None:
                     out[key] = (out[key] or 0) + got[key]
-            out["failures"] += [{"name": f["name"], "message": f["message"], **place(path, suite["folder"], f["at"])} for f in got["failures"]]
-            ran = {"folder": suite["folder"], "command": command[:400], "ok": code == 0}
+            # A type check looks at all files. What is wrong in those that the branch didn't touch was often there before: it counts apart.
+            other = [f for f in found if not all_ and kind in ("types", "lint") and f.get("file") and f["file"] not in mine]
+            found = [f for f in found if f not in other]
+            out["elsewhere"] += len(other)
+            out["failures"] += found
+            ran = {"folder": suite["folder"], "kind": kind, "command": command[:400], "ok": code == 0 or bool(other and not found and isinstance(code, int)), "seconds": round(time.time() - since, 1)}
             if code not in (0, "stopped"):
                 ran["hint"] = hint(text)
                 if not got["failures"]:
@@ -212,11 +244,16 @@ def run(cfg, state_dir, path, all_=None):
             out["ran"].append(ran)
             if code == "stopped":
                 break
-    out["state"] = "stopped" if "stopped" in codes else "late" if "late" in codes else "none" if not codes else "passed" if all(c == 0 for c in codes) else "failed"
+    out["state"] = "stopped" if "stopped" in codes else "late" if "late" in codes else "none" if not codes else "passed" if all(r["ok"] for r in out["ran"]) else "failed"
     out["seconds"] = round(time.time() - began, 1)
-    out["alone"], out["failures"] = out["alone"][:20], out["failures"][:50]
+    still, done = {same(f) for f in out["failures"]}, {r["kind"] for r in out["ran"]} if out["state"] in ("passed", "failed") else set()
+    out["fixed"] = [f for f in was if f["kind"] in done and same(f) not in still][:50]
+    out["more"] = max(0, len(out["failures"]) - 50)
+    out["alone"], out["failures"] = list(dict.fromkeys(out["alone"]))[:20], out["failures"][:50]
     out["old"] = False
     save(result, out)
+    if os.path.exists(part):
+        os.remove(part)
     if os.path.exists(stop):
         os.remove(stop)
     os.close(held)
@@ -231,9 +268,9 @@ def ask_stop(state_dir, path):
 
 
 def suggest(cfg, path):
-    from suites import detect
+    from suites import kind_of, suggest as found
     repo = repo_of(cfg, path)
-    return {"now": commands(cfg, repo["path"]), "options": detect(path)}
+    return {"now": [{**s, "kind": kind_of(s["command"])} for s in commands(cfg, repo["path"])], "options": found(path)}
 
 
 def change(file, path, given):

@@ -55,6 +55,36 @@ class Suggests(unittest.TestCase):
         self.assertEqual(self.detect({"Makefile": "test:\n\techo\n"}), {"": "make test"})
 
 
+class Kinds(unittest.TestCase):
+    setUp = Suggests.setUp
+
+    def suggest(self, given):
+        files(self.dir.name, given)
+        return [(s["kind"], s["command"]) for s in suites.suggest(self.dir.name)]
+
+    def test_types_and_lint_come_first(self):
+        got = self.suggest({"package.json": {"scripts": {"test": "vitest"}, "devDependencies": {"typescript": "5", "vue-tsc": "2", "eslint": "9"}}, "tsconfig.json": "{}", "eslint.config.js": ""})
+        self.assertEqual(got, [("types", "npx vue-tsc --noEmit"), ("lint", "npx eslint ${CHANGED:-.}"), ("tests", "npx vitest ${CHANGED:+related $CHANGED} --run --passWithNoTests")])
+
+    def test_the_projects_own_script_and_none_that_would_change_files(self):
+        got = self.suggest({"package.json": {"scripts": {"type-check": "vue-tsc --build", "lint": "eslint . --fix"}, "devDependencies": {"typescript": "5", "eslint": "9"}}, "tsconfig.json": "{}", ".eslintrc.cjs": "", "yarn.lock": ""})
+        self.assertEqual(got, [("types", "yarn run type-check"), ("lint", "yarn exec eslint ${CHANGED:-.}")])
+
+    def test_what_would_look_at_nothing_is_not_suggested(self):
+        self.assertEqual(self.suggest({"package.json": {"devDependencies": {"typescript": "5"}}, "tsconfig.json": '{"files": [], "references": [{"path": "./a"}]}'}), [])
+        self.assertEqual(self.suggest({"package.json": {"devDependencies": {"eslint": "9"}}}), [], "without rules, eslint only says that it has none")
+
+    def test_python_has_them_too(self):
+        got = self.suggest({"pyproject.toml": "[tool.ruff]\n[tool.mypy]\n", "uv.lock": ""})
+        self.assertEqual(got, [("types", "uv run mypy ${CHANGED:-.}"), ("lint", "uv run ruff check --output-format=concise ${CHANGED:-.}")])
+
+    def test_what_a_command_checks(self):
+        for kind, commands in {"types": ("npx tsc --noEmit", "npm run typecheck", "pnpm exec vue-tsc", "npx nuxi typecheck"), "lint": ("npx eslint .", "uv run ruff check", "npm run lint:css"),
+                               "tests": ("npm test", "go test ./...", "python -m unittest", "node --test", "./mvnw test"), "own": ("./scripts/deploy.sh --dry", "curl localhost/health")}.items():
+            for command in commands:
+                self.assertEqual(suites.kind_of(command), kind, command)
+
+
 class Picks(unittest.TestCase):
     ALL = ["api/a/views.py", "api/a/tests/test_views.py", "api/b/tests/test_views.py", "api/pay.py", "api/tests/test_pay.py", "web/Card.tsx", "web/Card.test.tsx"]
 
@@ -129,6 +159,21 @@ class Reads(unittest.TestCase):
         f = self.first("  Failed A.B.Adds [5 ms]\n  Error Message:\n   Assert.Equal() Failure\n  Stack Trace:\n     at A.B.Adds() in /x/B.cs:line 14\n\nFailed!  - Failed:     1, Passed:     2, Skipped: 0\n", "cs")
         self.assertEqual((f[0]["at"], f[0]["message"], f[1], f[2]), ("/x/B.cs:14", "Assert.Equal() Failure", 2, 1))
 
+    def test_types_and_lint(self):
+        for text, want in (
+            ("src/a.ts(8,3): error TS2322: Type 'x' is not y.\n  More about it.\n", ("Type 'x' is not y.", "src/a.ts:8", "TS2322")),
+            ("src/a.ts:8:3 - error TS2322: Type 'x' is not y.\n\n8   x\n    ~\n\nFound 1 error in src/a.ts:8\n", ("Type 'x' is not y.", "src/a.ts:8", "TS2322")),
+            ("\n/w/src/a.ts\n  3:7   error    'x' is never used  no-unused-vars\n  4:1   warning  Unexpected console  no-console\n\n✖ 2 problems (1 error, 1 warning)\n", ("'x' is never used", "/w/src/a.ts:3", "no-unused-vars")),
+            ("a.py:3: error: Incompatible return value  [return-value]\na.py:3: note: see there\nFound 1 error in 1 file\n", ("Incompatible return value", "a.py:3", "return-value")),
+            ("a.py:1:8: F401 [*] `os` imported but unused\nFound 1 error.\n", ("`os` imported but unused", "a.py:1", "F401")),
+            ("src/a.ts:3:7 lint/style/useConst  FIXABLE  ━━\n\n  × Use const.\n\n  > 3 │ let\n", ("Use const.", "src/a.ts:3", "lint/style/useConst")),
+            ("C:\\w\\a.ts(3,1): error TS1: No.\n", ("No.", "C:\\w\\a.ts:3", "TS1")),
+        ):
+            got = reports.read(text, None, "types")["failures"]
+            self.assertEqual([(f["name"], f["at"], f["rule"]) for f in got], [want])
+        self.assertEqual(reports.read("see http://localhost:3000\nDone in 3s: 4 files\n", None, "lint")["failures"], [])
+        self.assertEqual(reports.read("conf/a.yml:3: no such key\n", None, "own")["failures"][0]["at"], "conf/a.yml:3")
+
     def test_hints(self):
         self.assertEqual(reports.hint("Error: connect ECONNREFUSED 127.0.0.1:5432"), "stack")
         self.assertEqual(reports.hint("sh: vitest: command not found"), "missing")
@@ -150,8 +195,8 @@ class Runs(unittest.TestCase):
     def git(self, *a):
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=self.repo, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
-    def use(self, command):
-        testing.change(self.file, self.repo, json.dumps([{"folder": "", "command": command}]))
+    def use(self, *commands):
+        testing.change(self.file, self.repo, json.dumps([{"folder": "", "command": c} for c in commands]))
         return testing.config(self.file)
 
     def python(self, rest):
@@ -173,6 +218,44 @@ class Runs(unittest.TestCase):
         files(self.repo, {"calc.py": "def add(a, b):\n    return b + a\n"})
         self.assertTrue(testing.state(self.data)[self.repo]["old"])
         self.assertEqual(testing.run(cfg, self.data, self.repo)["state"], "passed")
+
+    def checks(self, types):
+        """A run with a type check that prints this, and the tests."""
+        files(self.dir.name, {"out": types, "show.py": "import sys; t = open(sys.argv[1]).read(); print(t); sys.exit(bool(t))"})
+        show, out = (system.tidy(os.path.join(self.dir.name, n)) for n in ("show.py", "out"))
+        cfg = self.use(self.python("-B -m unittest $MODULES"), self.python(f'"{show}" "{out}" mypy'))
+        return testing.run(cfg, self.data, self.repo)
+
+    def test_what_gets_fixed_stays_until_all_of_it_is(self):
+        Path(self.repo, "calc.py").write_text("def add(a, b):\n    return a - b\n", encoding="utf-8")
+        said = "calc.py:2: error: Wrong type\ncalc.py:3: error: Another\nother.py:1: error: Was there before\n"
+        got = self.checks(types=said)
+        self.assertEqual([r["kind"] for r in got["ran"]], ["types", "tests"], "what is quick comes first")
+        self.assertEqual([(f["kind"], f["name"]) for f in got["failures"]], [("types", "Wrong type"), ("types", "Another"), ("tests", "test_add")])
+        self.assertEqual((got["elsewhere"], got["fixed"], got["state"]), (1, [], "failed"))
+        got = self.checks(types="calc.py:9: error: Another\n")
+        self.assertEqual(([f["name"] for f in got["fixed"]], [f["name"] for f in got["failures"]]), (["Wrong type"], ["Another", "test_add"]), "on another line it is still the same")
+        Path(self.repo, "calc.py").write_text("def add(a, b):\n    return b + a\n", encoding="utf-8")
+        got = self.checks(types="other.py:1: error: Was there before\n")
+        self.assertEqual((got["state"], [f["name"] for f in got["fixed"]], got["elsewhere"]), ("passed", ["Another", "test_add", "Wrong type"], 1), "what others left doesn't count")
+        self.assertEqual(self.checks(types="")["fixed"], [], "the next time there is nothing to tell")
+
+    def test_how_far_it_is(self):
+        Path(self.repo, "calc.py").write_text("def add(a, b):\n    return a - b\n", encoding="utf-8")
+        self.checks(types="calc.py:2: error: Wrong type\n")
+        seen, launch = [], testing.launch
+        self.addCleanup(setattr, testing, "launch", launch)
+
+        def look(*args):
+            seen.append(testing.state(self.data, self.repo)[self.repo])
+            return launch(*args)
+        testing.launch = look
+        self.checks(types="")
+        first, then = seen
+        self.assertEqual((first["running"], first["now"]["kind"], first["ran"]), (True, "types", []))
+        self.assertGreater(then["now"]["about"], 0)
+        self.assertEqual(([f["name"] for f in then["before"]], [r["kind"] for r in then["ran"]]), (["Wrong type", "test_add"], ["types"]))
+        self.assertNotIn("now", testing.state(self.data, self.repo)[self.repo])
 
     def test_stop_ends_it_and_a_second_run_is_refused(self):
         cfg = self.use(self.python('-c "import time; time.sleep(60)"'))
