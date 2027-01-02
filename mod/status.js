@@ -2,6 +2,7 @@
 // Two tiles say it at a glance and open their pages; below them, the details, what to do, the unresolved comments and the errors.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
+import { number } from "./chip.js";
 import { notify } from "herdr";
 import { shownInChecks } from "./checking.js";
 import { button } from "./button.js";
@@ -790,22 +791,7 @@ export class Status {
           .text_color(tab === id ? t.foreground : t.dim)
           .hover(s => s.bg(t.hover))
           .child(label)
-          .when(count > 0, el =>
-            el.child(
-              h_flex()
-                .h(15)
-                .min_w(15)
-                .px(4)
-                .items_center()
-                .justify_center()
-                .rounded(circle(15))
-                .bg(color)
-                .text_size(TEXT.mini)
-                .font_semibold()
-                .text_color(t.chrome)
-                .child(String(count)),
-            ),
-          ),
+          .when(count > 0, el => el.child(number(count, color, t.chrome))),
         () => showUpdates(id),
       );
     const owner = ownerOf(sel);

@@ -779,3 +779,35 @@ test("a layout from a larger window fits before it is shown, so that no line jum
   o.view.pull({ position: { x: 480, y: 400 }, pressed_button: "left" }, o.clock);
   assert.ok(Math.abs(wide() - was) < 30);
 });
+
+test("the names over a shared place: what waits in the other one is a number, and only what shows can be put away", async () => {
+  const { Tabs } = await import("../mod/grip.js");
+  begin(treeWith(own(), from("summary+files* / chat")));
+  const worktree = { path: "/w/a", branch: "a", tickets: [] },
+    comment = { from: "pr", id: 1, author: "ann", text: "?", path: "a.js", line: 1 },
+    pr = { repo: "/a", branch: "a", number: 1, mine: true, needs: [comment], unresolved: [comment], threads: {}, tickets: [], reviewers: [], checks: {} };
+  state.shared = new Map(Object.entries({ "canopy.config": { repos: ["/a"] }, "canopy.local": { repos: [{ path: "/a", name: "a", worktrees: [worktree] }] }, "canopy.remote": { prs: [pr], reviews: [] } })); // prettier-ignore
+  state.spaces = [{ id: "s1", active: true, folder: "/w/a", tabs: [] }];
+  state.props = { stack: arrangement().columns[0].places[0].id.replace("place", "stack") };
+  const tabs = new Tabs(),
+    html = tabs.render(cx).html();
+  assert.match(html, /Summary[^]*>1<[^]*Files/);
+  assert.deepEqual(html.match(/title="Put \w+ away"/g), ['title="Put Files away"']);
+  tabs.came = Date.now(); // this one was only just clicked: the second click of two isn't meant for the button that came under the mouse
+  state.ran = [];
+  click(tabs, "tab-away-files");
+  await herdr();
+  assert.equal(shows(), "summary+files* / chat");
+  tabs.came = 1;
+  click(tabs, "tab-away-files");
+  await herdr();
+  assert.equal(shows(), "summary / chat");
+  state.spaces = [];
+});
+test("the handle says what it is for, in place of what is below it", async () => {
+  const { grip } = await import("../mod/grip.js"),
+    { theme } = await import("../mod/theme.js");
+  begin();
+  const html = grip({ grip: { over: true } }, "files", theme()).html();
+  assert.match(html, /title="Drag Files to another place\nClick twice to arrange all islands"/);
+});

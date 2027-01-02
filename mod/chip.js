@@ -33,6 +33,21 @@ export const strongChip = (words, t) =>
     .text_color(t.solid_foreground)
     .whitespace_nowrap()
     .child(words);
+/** A number beside the words that it counts something for, in the same row. */
+export const number = (n, color, ink) =>
+  h_flex()
+    .flex_none()
+    .h(SPACE.page)
+    .min_w(SPACE.page)
+    .px(SPACE.tight)
+    .items_center()
+    .justify_center()
+    .rounded(circle(SPACE.page))
+    .bg(color)
+    .text_size(TEXT.mini)
+    .font_semibold()
+    .text_color(ink)
+    .child(n > 99 ? "99+" : String(n));
 /** A number on the corner of a card or a button: how much waits there. `line`: what is behind the corner, so that it stands free. It goes beside
  *  what it is on, in a box without an outline: Herdr draws an element's outline over what is in it. */
 export const badge = (n, color, line, t, ink = t.chrome) =>
