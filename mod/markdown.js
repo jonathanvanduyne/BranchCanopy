@@ -12,15 +12,20 @@ const TAG =
 
 /** Is so much in each other that showing it would take all memory? Herdr draws what is in something else from within that, and a few kilobytes of `>` end the whole app. */
 export function tooDeep(text) {
-  let signs = 0;
-  for (const line of text.split("\n")) {
-    const [lead] = /^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*/.exec(line),
-      marks = lead.match(/>|[-*+]|\d+[.)]/g)?.length ?? 0;
-    if (marks > DEEP) return true;
-    if (marks && /^[ \t]*/.exec(line)[0].replaceAll("\t", "    ").length > INDENT) return true;
-    if (!line.trim()) signs = 0;
-    for (const [run] of line.matchAll(/(?<![\p{L}\p{N}])[*_~[!]+(?=\S)/gu)) signs += run.length;
-    if (signs > SIGNS) return true;
+  // Each pattern goes over all of the text once: one for every line would take seconds.
+  for (const [lead] of text.matchAll(/^[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t]))(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*/gm)) {
+    const marks = lead.match(/>|[-*+]|\d+[.)]/g).length,
+      before = /^[ \t]*/.exec(lead)[0].replaceAll("\t", "    ").length;
+    if (marks > DEEP || before > INDENT) return true;
+  }
+  let signs = 0,
+    open = 0; // brackets that aren't closed yet
+  for (const [some] of text.matchAll(/\n[ \t]*(?=\n)|\[+|\]+|(?<![\p{L}\p{N}])[*_~]+(?=\S)/gu)) {
+    if (some[0] === "\n") signs = open = 0;
+    else if (some[0] === "[") open += some.length;
+    else if (some[0] === "]") open = Math.max(0, open - some.length);
+    else signs += some.length;
+    if (signs > SIGNS || open > SIGNS) return true;
   }
   return false;
 }
