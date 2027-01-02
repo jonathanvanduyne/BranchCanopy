@@ -46,7 +46,7 @@ def fetch():
     os.makedirs(at("code"), exist_ok=True, mode=0o700)
     if not os.path.isdir(at("code", ".git")):
         git("init", "-q")
-    git("fetch", "-q", "--prune", "--no-tags", SOURCE, f"+refs/heads/*:{ORIGIN}*", timeout=300)
+    git("fetch", "-q", "--prune", "--no-tags", SOURCE, f"+refs/heads/*:{ORIGIN}*", timeout=240)
     try:
         found = {}
         for line in git("ls-remote", SOURCE, "refs/pull/*/head", timeout=20).split("\n"):
@@ -94,7 +94,11 @@ def notes(text):
 def plain(text):
     """Only words: without the marks, and without letters that nobody sees, which can turn a line around."""
     seen = "".join(c for c in text if c == "\u200d" or (unicodedata.category(c) not in ("Cc", "Cf", "Zl", "Zp") and c not in BLANK))
-    seen = re.sub(r"([\u0300-\u036f\u0483-\u0489\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff]{2})[\u0300-\u036f\u0483-\u0489\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff]+", r"\1", seen)  # piles of accents reach over the lines above
+    marks, out = 0, []
+    for c in seen:  # piles of accents reach over the lines above
+        marks = marks + 1 if unicodedata.category(c) in ("Mn", "Me") and c != "\ufe0f" else marks if c == "\u200d" else 0
+        out += [c] if marks < 3 else []
+    seen = "".join(out)
     return re.sub(r"\[([^\[\]]*)\]\([^()]*\)", r"\1", seen).replace("`", "").replace("**", "")[:LONGEST]
 
 
@@ -220,18 +224,22 @@ def state(ask=None):
     if ask == "ask" or (ask == "quiet" and time.time() - looked.get("at", 0) > DAILY and time.time() - looked.get("tried", 0) > AGAIN):
         began = time.time()
         held = system.hold(at("asking"), 60)  # two at once would be in each other's way
-        try:
-            if load(at("looked.json"), {}).get("at", 0) < began:  # or somebody else found out while this one waited
+        looked = load(at("looked.json"), {})
+        if held is None:
+            looked = {**looked, "error": "Still asking GitHub"}
+        elif not began <= looked.get("at", 0) <= time.time():  # or somebody else found out while this one waited
+            try:
                 fetch()
-        except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
-            error = "Couldn't reach GitHub" if "resolve" in str(e) or isinstance(e, subprocess.TimeoutExpired) else f"Couldn't ask GitHub: {e}"
-        looked = {"at": looked.get("at", 0) if error else time.time(), "tried": time.time(), "error": error}
-        save(at("looked.json"), looked)
+            except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+                error = "Couldn't reach GitHub" if "resolve" in str(e) or isinstance(e, subprocess.TimeoutExpired) else f"Couldn't ask GitHub: {e}"
+            looked = {"at": looked.get("at", 0) if error else time.time(), "tried": time.time(), "error": error}
+            save(at("looked.json"), looked)
         if held is not None:
             os.close(held)
     now, there = load(at("now", "version.json"), {}), read("now", "CHANGELOG.md")
     main = commit(MAIN) if os.path.isdir(at("code", ".git")) else None
-    tip = commit(now.get("branch") or MAIN) if main else None  # while you try out a branch, that one may get newer too
+    ours = now.get("branch") or MAIN
+    tip = commit(ours) if main and re.fullmatch(NAME, ours, re.A) else None  # while you try out a branch, that one may get newer too
     try:
         line = drawn() if main else None
     except (RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as e:

@@ -180,7 +180,7 @@ export function aboutTab(dialog, t, cx) {
 export const aboutFoot = (dialog, t) => {
   const { looked, error } = versionNow() ?? {},
     fails = Boolean(error || dialog.aboutError), // what it was is at the top of the page, which may be out of sight
-    when = fails ? "That didn't work" : looked ? `Checked ${since(looked * 1000)}` : null,
+    when = dialog.asking && fails ? null : fails ? "Couldn't check" : looked ? `Checked ${since(looked * 1000)}` : null,
     checks = dialog.asking === "ask"; // the page looks by itself when it opens: nobody waits for that
   return h_flex()
     .gap(SPACE.roomy)

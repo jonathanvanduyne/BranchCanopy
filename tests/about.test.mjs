@@ -201,10 +201,20 @@ test("the page's own look and yours: only the last one says how it went, and a f
     assert.ok(!html().includes("busy"));
     answers[1].ok({ code: 0, stdout: JSON.stringify(version({ error: "Couldn't reach GitHub" })), stderr: "" });
     await waits[1];
-    assert.match(html(), /Check for new releases[^]*That didn't work/);
+    assert.match(html(), /Check for new releases[^]*Couldn't check/);
   } finally {
     cx.spawn = real;
   }
+});
+
+test("the branch that you try is at the top, and its question can be put off", () => {
+  const others = Array.from({ length: 8 }, (_, i) => stop(`Other ${i}`, { branch: `other-${i}`, sha: `o${i}`, had: undefined })),
+    { page, html } = about({ newer: true, tip: "m", now: { sha: "b", at: AT, branch: "moon" }, tries: [...others, ...TRIES] });
+  assert.ok(html().indexOf("Your window is here") < html().indexOf("Other 0"));
+  click(page, "about-update");
+  assert.match(html(), /Put it in my window[^]*Not now/);
+  click(page, "stop-not-1");
+  assert.ok(!html().includes("Put it in my window"));
 });
 
 test("a double click on the page's name doesn't press the button that comes there", async () => {

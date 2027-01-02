@@ -51,8 +51,8 @@ class Notes(unittest.TestCase):
         self.assertEqual(update.plain("[a]" * 800), update.plain(("[a]" * 800)[:update.LONGEST]))
 
     def test_a_name_that_shows_as_nothing_or_reaches_over_others_is_none(self):
-        odd = update.notes("## 1 January\n### New\n- \u3164\u2800\n- **.** x\n- Mo" + "\u0301" * 50 + "on, caf\u0065\u0301\n")
-        self.assertEqual([i["title"] for i in odd[0]["items"]], ["Mo\u0301\u0301on, cafe\u0301"])
+        odd = update.notes("## 1 January\n### New\n- \u3164\u2800\n- **.** x\n- Mo" + "\u0301\u200d" * 50 + "on, caf\u0065\u0301\n")
+        self.assertEqual([i["title"] for i in odd[0]["items"]], ["Mo" + "\u0301\u200d" * 2 + "on, cafe\u0301"])
 
     def test_the_real_ones_can_all_be_read(self):
         text = (HERE / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -295,6 +295,17 @@ class Updating(unittest.TestCase):
         self.assertEqual(most[0], 1)
         self.assertLess(calls[0], 3, "who waited has the answer that came meanwhile")
         self.assertIsNone(update.load(update.at("looked.json"), {})["error"])
+
+    def test_what_takes_long_and_a_clock_that_was_set_back(self):
+        update.state("ask")
+        was = update.load(update.at("looked.json"), {})
+        with mock.patch.object(update.system, "hold", return_value=None), mock.patch.object(update, "fetch") as asked:
+            self.assertEqual(update.state("ask")["error"], "Still asking GitHub")
+            self.assertEqual((asked.call_count, update.load(update.at("looked.json"), {})), (0, was), "the other one writes what it finds")
+        update.save(update.at("looked.json"), {**was, "at": time.time() + 9000})
+        with mock.patch.object(update, "fetch") as asked:
+            update.state("ask")
+            self.assertEqual(asked.call_count, 1)
 
     def test_offline_once_is_not_offline_for_a_day(self):
         update.state("ask")

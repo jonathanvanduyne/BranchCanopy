@@ -185,6 +185,7 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
               div()
                 .min_w(0)
                 .flex_shrink_1()
+                .when(sure, el => el.max_h(44).overflow_hidden())
                 .text_size(TEXT.title)
                 .font_semibold()
                 .text_color(state === "past" ? t.muted : t.foreground)
@@ -235,6 +236,7 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
             div()
               .text_size(TEXT.body)
               .line_height("18px")
+              .when(sure, el => el.max_h(36).overflow_hidden())
               .text_color(state === "past" ? t.dim : t.muted)
               .child(open && !sure ? s.text : short), // while you are asked, nothing that somebody wrote pushes the question away
           ]
@@ -289,6 +291,7 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
                   { size: "compact" },
                 ),
               )
+              .children(again ? [button(`stop-not-${i}`, "Not now", "quiet", t, pick(false), { size: "compact" })] : [])
               .child(
                 div()
                   .flex_1()
@@ -297,7 +300,7 @@ function stop(dialog, s, i, { state, above, below, glide }, v, t) {
                   .line_height("16px")
                   .text_color(t.dim)
                   .child(
-                    `${s.branch ? `Code from the branch ${s.branch}, not merged yet, then` : "That version's code then"} runs on this computer. Your notes, chats and settings stay, and the way back is one click.`,
+                    `${s.branch ? `Code from the branch ${s.branch}${s.own ? "" : ", not merged yet,"} then` : "That version's code then"} runs on this computer. Your notes, chats and settings stay, and the way back is one click.`,
                   ),
               ),
           ]
@@ -382,7 +385,8 @@ export function timeline(dialog, v, t, cx) {
     all = stopsOf(v),
     glide = glides(dialog, here, all, cx),
     main = all.filter(s => !s.branch),
-    open = [...(here?.own ? [here] : []), ...all.filter(s => s.branch)],
+    // The one that you try is at the top: its question opens there.
+    open = [...(here?.branch ? [here] : []), ...all.filter(s => s.branch && s.id !== here?.id)],
     at = main.findIndex(s => s.had); // the newest thing that yours has, or had before you tried a branch
   const rows = [];
   let line = null; // what comes from the stop above
