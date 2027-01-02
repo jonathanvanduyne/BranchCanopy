@@ -136,6 +136,7 @@ test("the last request alone: one click shows only what it changed, and another 
     [repo] = kept.local.get().repos,
     undo = mode => real(process.env.PY ?? "python3", ["undo.py", mode, join(state.home, "canopy-data"), path]);
   kept.local.set({ repos: [{ ...repo, worktrees: [{ ...repo.worktrees[0], path }] }] });
+  state.spaces[0].folder = path;
   assert.equal(s.source.request, null);
   await undo("begin");
   s.put("b.txt", "one\ntwo\n");
