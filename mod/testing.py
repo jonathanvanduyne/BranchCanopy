@@ -180,28 +180,21 @@ def place(path, folder, at, named):
     return {"file": like[0], "line": line} if len(like) == 1 and os.path.isfile(os.path.join(root, like[0])) and inside(root, os.path.join(root, like[0])) else {}
 
 
-def end(child):
-    """Ends the command and what it started."""
-    if system.end_group(child):
-        return
-    system.end_tree(child)
-
-
 def launch(command, cwd, env, log, stop):
     """Runs one command. Returns its exit code, "stopped" or "late"."""
-    child = subprocess.Popen(system.shell(command), cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, **system.apart())
+    child, end = system.start_apart(system.shell(command), cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
     until, most = time.monotonic() + LONGEST, os.fstat(log.fileno()).st_size + LARGEST  # the log has what ran before it too
     try:
         while child.poll() is None:
             if os.path.exists(stop) or time.monotonic() > until or os.fstat(log.fileno()).st_size > most:
-                end(child)
+                end()
                 child.wait()
                 return "stopped" if os.path.exists(stop) else "late"
             time.sleep(0.1)
-        system.end_group(child)  # what it left behind would go on writing
+        end()  # what it left behind would go on writing
         return child.returncode
     except BaseException:
-        end(child)
+        end()
         raise
 
 

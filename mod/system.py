@@ -128,6 +128,22 @@ def end_group(process):
     return True
 
 
+def start_apart(args, **more):
+    """Starts a program `apart`. Returns it, and what ends it with everything that it started, also what goes on after it."""
+    how = {**apart(), **more}
+    if WINDOWS:
+        how["creationflags"] |= 0x4  # CREATE_SUSPENDED: nothing it starts may get away before it is in the job
+    p = subprocess.Popen(args, **how)
+    job = Job(p) if WINDOWS else None
+
+    def end():
+        if job:
+            job.end()
+        if not end_group(p) and p.poll() is None:
+            end_tree(p)
+    return p, end
+
+
 class Stopped(Exception):
     """You didn't want to wait for it any longer."""
 
@@ -137,11 +153,7 @@ def run_until(args, stop, cwd, timeout):
     if stop():
         raise Stopped
     until, args = time.monotonic() + timeout, program(args)
-    how = apart()
-    if WINDOWS:
-        how["creationflags"] |= 0x4  # CREATE_SUSPENDED: nothing it starts may get away before it is in the job
-    p = subprocess.Popen(args, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace", **how)
-    job = Job(p) if WINDOWS else None
+    p, end = start_apart(args, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
     try:
         while True:
             try:
@@ -153,9 +165,7 @@ def run_until(args, stop, cwd, timeout):
                 if time.monotonic() > until:
                     raise subprocess.TimeoutExpired(args, timeout)
     except BaseException:
-        if job:
-            job.end()
-        end_group(p) or end_tree(p)
+        end()
         try:
             p.communicate(timeout=5)
         except subprocess.TimeoutExpired:
