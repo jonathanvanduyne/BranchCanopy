@@ -9,7 +9,7 @@ const read = file => readFileSync(new URL(file, import.meta.url), "utf8");
 const { INK, ROLES, THEMES, wear } = await import("../mod/colors.js"),
   { contrast, dress, over, themeWith, worktreeColors } = await import("../mod/palette.js");
 const { closeX, button, iconButton, option, otherOptions, tab } = await import("../mod/button.js"),
-  { badge, chip, dot, strongChip } = await import("../mod/chip.js"),
+  { badge, chip, dot, number, strongChip } = await import("../mod/chip.js"),
   { area, field, labeled } = await import("../mod/field.js");
 const { check, tick, toggle } = await import("../mod/toggle.js"),
   { locked, looking, nothing, wrong } = await import("../mod/notice.js"),
@@ -186,6 +186,7 @@ const PARTS = (t, color) => {
           .border_1()
           .border_color(t.input)
           .child(badge(3, t.warning, t.popover, t)),
+        number(3, t.solid, t.solid_foreground),
         dot(color),
         dot(t.positive),
       ),

@@ -107,50 +107,65 @@ const STYLE = {
   opacity: v => ({ opacity: v }),
   shadow_lg: () => ({ "box-shadow": "0 8px 24px #00000040" }),
 };
+/** What all elements have in common, as in Herdr: who replaces one of these replaces it for all of them. */
+const COMMON = Object.fromEntries(
+  ["tooltip", "hover", "on_hover", "on_click", "on_item_click", "on_mouse_down", "on_mouse_up", "on_window_mouse_move", "on_window_mouse_up", "on_key_down", "cursor_pointer", "cursor_grab", "cursor_text", "tab_index", "track_focus"] // prettier-ignore
+    .map(name => [
+      name,
+      function (...given) {
+        return this.does(name, ...given);
+      },
+    ]),
+);
 /** One element. What isn't in STYLE has no look of its own. */
 function element(style = {}, inside = "") {
   const kids = [];
   let tip = null,
     own = null;
-  const self = new Proxy(
-    {},
-    {
-      get(_, name) {
-        if (name === "then" || typeof name === "symbol") return undefined;
-        if (name === "html")
-          return () =>
-            `<div${tip ? ` title="${text(tip)}"` : ""} style="${text(
-              Object.entries(style)
-                .map(e => e.join(":"))
-                .join(";"),
-            )}">${inside}${kids.map(k => (k?.html ? k.html() : text(k))).join("")}</div>`;
-        if (name === "texts")
-          return (ground, ink = null, faded = false) => {
-            // every text in it, with its color and what it lies on: [{ text, ink, ground }]. What is faded can't be used right now
-            const own = style.background ? over(style.background, ground) : ground,
-              color = style.color ?? ink,
-              off = faded || style.opacity < 1;
-            return kids.flatMap(k =>
-              k?.texts ? k.texts(own, color, off) : off || !String(k).trim() ? [] : [{ text: String(k), ink: over(color, own), ground: own }],
-            );
-          };
-        return (...given) => {
-          if (name === "when") return given[0] ? given[1](self) : self;
-          if (given.some(v => v === undefined || Number.isNaN(v))) throw new Error(`${name} was given ${given}`);
-          if (name === "id") own = given[0];
-          if (name === "on_click") state.clicks.set(own, given[0]);
-          if (name === "tooltip") tip = given[0];
-          if (name === "child" || name === "children" || name === "content" || name === "trigger")
-            for (const k of name === "children" ? given[0] : given) {
-              if (k === null || k === undefined) throw new Error(`${name} was given nothing`);
-              if (name !== "content" || state.unfolded) kids.push(k);
-            }
-          Object.assign(style, STYLE[name]?.(...given));
-          return self;
+  const self = new Proxy(Object.create(COMMON), {
+    get(_, called) {
+      if (Object.hasOwn(COMMON, called)) return COMMON[called];
+      if (called === "does") return (name, ...given) => self[`its_${name}`](...given);
+      const name = typeof called === "string" ? called.replace(/^its_/, "") : called;
+      if (name === "then" || typeof name === "symbol") return undefined;
+      if (name === "html")
+        return () =>
+          `<div${tip ? ` title="${text(tip)}"` : ""} style="${text(
+            Object.entries(style)
+              .map(e => e.join(":"))
+              .join(";"),
+          )}">${inside}${kids.map(k => (k?.html ? k.html() : text(k))).join("")}</div>`;
+      if (name === "styleOf") return id => (own === id ? style : kids.reduce((found, k) => found ?? k?.styleOf?.(id), undefined));
+      if (name === "ids") return () => [own, ...kids.flatMap(k => k?.ids?.() ?? [])].filter(Boolean); // of all that is in it, in Tab's order
+      if (name === "texts")
+        return (ground, ink = null, faded = false) => {
+          // every text in it, with its color and what it lies on: [{ text, ink, ground }]. What is faded can't be used right now
+          const own = style.background ? over(style.background, ground) : ground,
+            color = style.color ?? ink,
+            off = faded || style.opacity < 1;
+          return kids.flatMap(k =>
+            k?.texts ? k.texts(own, color, off) : off || !String(k).trim() ? [] : [{ text: String(k), ink: over(color, own), ground: own }],
+          );
         };
-      },
+      return (...given) => {
+        if (name === "map") return given[0](self);
+        if (name === "when") return given[0] ? given[1](self) : self;
+        if (given.some(v => v === undefined || Number.isNaN(v))) throw new Error(`${name} was given ${given}`);
+        if (name === "id") own = given[0];
+        if (name === "on_click") state.clicks.set(own, given[0]);
+        if (/^on_window_mouse_(?:move|up)$/.test(name)) state.mouse?.push([name, given.at(-1)]);
+        if (name === "on_action") state.actions?.set(...given);
+        if (name === "tooltip") tip = given[0];
+        if (name === "child" || name === "children" || name === "content" || name === "trigger")
+          for (const k of name === "children" ? given[0] : given) {
+            if (k === null || k === undefined) throw new Error(`${name} was given nothing`);
+            if (name !== "content" || state.unfolded) kids.push(k);
+          }
+        Object.assign(style, STYLE[name]?.(...given));
+        return self;
+      };
     },
-  );
+  });
   return self;
 }
 function svg(file) {
@@ -173,8 +188,22 @@ function svg(file) {
 /** A text field shows its value, or else what it says while it is empty. */
 const input = (given = {}) => {
   let value = given.value ?? "";
-  return new Proxy(
+  const heard = {},
+    tells = event => heard[event]?.forEach(fn => fn({}, { notify() {} }));
+  const self = new Proxy(
     {
+      on: (event, fn) => Boolean((heard[event] ??= []).push(fn)),
+      /** One of them has the keyboard at most, `state.writes`. */
+      focus() {
+        if (state.writes === self) return;
+        state.writes?.blur();
+        state.writes = self;
+        tells("focus");
+      },
+      blur() {
+        state.writes = null;
+        tells("blur");
+      },
       value: () => value,
       set_value(v) {
         value = v;
@@ -183,6 +212,7 @@ const input = (given = {}) => {
     },
     { get: (own, name) => (name in own ? own[name] : () => null) },
   );
+  return self;
 };
 const written = s => {
   const e = element({ display: "flex", "align-items": "center" });
@@ -221,15 +251,16 @@ state.herdr = {
   panes: () => state.panes,
   layout: () => state.layout,
   terminals: () => [],
+  terminalRows: () => state.rows ?? null,
   fonts: () => ["Inter", "Hack"],
-  focused: none,
+  focused: () => state.focused ?? null,
   window: () => ({ platform: state.platform, active: true, buttons: false, fullscreen: state.fullscreen }),
   settings: () => ({ zoom: state.zoom }),
   appHome: () => "/app",
-  closeOverlay: none,
-  openOverlay: spec => {
-    state.overlays.push(spec);
+  closeOverlay: id => {
+    state.closed = id;
   },
+  openOverlay: spec => `o${state.overlays.push(spec)}`,
   run: (...what) => {
     state.ran.push(what);
   },
@@ -244,14 +275,16 @@ state.herdr = {
   },
   exec: async (...what) => (state.exec ? state.exec(...what) : { code: 0, stdout: "null", stderr: "" }),
   readTextFile: async file => state.files[file] ?? null,
-  writeTextFile: async (file, text) => {
+  /** Like Herdr's: only over what you read, and without that only where nothing is. */
+  writeTextFile: async (file, text, was = null) => {
+    if ((state.files[file] ?? null) !== was) throw Error("The file changed outside Herdr");
     state.files[file] = text;
   },
   readFile: later,
   listDir: async () => [],
   openTab: later,
-  pickFolder: later,
-  pickFiles: later,
+  pickFolder: () => state.folder ?? later(),
+  pickFiles: () => state.picked ?? later(),
   watchFolder: later,
   nextCommand: () => new Promise(() => {}),
   hc: async (...what) => (state.hc ? state.hc(...what) : null),
@@ -280,13 +313,21 @@ export const cx = {
   timer: { every() {}, after() {} },
   stop_propagation() {},
   open_url() {},
+  /** A view in the view: it is drawn where it lies. */
+  new(Class, props) {
+    const view = new Class();
+    view.init?.(props, cx);
+    view.html = () => view.render(cx).html();
+    view.texts = (...on) => view.render(cx).texts(...on);
+    return view;
+  },
 };
 /** Draws a part, and clicks what has this id in it. What isn't there, or can't be clicked, is an error. */
-export function click(part, id) {
+export function click(part, id, context = cx) {
   state.clicks = new Map();
   part.render(cx);
   if (!state.clicks.has(id)) throw new Error(`Nothing to click with the id ${id}. There is: ${[...state.clicks.keys()].join(", ")}`);
-  state.clicks.get(id)({}, cx);
+  state.clicks.get(id)({}, context);
 }
 /** Herdr's theme() for one of BranchCanopy's theme files. */
 export const themeFrom = ({ colors, ansi }) => ({ ...colors, ...Object.fromEntries(ansi.map((c, i) => [`ansi${i}`, c])) });

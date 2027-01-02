@@ -391,7 +391,7 @@ def patiently(do, *waits, error=OSError):
 def write_whole(path, text):
     """Writes a file in one go: who reads it meanwhile gets the old one or the new one."""
     new = f"{path}.{os.getpid()}"  # its own name: another program may be writing the same file
-    with open(new, "w", encoding="utf-8", opener=lambda file, flags: os.open(file, flags, 0o600)) as f:  # only yours, unless it was open to others already
+    with open(new, "w", encoding="utf-8", newline="", opener=lambda file, flags: os.open(file, flags, 0o600)) as f:  # only yours, unless it was open to others already
         f.write(text)
     if os.path.exists(path):
         os.chmod(new, os.stat(path).st_mode & 0o777)

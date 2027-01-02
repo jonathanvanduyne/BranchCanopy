@@ -1,13 +1,15 @@
 // The plan board, beside the chat: what is going to be built, and how far it is. Your AI tool writes the plan (plan.py), git says what has changed.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { layout, run, settings } from "herdr";
-import { boardOf, foldsOf, orderOf, railOf } from "./arrange.js";
+import { layout, settings } from "herdr";
+import { boardOf } from "./arrange.js";
 import { button, iconButton } from "./button.js";
 import { chip } from "./chip.js";
 import { TINT } from "./colors.js";
 import { CHANGE, agentName, current, frameColor, icon, isHome, mono, openFile, ownerOf, press } from "./data.js";
-import { fold } from "./focus.js";
+import { grip } from "./grip.js";
+import { bring, putAway } from "./islands.js";
+import { isQuiet } from "./keys.js";
 import { kept } from "./kept.js";
 import { inset, mark } from "./map-view.js";
 import { nothing } from "./notice.js";
@@ -25,9 +27,9 @@ const NARROW = 1300; // a window that has no room for the files, the chat and th
 /** Shows the board, or closes it. In a narrow window the files make room for it. */
 export function showBoard(on = !boardOf(layout())) {
   if (on === boardOf(layout())) return;
-  run(on ? "layout.show" : "layout.hide", { id: "board" });
+  if (!on) return putAway(["plan"]);
   const wide = (kept.wide.get() ?? 0) / (settings().zoom || 1);
-  if (on && wide && wide < NARROW && !foldsOf(layout()).files) fold({ files: true });
+  bring("plan", wide && wide < NARROW ? "files" : null);
 }
 
 const ROLE = { add: "positive", edit: "warning", rename: "accent", remove: "negative" },
@@ -406,61 +408,53 @@ export class Board {
   render() {
     const t = theme(),
       tree = layout();
-    if (!boardOf(tree)) return div(); // hidden: nothing has to be worked out
+    if (!boardOf(tree) && !isQuiet()) return div(); // hidden: nothing has to be worked out
     const at = current(),
       w = at && !isHome(at) ? at : null,
       plan = planOf(w),
-      swapped = orderOf(tree).swapped,
       changed = changedIn(w);
     const { files, extra } = plan ? against(plan.files, changed ?? []) : { files: [], extra: [] },
       steps = plan?.steps.filter(s => s.state === "done").length ?? 0,
       ready = files.filter(f => f.done).length,
       fitted = plan && ofPlan(plan, mapOf(w.path)),
       map = fitted?.used.size ? fitted : null; // nothing is known of what uses what: then the folders say more
-    // The island beside it has a margin of its own on that side, except the chat without the files.
-    return div()
+    return v_flex()
+      .id("canopy-board")
+      .relative()
       .size_full()
-      .pl(!swapped && foldsOf(tree).files ? SPACE.roomy : 0)
-      .pr(railOf(tree) === "right" ? 0 : SPACE.roomy)
+      .rounded(ROUND.card)
+      .overflow_hidden()
+      .border_2()
+      .border_color(frameColor(t))
+      .bg(t.background)
       .child(
-        v_flex()
-          .id("canopy-board")
-          .size_full()
-          .rounded(ROUND.card)
-          .overflow_hidden()
-          .border_2()
-          .border_color(frameColor(t))
-          .bg(t.background)
+        h_flex()
+          .flex_none()
+          .h(HEIGHT.header - 6)
+          .pl(SPACE.button)
+          .pr(SPACE.normal)
+          .gap(SPACE.normal)
+          .items_center()
+          .border_b(1)
+          .border_color(t.input)
+          .child(icon("layers", ICON.normal, t.accent))
           .child(
-            h_flex()
-              .flex_none()
-              .h(HEIGHT.header - 6)
-              .pl(SPACE.button)
-              .pr(SPACE.normal)
-              .gap(SPACE.normal)
-              .items_center()
-              .border_b(1)
-              .border_color(t.input)
-              .child(icon("layers", ICON.normal, t.accent))
-              .child(
-                div()
-                  .flex_1()
-                  .min_w(0)
-                  .truncate()
-                  .text_size(TEXT.lead)
-                  .font_semibold()
-                  .text_color(t.foreground)
-                  .child(plan?.title ?? "Plan"),
-              )
-              .children(
-                plan ? [iconButton("board-copy", "mods/canopy/copy.svg", "Copy the plan as text", t, (_e, cx) => cx.write_to_clipboard(asText(plan)))] : [],
-              )
-              .child(iconButton("board-close", "x", "Close the board", t, () => showBoard(false))),
+            div()
+              .flex_1()
+              .min_w(0)
+              .truncate()
+              .text_size(TEXT.lead)
+              .font_semibold()
+              .text_color(t.foreground)
+              .child(plan?.title ?? "Plan"),
           )
-          .children(plan?.steps.length ? [this.progress(plan.steps, t)] : [])
-          .child(
-            plan
-              ? v_flex()
+          .children(plan ? [iconButton("board-copy", "mods/canopy/copy.svg", "Copy the plan as text", t, (_e, cx) => cx.write_to_clipboard(asText(plan)))] : [])
+          .child(iconButton("board-close", "x", "Close the board", t, () => showBoard(false))),
+      )
+      .children(plan?.steps.length ? [this.progress(plan.steps, t)] : [])
+      .child(
+        plan
+          ? v_flex()
                   .id("board-body")
                   .flex_1()
                   .min_h(0)
@@ -481,8 +475,8 @@ export class Board {
                   .children(extra.length && plan.files.length ? this.section("extra", "Changed, but not planned", t, this.extra(extra, w, t)) : [])
                   .children(plan.tables.length ? this.section("tables", "Tables", t, [this.diagram(plan, t)]) : [])
                   .children(["decisions", "risks"].flatMap(key => this.section(key, { decisions: "Decided", risks: "What could go wrong" }[key], t, plan[key].map(words => line(words, t))))) // prettier-ignore
-              : this.empty(w, t),
-          ),
-      );
+          : this.empty(w, t),
+      )
+      .child(grip(this, "plan", t));
   }
 }

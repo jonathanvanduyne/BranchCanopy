@@ -3,6 +3,7 @@ import { div } from "gpui-kit";
 import { Input, InputState, Scrollbar, h_flex, v_flex, v_virtual_list } from "gpui-base";
 import { TINT } from "./colors.js";
 import { nothingYet, press, script } from "./data.js";
+import { writes } from "./keys.js";
 import { legible } from "./palette.js";
 import { MAX_HITS, PER_FILE, parseHits } from "./parse.js";
 import { ROUND, TEXT } from "./sizes.js";
@@ -31,10 +32,12 @@ export class Search {
     });
     this.input.on("submit", (_e, cx) => this.search(cx, 0));
     this.input.on("focus", (_e, cx) => {
+      writes("search", this.input, true);
       this.typing = true;
       cx.notify();
     });
     this.input.on("blur", (_e, cx) => {
+      writes("search", this.input, false);
       this.typing = false;
       cx.notify();
     });
